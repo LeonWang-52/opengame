@@ -764,14 +764,50 @@ export function HtmlCommunityPage({
           });
         }}
       >
+        <svg
+          className="om-html-hero-backdrop-svg"
+          viewBox="0 0 1440 420"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
+        >
+          <g fill="none" stroke="var(--motion-yearend-arcade-orchid-bright)" strokeOpacity="0.18" strokeWidth="1">
+            <path d="M 0 356 Q 720 206 1440 356" />
+            <path d="M 110 420 Q 720 248 1330 420" />
+            <path d="M 280 420 Q 720 288 1160 420" />
+            <line x1="720" y1="210" x2="720" y2="420" />
+            <line x1="720" y1="210" x2="210" y2="420" />
+            <line x1="720" y1="210" x2="1230" y2="420" />
+            <line x1="720" y1="210" x2="450" y2="420" />
+            <line x1="720" y1="210" x2="990" y2="420" />
+          </g>
+          <g fill="none" stroke="var(--motion-yearend-arcade-white)" strokeOpacity="0.12" strokeWidth="1">
+            <circle cx="204" cy="128" r="78" />
+            <circle cx="204" cy="128" r="136" strokeOpacity="0.07" />
+            <circle cx="1236" cy="116" r="88" />
+            <circle cx="1236" cy="116" r="148" strokeOpacity="0.07" />
+          </g>
+          <g fill="var(--motion-yearend-arcade-white)">
+            <circle cx="148" cy="76" r="1.6" fillOpacity="0.7" />
+            <circle cx="242" cy="144" r="1.1" fillOpacity="0.45" />
+            <circle cx="336" cy="58" r="1.4" fillOpacity="0.6" />
+            <circle cx="468" cy="96" r="1" fillOpacity="0.38" />
+            <circle cx="972" cy="82" r="1.2" fillOpacity="0.52" />
+            <circle cx="1104" cy="64" r="1.6" fillOpacity="0.7" />
+            <circle cx="1218" cy="138" r="1.1" fillOpacity="0.45" />
+            <circle cx="1312" cy="88" r="1.5" fillOpacity="0.65" />
+          </g>
+          <g fill="var(--motion-yearend-arcade-orchid-bright)">
+            <circle cx="204" cy="128" r="2.4" fillOpacity="0.85" />
+            <circle cx="1236" cy="116" r="2.4" fillOpacity="0.85" />
+            <circle cx="394" cy="184" r="1.2" fillOpacity="0.48" />
+            <circle cx="1046" cy="196" r="1.2" fillOpacity="0.48" />
+          </g>
+        </svg>
         <div className="om-html-hero-inner">
           <div className="om-html-hero-eyebrow-row">
             <div className="om-html-hero-eyebrow">
               <span className="om-html-hero-dot" aria-hidden="true" />
-              <span>{t('HTML Community')}</span>
-              {(feed?.total ?? 0) > 0 && (
-                <span className="om-html-hero-count">{feed!.total}</span>
-              )}
+              <span>{t('Vibe Creation')}</span>
             </div>
           </div>
 
@@ -793,6 +829,7 @@ export function HtmlCommunityPage({
             >
               <RemixIcon name="upload-2-line" size={16} />
               <span>{t('Upload & Publish HTML')}</span>
+              <span className="om-html-free-badge">{t('FREE')}</span>
             </Button>
             <Button
               type="button"
@@ -1233,7 +1270,7 @@ export function HtmlCommunityPage({
             <Dialog.Portal>
               <Dialog.Backdrop className="om-design-dialog-backdrop" />
               <Dialog.Popup className="om-html-mcp-dialog" aria-label={t('Agent MCP & CLI')}>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex shrink-0 items-center justify-between gap-2">
                   <div className="grid gap-0.5">
                     <Dialog.Title className="m-0 text-sm font-bold text-text-0">
                       {t('Agent MCP & CLI')}
@@ -1251,89 +1288,107 @@ export function HtmlCommunityPage({
                     icon={<RemixIcon name="close-line" size={16} />}
                   />
                 </div>
-                <div className="om-html-mcp-endpoint">
-                  <div className="min-w-0 flex-1 grid gap-0.5">
-                    <span className="text-xs font-semibold text-text-0">
-                      {t('Remote MCP (Streamable HTTP)')}
-                    </span>
-                    <span className="truncate text-xs text-text-muted" title={mcpSnippets.endpoint}>
-                      <code>{mcpSnippets.endpoint}</code> · {t(mcpSnippets.authRequired ? 'Bearer token required' : 'Bearer or local access')}
-                    </span>
+                <div className="om-html-mcp-body">
+                  <div className="om-html-mcp-endpoint">
+                    <div className="min-w-0 flex-1 grid gap-0.5">
+                      <span className="text-xs font-semibold text-text-0">
+                        {t('Remote MCP (Streamable HTTP)')}
+                      </span>
+                      <span className="truncate text-xs text-text-muted" title={mcpSnippets.endpoint}>
+                        <code>{mcpSnippets.endpoint}</code> · {t(mcpSnippets.authRequired ? 'Bearer token required' : 'Bearer or local access')}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="plain"
+                      className="om-html-card-primary-btn shrink-0"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(mcpSnippets.endpoint).catch(() => {});
+                        setCopiedEndpoint(true);
+                        setTimeout(() => setCopiedEndpoint(false), 2000);
+                      }}
+                    >
+                      <RemixIcon name={copiedEndpoint ? 'check-line' : 'file-copy-line'} size={13} />
+                      <span>{t(copiedEndpoint ? 'Copied' : 'Copy endpoint URL')}</span>
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-card-primary-btn shrink-0"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(mcpSnippets.endpoint).catch(() => {});
-                      setCopiedEndpoint(true);
-                      setTimeout(() => setCopiedEndpoint(false), 2000);
-                    }}
-                  >
-                    <RemixIcon name={copiedEndpoint ? 'check-line' : 'file-copy-line'} size={13} />
-                    <span>{t(copiedEndpoint ? 'Copied' : 'Copy endpoint URL')}</span>
-                  </Button>
+                  <div className="om-html-mcp-tabs" role="tablist" aria-label={t('Agent integration mode')}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="plain"
+                      className="om-html-mcp-tab"
+                      data-active={mcpTab === 'prompt' || undefined}
+                      onClick={() => { setMcpTab('prompt'); setCopiedMcp(false); }}
+                    >
+                      <RemixIcon name="sparkling-line" size={13} />
+                      <span>{t('Full Agent Prompt')}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="plain"
+                      className="om-html-mcp-tab"
+                      data-active={mcpTab === 'remote' || undefined}
+                      onClick={() => { setMcpTab('remote'); setCopiedMcp(false); }}
+                    >
+                      <RemixIcon name="plug-line" size={13} />
+                      <span>{t('Cloud Remote MCP')}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="plain"
+                      className="om-html-mcp-tab"
+                      data-active={mcpTab === 'local' || undefined}
+                      onClick={() => { setMcpTab('local'); setCopiedMcp(false); }}
+                    >
+                      <RemixIcon name="code-s-slash-line" size={13} />
+                      <span>{t('Local Stdio')}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="plain"
+                      className="om-html-mcp-tab"
+                      data-active={mcpTab === 'cli' || undefined}
+                      onClick={() => { setMcpTab('cli'); setCopiedMcp(false); }}
+                    >
+                      <RemixIcon name="terminal-box-line" size={13} />
+                      <span>{t('CLI One-Liner')}</span>
+                    </Button>
+                  </div>
+                  <span className="text-xs text-text-muted">
+                    {mcpTab === 'prompt'
+                      ? t('Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.')
+                      : mcpTab === 'remote'
+                        ? t('Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.')
+                        : mcpTab === 'local'
+                          ? t('Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.')
+                          : t('Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.')}
+                  </span>
+                  {mcpTab === 'prompt' ? (
+                    <div className="om-html-mcp-prompt-card">
+                      <ul className="om-html-mcp-checklist">
+                        <li>{t('Connects your Agent to the live MCP endpoint and workflow guide')}</li>
+                        <li>{t('Deploys single HTML, folders, or ZIPs with automatic unused-file pruning')}</li>
+                        <li>{t('Supports cloud share links, profile tracking, and community submission')}</li>
+                      </ul>
+                      <details className="om-html-mcp-details">
+                        <summary>{t('Preview full prompt')}</summary>
+                        <pre className="om-html-mcp-code om-html-mcp-code-wrap">
+                          {activeMcpSnippet}
+                        </pre>
+                      </details>
+                    </div>
+                  ) : (
+                    <pre className="om-html-mcp-code">
+                      {activeMcpSnippet}
+                    </pre>
+                  )}
                 </div>
-                <div className="om-html-mcp-tabs" role="tablist" aria-label={t('Agent integration mode')}>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-mcp-tab"
-                    data-active={mcpTab === 'prompt' || undefined}
-                    onClick={() => { setMcpTab('prompt'); setCopiedMcp(false); }}
-                  >
-                    <RemixIcon name="sparkling-line" size={13} />
-                    <span>{t('Full Agent Prompt')}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-mcp-tab"
-                    data-active={mcpTab === 'remote' || undefined}
-                    onClick={() => { setMcpTab('remote'); setCopiedMcp(false); }}
-                  >
-                    <RemixIcon name="plug-line" size={13} />
-                    <span>{t('Cloud Remote MCP')}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-mcp-tab"
-                    data-active={mcpTab === 'local' || undefined}
-                    onClick={() => { setMcpTab('local'); setCopiedMcp(false); }}
-                  >
-                    <RemixIcon name="code-s-slash-line" size={13} />
-                    <span>{t('Local Stdio')}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-mcp-tab"
-                    data-active={mcpTab === 'cli' || undefined}
-                    onClick={() => { setMcpTab('cli'); setCopiedMcp(false); }}
-                  >
-                    <RemixIcon name="terminal-box-line" size={13} />
-                    <span>{t('CLI One-Liner')}</span>
-                  </Button>
-                </div>
-                <span className="text-xs text-text-muted">
-                  {mcpTab === 'prompt'
-                    ? t('Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.')
-                    : mcpTab === 'remote'
-                      ? t('Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.')
-                      : mcpTab === 'local'
-                        ? t('Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.')
-                        : t('Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.')}
-                </span>
-                <pre className="om-html-mcp-code">
-                  {activeMcpSnippet}
-                </pre>
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <Button
                     type="button"
                     size="md"
@@ -1346,7 +1401,7 @@ export function HtmlCommunityPage({
                     }}
                   >
                     <RemixIcon name={copiedMcp ? 'check-line' : 'file-copy-line'} size={13} />
-                    <span>{t(copiedMcp ? 'Copied' : 'Copy')}</span>
+                    <span>{t(copiedMcp ? 'Copied' : mcpTab === 'prompt' ? 'Copy full prompt' : 'Copy')}</span>
                   </Button>
                   <Button
                     type="button"

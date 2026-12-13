@@ -291,7 +291,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "将这段完整指令粘贴到 Cursor、Claude Code 或 Codex，即可完成全局 MCP 接入并直接云端部署 HTML。",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "通过 Streamable HTTP 连接任意云端或远程 MCP 客户端；开启鉴权时请在 MCP 设置中签发 Bearer Token。",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "将此 stdio 配置添加到本地 AI 编辑器的 MCP 设置，即可直接连接当前工作区。",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "在任意终端部署单个 .html、文件夹或 .zip 压缩包，部署前自动剔除未引用的冗余文件。"
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "在任意终端部署单个 .html、文件夹或 .zip 压缩包，部署前自动剔除未引用的冗余文件。",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "自动连接当前 MCP 服务并加载官方 HTML 发布工作流指南",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "支持单 HTML、文件夹或 ZIP 上传，自动裁剪未引用的冗余文件",
+    "Supports cloud share links, profile tracking, and community submission": "支持一键云端直链分享、个人主页链接管理与社区投稿",
+    "Preview full prompt": "展开查看完整提示词",
+    "Copy full prompt": "复制完整指令"
   },
   "ja": {
     "HTML Hub": "HTML ハブ",
@@ -585,7 +590,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "この完全な指示を Cursor・Claude Code・Codex に貼り付けて MCP に接続し、HTML を直接デプロイします。",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP でクラウド/リモート MCP クライアントを接続します。認証有効時は MCP 設定でトークンを発行してください。",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "この stdio 設定をローカル AI エディタの MCP 設定に追加してワークスペースに接続します。",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "ターミナルから単一 .html・フォルダ・.zip をデプロイします（未使用ファイルは自動除外）。"
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "ターミナルから単一 .html・フォルダ・.zip をデプロイします（未使用ファイルは自動除外）。",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Agent を MCP エンドポイントと公式ワークフローガイドに接続します",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "単一 HTML・フォルダ・ZIP に対応し、未使用ファイルを自動除外してデプロイします",
+    "Supports cloud share links, profile tracking, and community submission": "クラウド共有リンク発行、プロフィール管理、コミュニティ投稿に対応",
+    "Preview full prompt": "完全なプロンプトを表示",
+    "Copy full prompt": "完全な指示をコピー"
   },
   "ko": {
     "HTML Hub": "HTML 허브",
@@ -879,7 +889,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "이 전체 지침을 Cursor, Claude Code 또는 Codex에 붙여넣어 MCP를 연결하고 HTML을 바로 배포하세요.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP로 클라우드/원격 MCP 클라이언트를 연결하세요. 인증이 켜진 경우 MCP 설정에서 Bearer 토큰을 발급하세요.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "이 stdio 설정을 로컬 AI 에디터의 MCP 설정에 추가해 워크스페이스에 연결하세요.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "터미널에서 단일 .html, 폴더 또는 .zip을 배포하며 미사용 파일은 자동으로 제외됩니다."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "터미널에서 단일 .html, 폴더 또는 .zip을 배포하며 미사용 파일은 자동으로 제외됩니다.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Agent를 라이브 MCP 엔드포인트 및 공식 워크플로 가이드에 연결합니다",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "단일 HTML, 폴더 또는 ZIP을 미사용 파일 자동 제외와 함께 배포합니다",
+    "Supports cloud share links, profile tracking, and community submission": "클라우드 공유 링크, 프로필 추적 및 커뮤니티 제출을 지원합니다",
+    "Preview full prompt": "전체 프롬프트 미리보기",
+    "Copy full prompt": "전체 명령어 복사"
   },
   "de": {
     "HTML Hub": "HTML-Hub",
@@ -1173,7 +1188,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Füge diese vollständige Anweisung in Cursor, Claude Code oder Codex ein, um MCP zu verbinden und HTML direkt zu deployen.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Verbinde jeden Cloud- oder Remote-MCP-Client über Streamable HTTP; erstelle bei aktiver Auth ein Bearer-Token in den MCP-Einstellungen.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Füge diese stdio-Konfiguration den lokalen MCP-Einstellungen deines AI-Editors hinzu.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Deploye eine einzelne .html-Datei, einen Ordner oder ein .zip-Archiv aus dem Terminal mit automatischem Entfernen ungenutzter Dateien."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Deploye eine einzelne .html-Datei, einen Ordner oder ein .zip-Archiv aus dem Terminal mit automatischem Entfernen ungenutzter Dateien.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Verbindet deinen Agent mit dem MCP-Endpunkt und dem Workflow-Leitfaden",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Deployt einzelnes HTML, Ordner oder ZIPs mit automatischem Entfernen ungenutzter Dateien",
+    "Supports cloud share links, profile tracking, and community submission": "Unterstützt Cloud-Share-Links, Profil-Tracking und Community-Einreichung",
+    "Preview full prompt": "Vollständigen Prompt anzeigen",
+    "Copy full prompt": "Vollständigen Prompt kopieren"
   },
   "fr": {
     "HTML Hub": "Hub HTML",
@@ -1467,7 +1487,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Collez cette instruction complète dans Cursor, Claude Code ou Codex pour connecter MCP et déployer du HTML directement.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Connectez tout client MCP cloud ou distant via Streamable HTTP ; créez un jeton Bearer dans les paramètres MCP si l’authentification est activée.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Ajoutez cette configuration stdio aux paramètres MCP de votre éditeur IA local.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Déployez un fichier .html, un dossier ou une archive .zip depuis le terminal avec élagage automatique des fichiers inutilisés."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Déployez un fichier .html, un dossier ou une archive .zip depuis le terminal avec élagage automatique des fichiers inutilisés.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Connecte votre Agent au point d’accès MCP actif et au guide de workflow",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Déploie HTML unique, dossiers ou ZIP avec élagage automatique des fichiers inutilisés",
+    "Supports cloud share links, profile tracking, and community submission": "Prend en charge les liens cloud, le suivi de profil et la soumission communautaire",
+    "Preview full prompt": "Aperçu de l’instruction complète",
+    "Copy full prompt": "Copier l’instruction complète"
   },
   "ru": {
     "HTML Hub": "HTML-хаб",
@@ -1761,7 +1786,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Вставьте эту полную инструкцию в Cursor, Claude Code или Codex, чтобы подключить MCP и развернуть HTML напрямую.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Подключайте любой облачный или удалённый MCP-клиент по Streamable HTTP; при включённой авторизации выпустите Bearer-токен в настройках MCP.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Добавьте эту конфигурацию stdio в локальные настройки MCP вашего AI-редактора.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Развёртывайте .html-файл, папку или .zip из терминала с автоматическим удалением неиспользуемых файлов."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Развёртывайте .html-файл, папку или .zip из терминала с автоматическим удалением неиспользуемых файлов.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Подключает Agent к активному MCP-эндпоинту и руководству",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Разворачивает HTML, папки и ZIP с автоматическим удалением лишних файлов",
+    "Supports cloud share links, profile tracking, and community submission": "Поддерживает облачные ссылки, профиль и отправку в сообщество",
+    "Preview full prompt": "Показать полную инструкцию",
+    "Copy full prompt": "Копировать полную инструкцию"
   },
   "es": {
     "HTML Hub": "Centro HTML",
@@ -2055,7 +2085,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Pega esta instrucción completa en Cursor, Claude Code o Codex para conectar MCP y desplegar HTML directamente.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Conecta cualquier cliente MCP remoto por Streamable HTTP; genera un token Bearer en Ajustes de MCP si la autenticación está activa.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Añade esta configuración stdio a los ajustes MCP de tu editor IA local.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Despliega un archivo .html, carpeta o .zip desde cualquier terminal descartando automáticamente archivos sin uso."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Despliega un archivo .html, carpeta o .zip desde cualquier terminal descartando automáticamente archivos sin uso.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Conecta tu Agent al endpoint MCP activo y a la guía oficial",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Despliega HTML único, carpetas o ZIP eliminando archivos no usados",
+    "Supports cloud share links, profile tracking, and community submission": "Admite enlaces cloud, perfil de publicaciones y envío a la comunidad",
+    "Preview full prompt": "Ver instrucción completa",
+    "Copy full prompt": "Copiar instrucción completa"
   },
   "pt-BR": {
     "HTML Hub": "Hub HTML",
@@ -2349,7 +2384,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Cole esta instrução completa no Cursor, Claude Code ou Codex para conectar ao MCP e publicar HTML diretamente.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Conecte qualquer cliente MCP remoto via Streamable HTTP; gere um token Bearer nas Configurações MCP quando a autenticação estiver ativa.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Adicione esta configuração stdio às configurações MCP do seu editor de IA local.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Implante um arquivo .html, pasta ou .zip pelo terminal removendo automaticamente arquivos não utilizados."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Implante um arquivo .html, pasta ou .zip pelo terminal removendo automaticamente arquivos não utilizados.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Conecta seu Agent ao endpoint MCP ativo e ao guia oficial",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Publica HTML único, pastas ou ZIP removendo arquivos não usados automaticamente",
+    "Supports cloud share links, profile tracking, and community submission": "Suporta links na nuvem, perfil de links e envio para a comunidade",
+    "Preview full prompt": "Ver instrução completa",
+    "Copy full prompt": "Copiar instrução completa"
   },
   "it": {
     "HTML Hub": "Hub HTML",
@@ -2643,7 +2683,12 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Incolla questa istruzione completa in Cursor, Claude Code o Codex per collegare MCP e pubblicare HTML direttamente.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Collega qualsiasi client MCP cloud o remoto tramite Streamable HTTP; genera un token Bearer nelle Impostazioni MCP quando l’autenticazione è attiva.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Aggiungi questa configurazione stdio alle impostazioni MCP del tuo editor IA locale.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Distribuisci un singolo .html, una cartella o un .zip dal terminale rimuovendo automaticamente i file inutilizzati."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Distribuisci un singolo .html, una cartella o un .zip dal terminale rimuovendo automaticamente i file inutilizzati.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Collega il tuo Agent all’endpoint MCP attivo e alla guida ufficiale",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Pubblica HTML singolo, cartelle o ZIP rimuovendo i file inutilizzati",
+    "Supports cloud share links, profile tracking, and community submission": "Supporta link cloud, tracciamento profilo e invio alla community",
+    "Preview full prompt": "Mostra istruzione completa",
+    "Copy full prompt": "Copia istruzione completa"
   },
   "tr": {
     "HTML Hub": "HTML Merkezi",
@@ -2937,6 +2982,11 @@
     "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "MCP’ye bağlanmak ve HTML’yi doğrudan yayınlamak için bu tam talimatı Cursor, Claude Code veya Codex’e yapıştırın.",
     "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP üzerinden herhangi bir bulut veya uzak MCP istemcisini bağlayın; kimlik doğrulama açıksa MCP Ayarlarından Bearer belirteci oluşturun.",
     "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Bu çalışma alanına doğrudan bağlanmak için bu stdio yapılandırmasını yerel AI editörünüzün MCP ayarlarına ekleyin.",
-    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Herhangi bir terminalden tek bir .html, klasör veya .zip paketini kullanılmayan dosyaları otomatik ayıklayarak dağıtın."
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Herhangi bir terminalden tek bir .html, klasör veya .zip paketini kullanılmayan dosyaları otomatik ayıklayarak dağıtın.",
+    "Connects your Agent to the live MCP endpoint and workflow guide": "Agent’ı canlı MCP uç noktasına ve resmi iş akışı rehberine bağlar",
+    "Deploys single HTML, folders, or ZIPs with automatic unused-file pruning": "Tek HTML, klasör veya ZIP’i kullanılmayan dosyaları ayıklayarak yayınlar",
+    "Supports cloud share links, profile tracking, and community submission": "Bulut paylaşım bağlantıları, profil takibi ve topluluk gönderimini destekler",
+    "Preview full prompt": "Tam talimatı önizle",
+    "Copy full prompt": "Tam talimatı kopyala"
   }
 }
