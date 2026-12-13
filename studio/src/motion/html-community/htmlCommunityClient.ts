@@ -4,7 +4,6 @@ import type {
   HtmlCommunityComment,
   HtmlCommunityFeedResponse,
   HtmlCommunityItem,
-  HtmlCommunityModerationStatus,
   HtmlCommunityReactionId,
   HtmlCommunitySortMode,
   HtmlProfileCoverPreset,
@@ -217,23 +216,6 @@ export const htmlCommunityClient = {
     mime: string;
   }): Promise<{ url: string; profile: HtmlUserProfile }> {
     return requestJson(`${BASE}/profile/media`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  },
-
-  fetchModerationQueue(status: HtmlCommunityModerationStatus | 'all' = 'all'): Promise<{
-    items: HtmlCommunityItem[];
-    pendingCount: number;
-  }> {
-    return requestJson(`${BASE}/moderation/queue?status=${encodeURIComponent(status)}`);
-  },
-
-  reviewModeration(
-    id: string,
-    body: { decision: 'approve' | 'feature' | 'reject'; reason?: string },
-  ): Promise<{ submission: HtmlCommunityItem }> {
-    return requestJson(`${BASE}/moderation/${encodeURIComponent(id)}/review`, {
       method: 'POST',
       body: JSON.stringify(body),
     });

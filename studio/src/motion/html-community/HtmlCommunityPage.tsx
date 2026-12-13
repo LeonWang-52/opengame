@@ -16,7 +16,6 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
 import { HtmlActiveFilterBar, HtmlCommunityDock } from './HtmlCommunityDock';
-import { HtmlCommunityModerationDrawer } from './HtmlCommunityModerationDrawer';
 import { HtmlCommunityUploadDialog } from './HtmlCommunityUploadDialog';
 import { HtmlItemThumb, hasRichHtmlVisual, resolveHtmlCoverSrc } from './HtmlItemThumb';
 import { htmlCommunityClient, localizeHtmlItem } from './htmlCommunityClient';
@@ -132,7 +131,6 @@ export function HtmlCommunityPage({
     setDetailIdState(nextId);
     onItemRouteChange?.(nextId);
   }, [onItemRouteChange]);
-  const [moderationOpen, setModerationOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [mcpTab, setMcpTab] = useState<'cursor' | 'cli' | 'mcp'>('cursor');
   const [copiedMcp, setCopiedMcp] = useState(false);
@@ -360,7 +358,7 @@ export function HtmlCommunityPage({
 
   useEffect(() => {
     const onWindowPaste = (e: ClipboardEvent) => {
-      if (uploadOpen || detailId || moderationOpen || mcpModalOpen) return;
+      if (uploadOpen || detailId || mcpModalOpen) return;
       const target = e.target instanceof HTMLElement ? e.target : document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
@@ -375,7 +373,7 @@ export function HtmlCommunityPage({
     };
     window.addEventListener('paste', onWindowPaste);
     return () => window.removeEventListener('paste', onWindowPaste);
-  }, [detailId, mcpModalOpen, moderationOpen, onNotify, t, uploadOpen]);
+  }, [detailId, mcpModalOpen, onNotify, t, uploadOpen]);
 
   const showSpotlight = category === 'all' && !topic && !debouncedQuery && sort !== 'following' && items.length >= 6;
   const { spotlightItems, feedItems } = useMemo(() => {
@@ -658,7 +656,7 @@ export function HtmlCommunityPage({
     );
   };
 
-  const hasModalOpen = uploadOpen || Boolean(detailId) || moderationOpen || mcpModalOpen;
+  const hasModalOpen = uploadOpen || Boolean(detailId) || mcpModalOpen;
   const activeMcpSnippet = mcpTab === 'cursor'
     ? JSON.stringify({
         mcpServers: {
@@ -811,23 +809,12 @@ export function HtmlCommunityPage({
                   {t('My Profile & Links')}
                 </MenuItem>
                 <MenuItem
-                  icon={<RemixIcon name="shield-check-line" size={14} />}
-                  shortcut={(feed?.pendingModerationCount ?? 0) > 0 ? String(feed?.pendingModerationCount) : undefined}
-                  onClick={() => setModerationOpen(true)}
-                >
-                  {t('Review Queue')}
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem
                   icon={<RemixIcon name="plug-line" size={14} />}
                   onClick={() => setMcpModalOpen(true)}
                 >
                   {t('Agent MCP & CLI')}
                 </MenuItem>
               </Menu>
-              {(feed?.pendingModerationCount ?? 0) > 0 && (
-                <span className="om-html-more-dot" aria-hidden="true" />
-              )}
             </div>
           </div>
 
@@ -1223,16 +1210,6 @@ export function HtmlCommunityPage({
             setItems(prev => prev.map(entry => (entry.id === updated.id ? mergeUpdatedItem(entry, updated) : entry)));
           }}
           onSelectTopic={tTag => setTopic(tTag)}
-        />
-
-        <HtmlCommunityModerationDrawer
-          open={moderationOpen}
-          onClose={() => setModerationOpen(false)}
-          onOpenPreview={id => {
-            setModerationOpen(false);
-            setDetailId(id);
-          }}
-          onModerated={() => { void loadFeed(null, { silent: true }); }}
         />
 
         {mcpModalOpen && (
