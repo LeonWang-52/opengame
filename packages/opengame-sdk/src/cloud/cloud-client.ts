@@ -148,6 +148,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
   let player: GamePlayerProfile | null = null;
   let runtimeToken: string | null = null;
   let guestSecret: string | null = null;
+  let guestRecovery: 'GUEST_ALREADY_MERGED' | 'INVALID_GUEST' | null = null;
   let authEnabled = injected?.authEnabled !== false;
   let cloudSaveEnabled = injected?.cloudSaveEnabled !== false;
   let hydrated = isLocalFallback;
@@ -305,6 +306,15 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
   }
 
+  function suspendGuest(code: 'GUEST_ALREADY_MERGED' | 'INVALID_GUEST'): void {
+    // The old capability is spent. Keep the local scope and pending writes intact
+    // until the host explicitly authenticates the same player.
+    runtimeToken = null;
+    guestRecovery = code;
+    cancelRetry();
+    setDegraded(code, false);
+  }
+
   async function ensureRuntimeTokenForCloudOp(): Promise<string | null> {
     if (!tokenRequest) tokenRequest = obtainToken().finally(() => { tokenRequest = null; });
     return tokenRequest;
@@ -315,7 +325,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
    * actually happens (prevents bounce traffic from flooding `game_players`).
    */
   async function obtainToken(): Promise<string | null> {
-    if (!runtime || isLocalFallback) return null;
+    if (!runtime || isLocalFallback || guestRecovery) return null;
     if (runtimeToken) return runtimeToken;
     await ensureBootstrap();
     if (!bootstrapLoaded) return null;
@@ -331,8 +341,16 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
     const res = await runtime.createOrRefreshGuest(gameId, guestSecret ?? undefined, current.playerId);
     if (current !== player || disposed) return null;
-    if (!res.ok || res.player.playerType !== 'guest') {
+    if ('code' in res && (res.code === 'GUEST_ALREADY_MERGED' || res.code === 'INVALID_GUEST')) {
+      suspendGuest(res.code);
+      return null;
+    }
+    if (!res.ok) {
       setDegraded('OFFLINE_OR_UNAVAILABLE', false);
+      return null;
+    }
+    if (res.player.playerType !== 'guest' || (guestSecret && res.player.playerId !== current.playerId)) {
+      suspendGuest('INVALID_GUEST');
       return null;
     }
     const prevScope = current.playerId;
@@ -498,13 +516,14 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
   async function flushDirtyWrites(): Promise<SdkResult> {
     clearDebounce();
     while (flushInFlight) await flushInFlight;
+    if (guestRecovery) return { ok: true, provider: 'local', code: guestRecovery };
     if (!hasPending() || isLocalFallback || !runtime || !cloudWritable || disposed) {
       return { ok: true, provider: isLocalFallback || !cloudWritable ? 'local' : 'opengame-runtime' };
     }
     const run = (async (): Promise<SdkResult> => {
       const token = await ensureRuntimeTokenForCloudOp();
       if (!token || !cloudWritable) {
-        if (cloudWritable) retryLater();
+        if (cloudWritable && !guestRecovery) retryLater();
         return { ok: true, provider: 'local', code: degradeReason ?? 'OFFLINE_OR_UNAVAILABLE' };
       }
       if (degradeReason === 'OFFLINE_OR_UNAVAILABLE') degradeReason = null;
@@ -647,11 +666,16 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       return { ok: true, provider: degradeReason ? 'local' : 'opengame-runtime' };
     }
     if ((guestSecret || player?.playerType === 'registered') && !runtimeToken) await ensureRuntimeTokenForCloudOp();
+    if (guestRecovery) return { ok: true, provider: 'local', code: guestRecovery };
     return readCloud();
   }
 
   async function adoptAccount(result: { token: string; player: GamePlayerProfile }): Promise<void> {
     const guestScope = activeScope();
+    if (guestRecovery) {
+      guestRecovery = null;
+      degradeReason = null;
+    }
     hydrated = false;
     runtimeToken = result.token;
     player = result.player;
@@ -697,7 +721,8 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     // Flush local dirty saves before switching identity.
     await flushDirtyWrites();
 
-    if (hasPending() || !bootstrapLoaded) {
+    if (guestSecret && !runtimeToken && !guestRecovery) await ensureRuntimeTokenForCloudOp();
+    if ((hasPending() && !guestRecovery) || !bootstrapLoaded) {
       return { ok: false, provider: 'local', code: degradeReason ?? 'UNSYNCED_PROGRESS' };
     }
     let shellRes;
@@ -720,13 +745,18 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     hydrated = false;
     const credential = shellRes.credential;
     const hasLocalProgress = cache.size > 0;
-    if (hasPending()) return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
+    if (hasPending() && !guestRecovery) return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
 
-    // If guest has no local progress and no server guest token, exchange directly.
-    if (!hasLocalProgress && !runtimeToken && !guestSecret) {
+    // Only a fresh host credential can recover a promoted guest. The guest
+    // secret cannot authorize the account or identify a cross-player merge.
+    if (guestRecovery || (!hasLocalProgress && !runtimeToken && !guestSecret)) {
       const ex = await runtime.exchangeAuth(gameId, credential);
       if (!ex.ok) {
         return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(ex) };
+      }
+      if (ex.player.playerType !== 'registered') return { ok: false, provider: 'opendesign', code: 'AUTH_FAILED' };
+      if (guestRecovery && ex.player.playerId !== activeScope() && hasPending()) {
+        return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
       }
       await adoptAccount(ex);
       return {
@@ -763,6 +793,8 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
 
     if (!('conflict' in preview) || !preview.conflict) {
+      if ('status' in preview && preview.status === 401) runtimeToken = null;
+      if (readRuntimeErrorCode(preview) === 'GUEST_ALREADY_MERGED') suspendGuest('GUEST_ALREADY_MERGED');
       return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(preview) };
     }
 
@@ -784,6 +816,8 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       ...(resolution.strategy === 'custom_merge' ? { entries: resolution.entries } : {}),
     });
     if (!finalMerge.ok) {
+      if ('status' in finalMerge && finalMerge.status === 401) runtimeToken = null;
+      if (readRuntimeErrorCode(finalMerge) === 'GUEST_ALREADY_MERGED') suspendGuest('GUEST_ALREADY_MERGED');
       return {
         ok: false,
         provider: 'opendesign',
@@ -825,6 +859,10 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     await localStore.remove(META_SCOPE, ACCOUNT_HINT);
     runtimeToken = null;
     guestSecret = null;
+    if (guestRecovery) {
+      guestRecovery = null;
+      degradeReason = null;
+    }
     player = null;
 
     const freshGuest = await ensureLocalGuestProfile();
@@ -871,13 +909,13 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
 
   const storage: CloudStorageExtensions = {
     get provider() {
-      return isLocalFallback || !cloudWritable ? 'local' : 'opengame-runtime';
+      return isLocalFallback || !cloudWritable || guestRecovery ? 'local' : 'opengame-runtime';
     },
     get hydrated() {
       return hydrated;
     },
     get cloudWritable() {
-      return cloudWritable;
+      return cloudWritable && !guestRecovery;
     },
     getDegradeReason(): RuntimeDegradeCode | null {
       return degradeReason;
@@ -974,7 +1012,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       await persistLocalSlot(activeScope(), clean, nextEntry);
 
       // Local-only / suspended / quota-exceeded silent degradation
-      if (isLocalFallback || !runtime || !cloudWritable) {
+      if (isLocalFallback || !runtime || !cloudWritable || guestRecovery) {
         return {
           ok: true,
           provider: 'local',

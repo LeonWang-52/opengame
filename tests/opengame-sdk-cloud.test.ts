@@ -700,3 +700,113 @@ test('an official shell pins the game and proxy, and an account change never rep
   assert.ok(server.requests.every(r => r.url.startsWith(sdkOptions.runtimeOrigin)));
   third.dispose();
 });
+
+test('expired guest after remote promotion keeps the outbox until the host proves the same identity', async () => {
+  const server = createMockRuntimeServer();
+  const globalScope = { localStorage: createMemoryStorage() };
+  let promoted = false;
+  let account = 'unrelated_player';
+  let refreshes = 0;
+  let silentCalls = 0;
+  const shellBridge: ShellAuthBridge = {
+    async requestSignIn() { return { ok: true, credential: 'interactive' }; },
+    async restoreSession() { silentCalls++; return { ok: true, credential: 'silent' }; },
+  };
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (promoted && url.endsWith('/auth/guest')) {
+      refreshes++;
+      return { ok: false, status: 409, json: async () => ({ code: 'GUEST_ALREADY_MERGED' }) };
+    }
+    if (promoted && init?.method === 'PUT' && account !== 'p_guest_srv') {
+      return { ok: false, status: 401, json: async () => ({ code: 'UNAUTHORIZED' }) };
+    }
+    const response = await server.fetchFn(url, init);
+    if (!url.endsWith('/auth/exchange')) return response;
+    const data = await response.json() as { player: Record<string, unknown> };
+    return { ...response, json: async () => ({ ...data, player: { ...data.player, playerId: account } }) };
+  };
+  const open = () => createCloudClient({ ...sdkOptions, globalScope, fetchFn, shellBridge });
+  const first = open();
+  await first.auth.ready();
+  await first.storage.setJson('progress', 1, { immediate: true });
+  promoted = true;
+  assert.equal((await first.storage.setJson('progress', 2, { immediate: true })).provider, 'local');
+  assert.equal((await first.storage.flush()).code, 'GUEST_ALREADY_MERGED');
+  assert.equal(first.storage.cloudWritable, false);
+  assert.equal((await first.storage.setJson('progress', 3)).provider, 'local');
+  await first.storage.flush();
+  assert.equal(refreshes, 1);
+  assert.equal(first.auth.getPlayer()?.playerType, 'guest');
+  assert.equal(server.kvStore.get('progress')?.value, 1);
+  first.dispose();
+
+  const second = open();
+  await second.auth.ready();
+  assert.equal(await second.storage.getJson('progress', 0), 3);
+  const unrelated = await second.auth.signIn();
+  assert.equal(unrelated.ok, false);
+  assert.equal(unrelated.code, 'UNSYNCED_PROGRESS');
+  assert.equal(second.auth.getPlayer()?.playerType, 'guest');
+  assert.equal(await second.storage.getJson('progress', 0), 3);
+  assert.equal(server.requests.filter(r => r.method === 'PUT').length, 1);
+  assert.equal(silentCalls, 0);
+
+  account = 'p_guest_srv';
+  assert.equal((await second.auth.signIn()).ok, true);
+  assert.equal(second.auth.getPlayer()?.playerType, 'registered');
+  await second.storage.flush();
+  assert.equal(second.storage.cloudWritable, true);
+  assert.equal(server.kvStore.get('progress')?.value, 3);
+  assert.equal(server.requests.filter(r => r.method === 'PUT').at(-1)?.body?.expectedVersion, 1);
+  assert.equal(server.requests.some(r => r.url.endsWith('/auth/merge-guest')), false);
+  second.dispose();
+});
+
+test('an authorization 409 on merge never opens the branch chooser or adopts a server-suggested account', async () => {
+  const server = createMockRuntimeServer();
+  let choices = 0;
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (url.endsWith('/auth/merge-guest')) {
+      return { ok: false, status: 409, json: async () => ({ code: 'GUEST_ALREADY_MERGED', mergedInto: 'another_account' }) };
+    }
+    return server.fetchFn(url, init);
+  };
+  const client = createCloudClient({ ...sdkOptions, fetchFn, shellBridge: {
+    async requestSignIn() { return { ok: true, credential: 'interactive' }; },
+    async requestConflictChoice() { choices++; return { strategy: 'keep_guest' }; },
+  } });
+  await client.auth.ready();
+  await client.storage.setJson('slot', 'guest', { immediate: true });
+  assert.equal((await client.auth.signIn()).code, 'GUEST_ALREADY_MERGED');
+  assert.equal(client.auth.getPlayer()?.playerType, 'guest');
+  assert.equal(choices, 0);
+  assert.equal(await client.storage.getJson('slot', null), 'guest');
+  client.dispose();
+});
+
+test('a guest refresh cannot replace the original owner or issue a registered profile', async () => {
+  for (const playerType of ['guest', 'registered']) {
+    const server = createMockRuntimeServer();
+    const globalScope = { localStorage: createMemoryStorage() };
+    const first = createCloudClient({ ...sdkOptions, globalScope, fetchFn: server.fetchFn });
+    await first.auth.ready();
+    await first.storage.setJson('slot', 1, { immediate: true });
+    first.dispose();
+    const fetchFn: CloudFetchLike = async (url, init) => {
+      if (url.endsWith('/auth/guest')) {
+        return { ok: true, status: 200, json: async () => ({
+          token: 'unexpected', player: { playerType, playerId: 'other_player' },
+        }) };
+      }
+      return server.fetchFn(url, init);
+    };
+    const second = createCloudClient({ ...sdkOptions, globalScope, fetchFn });
+    await second.auth.ready();
+    assert.equal((await second.storage.setJson('slot', 2, { immediate: true })).code, 'INVALID_GUEST');
+    assert.equal(await second.storage.getJson('slot', null), 2);
+    assert.equal(second.auth.getPlayer()?.playerId, 'p_guest_srv');
+    assert.equal(second.auth.getPlayer()?.playerType, 'guest');
+    assert.equal(server.kvStore.get('slot')?.value, 1);
+    second.dispose();
+  }
+});

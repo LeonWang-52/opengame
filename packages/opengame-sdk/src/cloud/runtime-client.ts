@@ -217,7 +217,9 @@ export function createRuntimeClient(opts: {
           ...(params.entries ? { entries: params.entries } : {}),
         },
       });
-      if (res.status === 409) {
+      // An already merged guest has no branch snapshots. Never route that
+      // authorization failure into the user-selectable conflict flow.
+      if (res.status === 409 && res.body.cloud && res.body.guest && res.body.code !== 'GUEST_ALREADY_MERGED') {
         return {
           ok: false,
           conflict: true,

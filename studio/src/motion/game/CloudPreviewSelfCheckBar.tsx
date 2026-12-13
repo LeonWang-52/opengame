@@ -106,21 +106,21 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
         flexDirection: 'column',
         gap: 8,
         padding: '8px 12px',
-        background: '#f8fafc',
-        borderBottom: '1px solid #e2e8f0',
+        background: 'var(--motion-panel)',
+        borderBottom: '1px solid var(--motion-border-subtle)',
         fontSize: 12,
-        color: '#0f172a',
+        color: 'var(--motion-strong)',
       }}
     >
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 600, color: '#0369a1' }}>Preview Self-Check</span>
+          <span style={{ fontWeight: 600, color: 'var(--motion-accent)' }}>Preview Self-Check</span>
           <span
             style={{
               padding: '2px 7px',
               borderRadius: 999,
-              background: '#e0f2fe',
-              color: '#0369a1',
+              background: 'var(--motion-accent-soft)',
+              color: 'var(--motion-accent)',
               fontSize: 11,
               fontWeight: 600,
             }}
@@ -128,7 +128,7 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
             Isolated preview · No prod analytics
           </span>
           {(enabledCapabilities.auth || enabledCapabilities.cloudSave) && (
-            <div style={{ display: 'inline-flex', gap: 4, background: '#e2e8f0', padding: 2, borderRadius: 8 }}>
+            <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, background: 'var(--motion-inset)', padding: 2, borderRadius: 8 }}>
               {PERSONA_OPTIONS.map((item) => (
                 <Button
                   key={item.mode}
@@ -136,16 +136,10 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                   type="button"
                   data-testid={`preview-persona-${item.mode}`}
                   onClick={() => void handleSwitchIdentity(item.mode)}
-                  style={{
-                    border: 0,
-                    borderRadius: 6,
-                    padding: '4px 8px',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                    fontWeight: mode === item.mode ? 600 : 400,
-                    background: mode === item.mode ? '#0f172a' : 'transparent',
-                    color: mode === item.mode ? '#ffffff' : '#475569',
-                  }}
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={mode === item.mode}
+                  className={mode === item.mode ? 'bg-surface text-text-0 font-semibold' : undefined}
                 >
                   {item.label}
                 </Button>
@@ -162,15 +156,8 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                 disabled={Boolean(pendingConflict)}
                 data-testid="preview-simulate-reopen"
                 onClick={() => void handleSimulateReopen()}
-                style={{
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f172a',
-                  borderRadius: 8,
-                  padding: '4px 10px',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
+                variant="ghost"
+                size="sm"
               >
                 Simulate reopen
               </Button>
@@ -179,15 +166,8 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                 disabled={Boolean(pendingConflict)}
                 data-testid="preview-simulate-conflict"
                 onClick={() => void handleSimulateConflict()}
-                style={{
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f172a',
-                  borderRadius: 8,
-                  padding: '4px 10px',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
+                variant="ghost"
+                size="sm"
               >
                 Simulate conflict
               </Button>
@@ -199,16 +179,10 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
               type="button"
               data-testid="preview-metrics-drawer-toggle"
               onClick={() => setDrawerOpen((prev) => !prev)}
-              style={{
-                border: '1px solid #c7d2fe',
-                background: drawerOpen ? '#4f46e5' : '#eef2ff',
-                color: drawerOpen ? '#ffffff' : '#3730a3',
-                borderRadius: 8,
-                padding: '4px 10px',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              variant="ghost"
+              size="sm"
+              aria-expanded={drawerOpen}
+              className={drawerOpen ? 'bg-press text-text-0' : undefined}
             >
               Preview metrics ({metrics.length})
             </Button>
@@ -217,7 +191,7 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
       </div>
 
       {statusMessage && (
-        <div data-testid="preview-self-check-status" style={{ fontSize: 11.5, color: '#047857' }}>
+        <div data-testid="preview-self-check-status" style={{ fontSize: 11.5, color: 'var(--motion-success)' }}>
           {statusMessage}
         </div>
       )}
@@ -226,19 +200,18 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
         <div
           data-testid="preview-metrics-drawer"
           style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            background: 'var(--motion-raised)',
             borderRadius: 10,
             padding: '8px 10px',
             maxHeight: 160,
             overflowY: 'auto',
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 6, color: '#334155' }}>
+          <div style={{ fontWeight: 600, marginBottom: 6, color: 'var(--motion-text)' }}>
             Live preview metrics (environment: preview)
           </div>
           {metrics.length === 0 ? (
-            <div style={{ color: '#94a3b8' }}>No events captured yet. Play in preview to trigger custom events.</div>
+            <div style={{ color: 'var(--motion-muted)' }}>No events captured yet. Play in preview to trigger custom events.</div>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 16 }}>
               {metrics.map((m, idx) => (
@@ -255,8 +228,7 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
         <div
           data-testid="preview-conflict-modal"
           style={{
-            background: '#ffffff',
-            border: '1px solid #cbd5e1',
+            background: 'var(--motion-raised)',
             borderRadius: 12,
             padding: 12,
             display: 'flex',
@@ -267,22 +239,24 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
           <div style={{ fontWeight: 600 }}>Two saves detected — choose which progress to keep</div>
           <div>Cloud · {Object.values(pendingConflict.ctx.cloud)[0]?.summary ?? Object.keys(pendingConflict.ctx.cloud).join(', ')}</div>
           <div>Guest · {Object.values(pendingConflict.ctx.guest)[0]?.summary ?? Object.keys(pendingConflict.ctx.guest).join(', ')}</div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <Button
               type="button"
               onClick={() => resolveConflictChoice({ strategy: 'keep_cloud' })}
-              style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #0f172a', background: '#0f172a', color: '#fff', cursor: 'pointer' }}
+              variant="primary"
+              className="flex-1"
             >
               Keep cloud save
             </Button>
             <Button
               type="button"
               onClick={() => resolveConflictChoice({ strategy: 'keep_guest' })}
-              style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', cursor: 'pointer' }}
+              variant="secondary"
+              className="flex-1"
             >
               Keep local progress
             </Button>
-            <Button type="button" variant="plain" onClick={() => resolveConflictChoice(null)}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={() => resolveConflictChoice(null)}>Cancel</Button>
           </div>
         </div>
       )}

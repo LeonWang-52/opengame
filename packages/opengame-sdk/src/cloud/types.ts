@@ -24,6 +24,8 @@ export type RuntimeDegradeCode =
   | 'QUOTA_EXCEEDED'
   | 'PAYLOAD_TOO_LARGE'
   | 'MAX_KEYS_EXCEEDED'
+  | 'GUEST_ALREADY_MERGED'
+  | 'INVALID_GUEST'
   | 'OFFLINE_OR_UNAVAILABLE';
 
 export interface GamePlayerProfile {
