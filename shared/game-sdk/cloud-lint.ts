@@ -100,14 +100,28 @@ function extractCalleeRootName(callee: AstNode | null | undefined): string | nul
   return null;
 }
 
-function isStorageWriteCall(node: AstNode): { method: string; isSetJson: boolean } | null {
+// Bundled games also use a legacy host adapter for local progress. Resolve
+// only immutable references, leaving unknown storage providers under review.
+function isHostStorage(receiver: AstNode, bindings: ReadonlyMap<string, AstNode>): boolean {
+  const target = receiver.type === 'Identifier' ? bindings.get(receiver.name as string) : receiver;
+  const member = target?.type === 'ChainExpression' ? target.expression as AstNode : target;
+  if (member?.type !== 'MemberExpression' || getPropertyName(member.property as AstNode) !== 'storage') return false;
+  const owner = member.object as AstNode;
+  const getter = owner.type === 'CallExpression' ? bindings.get(getPropertyName(owner.callee as AstNode) ?? '') : null;
+  const sdk = getter?.type === 'ArrowFunctionExpression' ? getter.body as AstNode : owner;
+  return sdk.type === 'MemberExpression'
+    && getPropertyName(sdk.property as AstNode) === 'OpenDesignGameSDK'
+    && ['window', 'globalThis'].includes(getPropertyName(sdk.object as AstNode) ?? '');
+}
+
+function isStorageWriteCall(node: AstNode, bindings: ReadonlyMap<string, AstNode>): { method: string; isSetJson: boolean } | null {
   if (node.type !== 'CallExpression') return null;
   const callee = node.callee as AstNode | undefined;
   if (!callee || callee.type !== 'MemberExpression') return null;
   const method = getPropertyName(callee.property as AstNode | undefined);
   if (!method || !STORAGE_WRITE_METHODS.has(method)) return null;
   const obj = callee.object as AstNode | undefined;
-  if (!obj) return null;
+  if (!obj || isHostStorage(obj, bindings)) return null;
 
   // Match `*.storage.setJson(...)`, `storage.setJson(...)`, or `cloud.storage.set(...)`
   if (method === 'setJson') {
@@ -188,8 +202,23 @@ function scanJsSource(
   }
   if (!ast) return;
 
-  function visit(node: AstNode | null | undefined, insideHotLoop: boolean): void {
+  function visit(node: AstNode | null | undefined, insideHotLoop: boolean, bindings = new Map<string, AstNode>()): void {
     if (!node || typeof node !== 'object') return;
+    if (node.type === 'BlockStatement' || node.type === 'Program') {
+      bindings = new Map(bindings);
+      for (const statement of node.body as AstNode[]) {
+        if (statement.type !== 'VariableDeclaration') continue;
+        for (const declaration of statement.declarations as AstNode[]) {
+          const name = getPropertyName(declaration.id as AstNode);
+          if (!name) continue;
+          if (statement.kind === 'const' && declaration.init) bindings.set(name, declaration.init as AstNode);
+          else bindings.delete(name);
+        }
+      }
+    } else if (Array.isArray(node.params)) {
+      bindings = new Map(bindings);
+      for (const param of node.params as AstNode[]) bindings.delete(getPropertyName(param) ?? '');
+    }
     const line = node.loc?.start.line ?? 1;
 
     // Detect `el.type = 'password'` or `el.setAttribute('type', 'password')`
@@ -236,7 +265,7 @@ function scanJsSource(
       }
 
       // Check storage write calls
-      const writeCall = isStorageWriteCall(node);
+      const writeCall = isStorageWriteCall(node, bindings);
       if (writeCall) {
         stats.cloudWriteCalls += 1;
 
@@ -307,9 +336,9 @@ function scanJsSource(
       // Propagate hot-loop flag into requestAnimationFrame / setInterval callback argument
       const rootName = extractCalleeRootName(callee);
       if (rootName === 'requestAnimationFrame' || rootName === 'setInterval') {
-        visit(callee, insideHotLoop);
+        visit(callee, insideHotLoop, bindings);
         for (let i = 0; i < args.length; i += 1) {
-          visit(args[i], i === 0 ? true : insideHotLoop);
+          visit(args[i], i === 0 ? true : insideHotLoop, bindings);
         }
         return;
       }
@@ -337,7 +366,7 @@ function scanJsSource(
       && node.init
       && ((node.init as AstNode).type === 'ArrowFunctionExpression' || (node.init as AstNode).type === 'FunctionExpression')
     ) {
-      visit(node.init as AstNode, true);
+      visit(node.init as AstNode, true, bindings);
       return;
     }
 
@@ -346,11 +375,11 @@ function scanJsSource(
       if (Array.isArray(val)) {
         for (const item of val) {
           if (item && typeof item === 'object' && 'type' in item) {
-            visit(item as AstNode, nextHotLoop);
+            visit(item as AstNode, nextHotLoop, bindings);
           }
         }
       } else if (val && typeof val === 'object' && 'type' in val) {
-        visit(val as AstNode, nextHotLoop);
+        visit(val as AstNode, nextHotLoop, bindings);
       }
     }
   }

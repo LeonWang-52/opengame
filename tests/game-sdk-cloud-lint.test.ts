@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { lintGameCloudSafety } from '../shared/game-sdk/cloud-lint.ts';
 
@@ -124,4 +125,24 @@ test('offline storage is exempt from cloud write restrictions while password for
   assert.equal(lintGameCloudSafety({ moduleSources, cloudStorageEnabled: true }).passed, false);
   const unsafe = lintGameCloudSafety({ moduleSources, cloudStorageEnabled: false, indexHtml: '<input type="password">' });
   assert.deepEqual(unsafe.diagnostics.map((d) => d.code), ['CLD004']);
+});
+
+test('cloud-enabled templates keep host storage separate from cloud writes in the same module', () => {
+  const sdk = readFileSync(new URL('../templates/games/fruit-bubble-pop/src/sdk.js', import.meta.url), 'utf8');
+  const lint = (extra = '') => lintGameCloudSafety({
+    cloudStorageEnabled: true,
+    moduleSources: new Map([['src/sdk.js', sdk + '\n' + extra]]),
+  });
+  const template = lint();
+  assert.equal(template.passed, true);
+  assert.equal(template.stats.cloudWriteCalls, 0);
+
+  const mixed = lint(`
+    const storage = getSdk()?.storage;
+    function save(storage) { storage.setJson(key, state); }
+    function update() { cloud.storage.setJson('progress', state); }
+    el.type = 'password';
+  `);
+  assert.equal(mixed.stats.cloudWriteCalls, 2);
+  assert.deepEqual(mixed.diagnostics.map((d) => d.code), ['CLD002', 'CLD001', 'CLD004']);
 });
