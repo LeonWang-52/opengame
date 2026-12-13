@@ -21,7 +21,10 @@ Use `opendesign_publish` with `target="cloud_web"` and `action="publish"`.
     }
   }
   ```
-- **ZIP archive or raw HTML string**: pass `params.zipPath` (absolute `.zip` path) or `params.htmlContent` (inline UTF-8 HTML document) instead of `sourcePath`.
+- **ZIP archive, multi-file bundle, or raw HTML string (local or remote cloud MCP)**:
+  - Local workspace: pass `params.sourcePath` (single `.html` file, static directory, or `.zip`) or `params.zipPath` (absolute `.zip` path).
+  - Remote / cloud Streamable HTTP MCP (`/mcp`): pass `params.htmlContent` (inline UTF-8 HTML), `params.zipBase64` (base64-encoded `.zip` archive), or `params.files` (`[{ path, contentBase64 }]`).
+  - **Automatic pre-deploy dependency tree-shaking**: folders, `files`, and ZIP archives are automatically analyzed from the entry HTML (following CSS, JS modules/imports, SVG, WebManifest, GLTF, JSON, and linked pages); unreferenced files are pruned before cloud deployment for maximum efficiency.
 - **Existing Studio project**: pass `studio="game"|"design"|"motion"` and `projectId`.
 - **Deploy + Submit to HTML Community in one call**: add `publishToCommunity: true` along with optional `category` (`"games" | "web-apps" | "decks-reports" | "tools-dashboards" | "motion-3d" | "other"`), `description`, `tags`, and `allowRemix`.
 
@@ -35,9 +38,9 @@ Use `opendesign_publish` with `target="cloud_web"` and `action="publish"`.
 Use `opendesign_publish` with `target="html_community"`:
 - **List user profile, metrics & all published links**: `action="list"` (returns live cloud URLs, play/view counts, and moderation statuses).
 - **Submit an existing cloud deployment to community**: `action="submit"` with `params: { targetKind, targetId, title, category, description, tags, allowRemix }` (or `params: { submissionId }`).
-- **Check submission / moderation queue status**: `action="status"` with optional `params: { submissionId }` or `params: { status: "pending" | "approved" | "featured" | "rejected" }`.
+- **Check submission status**: `action="status"` with optional `params: { submissionId }`.
 - **Withdraw from community**: `action="withdraw"` with `params: { submissionId }`.
-- **Moderator review**: `action="review"` with `params: { submissionId, decision: "approve" | "feature" | "reject", reason }`.
+- Note: Community submissions are recorded as `pending` in storage and stay hidden from the public community feed until reviewed and approved in the dedicated moderation system.
 
 ## 3. Browse Personalized HTML Community Recommendations
 

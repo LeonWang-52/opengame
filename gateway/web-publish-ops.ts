@@ -548,8 +548,11 @@ export async function webPublishOperation(
   }
 
   if (command === 'publish' || command === 'unpublish') {
-    for (const key of ['targetId', 'sourcePath', 'zipPath', 'htmlContent', 'filePath', 'title', 'description', 'category', 'embedUrl', 'workspaceId', 'deployMode']) {
+    for (const key of ['targetId', 'sourcePath', 'zipPath', 'zipBase64', 'htmlContent', 'filePath', 'title', 'description', 'category', 'embedUrl', 'workspaceId', 'deployMode']) {
       if (input[key] !== undefined && typeof input[key] !== 'string') throw new Error('INVALID_ARGUMENT: ' + key + ' must be a string');
+    }
+    if (input.files !== undefined && !Array.isArray(input.files)) {
+      throw new Error('INVALID_ARGUMENT: files must be an array of { path, contentBase64 }');
     }
     if (input.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(input.deployMode as string)) {
       throw new Error('INVALID_ARGUMENT: Unknown publish mode');
@@ -561,14 +564,24 @@ export async function webPublishOperation(
     let stagedEntryPath = filePath;
     let stagedTitle = title;
     const zipPath = typeof input.zipPath === 'string' ? input.zipPath.trim() : undefined;
+    const zipBase64 = typeof input.zipBase64 === 'string' ? input.zipBase64.trim() : undefined;
     const htmlContent = typeof input.htmlContent === 'string' ? input.htmlContent : undefined;
+    const inlineFiles = Array.isArray(input.files)
+      ? input.files.filter(
+          (item): item is { path: string; contentBase64: string } =>
+            Boolean(item && typeof item === 'object' && typeof (item as any).path === 'string' && typeof (item as any).contentBase64 === 'string'),
+        )
+      : undefined;
 
     const sourceIsZip = Boolean(effectiveSourcePath && /\.zip$/i.test(effectiveSourcePath));
-    if (targetKind === 'html' && (((zipPath || htmlContent) && !effectiveSourcePath) || sourceIsZip)) {
+    const hasInlinePayload = Boolean(zipPath || zipBase64 || htmlContent || (inlineFiles && inlineFiles.length > 0));
+    if (targetKind === 'html' && ((hasInlinePayload && !effectiveSourcePath) || sourceIsZip)) {
       const { htmlCommunityFor } = await import('./html-community.ts');
       const communitySvc = htmlCommunityFor(rootStore.directory, { webPublishService: service });
       const staged = await communitySvc.stageHtmlUpload({
         zipPath: zipPath || (sourceIsZip ? effectiveSourcePath : undefined),
+        zipBase64,
+        files: inlineFiles,
         htmlContent,
         entryPath: filePath,
       });

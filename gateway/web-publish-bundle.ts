@@ -7,6 +7,7 @@ import { ensureRuntime } from '../hyperframes.ts';
 import { currentProductId, type ProductId } from '../shared/product-identity.ts';
 import type { GameRemixSpec, GameRemixState } from '../shared/game-contract.ts';
 import {
+  isAllowedHtmlBundlePath,
   isIgnoredBundlePath,
   treeShakeHtmlBundleLazy,
   type LazyBundleEntry,
@@ -424,6 +425,7 @@ async function collectSourceFiles(
   if (kind === 'html') {
     const lazyEntries = new Map<string, LazyBundleEntry>();
     let scanBytes = 0;
+    let filteredOriginalBytes = 0;
 
     async function walkHtml(relDir: string): Promise<void> {
       const absDir = relDir ? path.join(resolvedRoot, relDir) : resolvedRoot;
@@ -438,14 +440,16 @@ async function collectSourceFiles(
         if (isIgnoredBundlePath(relPosix)) continue;
         const absPath = path.join(resolvedRoot, relPosix);
         const info = await lstat(absPath);
-        if (info.isSymbolicLink()) {
-          throw new Error(`INVALID_ARGUMENT: Symlinks cannot be published (${relPosix})`);
-        }
+        if (info.isSymbolicLink()) continue;
         if (info.isDirectory()) {
           await walkHtml(relPosix);
           continue;
         }
         if (!info.isFile()) continue;
+        if (!isAllowedHtmlBundlePath(relPosix)) {
+          filteredOriginalBytes += info.size;
+          continue;
+        }
         if (lazyEntries.size >= 5000) {
           throw new Error('INVALID_ARGUMENT: HTML directory scan exceeds 5000 files limit');
         }
@@ -494,7 +498,7 @@ async function collectSourceFiles(
       results.push({ path: keptRel, data: rawBuf });
     }
     results.sort((a, b) => a.path.localeCompare(b.path));
-    return { files: results, originalBytes: shaken.optimization.originalBytes };
+    return { files: results, originalBytes: shaken.optimization.originalBytes + filteredOriginalBytes };
   }
 
   const results: Array<{ path: string; data: Buffer }> = [];

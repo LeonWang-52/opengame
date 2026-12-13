@@ -512,7 +512,7 @@ export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, option
     const params = message.params;
     const args = params?.arguments as Record<string, unknown> | undefined;
     const name = typeof rawName === 'string' ? publicToolName(rawName) : undefined;
-    const container = name === 'opendesign_publish' && args?.target === 'cloud_web' ? 'params'
+    const container = name === 'opendesign_publish' && (args?.target === 'cloud_web' || args?.target === 'html_community') ? 'params'
       : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name ?? '') && args?.action === 'web_publish' ? 'webPublish' : undefined;
     if (message.method === 'tools/call' && params && args && (container || name === 'openmotion_design_project')) {
       const retry = publishApprovalRetry(params);
@@ -543,7 +543,7 @@ function withPlayableUrl(value: any, origin: string | undefined) {
 }
 
 export function requirePublishApprovalSupport(service: { mcp?: { webPublishApproval?: number } }, name: string, args: Record<string, any>) {
-  const cloudWeb = name === 'opendesign_publish' && args.target === 'cloud_web';
+  const cloudWeb = name === 'opendesign_publish' && (args.target === 'cloud_web' || args.target === 'html_community');
   const action = cloudWeb ? args.action ?? args.params?.subAction ?? args.params?.action ?? args.params?.command ?? 'publish'
     : name === 'openmotion_design_project' ? args.action
     : ['openmotion_assets_use', 'openmotion_assets', 'openmotion_asset_manage'].includes(name) && args.action === 'web_publish'

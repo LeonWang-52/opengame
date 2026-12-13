@@ -100,6 +100,7 @@ export async function readZipEntries(
     maxFiles?: number;
     maxExpandedBytes?: number;
     shouldSkipPath?: (cleanPath: string) => boolean;
+    onSkip?: (cleanPath: string, uncompressedBytes: number) => void;
   },
 ): Promise<Map<string, Uint8Array>> {
   const maxFiles = options?.maxFiles ?? DEFAULT_MAX_ZIP_FILES;
@@ -169,14 +170,15 @@ export async function readZipEntries(
     const mode = view.getUint32(offset + 38, true) >>> 16;
     const local = view.getUint32(offset + 42, true);
 
+    const isSymlinkEntry = (mode & 0xf000) === 0xa000;
     if (
       (flags & 0x001) !== 0
       || (flags & ~(method === 8 ? 0x80e : 0x808)) !== 0
       || (method !== 0 && method !== 8)
       || entryDisk !== 0
-      || (mode & 0xf000) !== 0 && (mode & 0xf000) !== 0x8000 && (mode & 0xf000) !== 0x4000
+      || (!isSymlinkEntry && (mode & 0xf000) !== 0 && (mode & 0xf000) !== 0x8000 && (mode & 0xf000) !== 0x4000)
     ) {
-      return failInvalid('Unsupported ZIP entry flags, encryption, or symlink');
+      return failInvalid('Unsupported ZIP entry flags or encryption');
     }
 
     if (offset + 46 + nameLength + extraLength + commentLength > end || local + 30 > cdStart) {
@@ -188,7 +190,14 @@ export async function readZipEntries(
     try {
       name = utf8Decoder.decode(rawName);
     } catch {
-      return failInvalid('Non-UTF8 ZIP filename');
+      if ((flags & 0x800) !== 0) {
+        return failInvalid('Non-UTF8 ZIP filename');
+      }
+      try {
+        name = new TextDecoder('gb18030', { fatal: false }).decode(rawName);
+      } catch {
+        name = new TextDecoder('utf-8', { fatal: false }).decode(rawName);
+      }
     }
 
     const isDir = name.endsWith('/');
@@ -239,12 +248,17 @@ export async function readZipEntries(
     ranges.push([local, payloadStart + compressed]);
     offset += 46 + nameLength + extraLength + commentLength;
 
+    if (isSymlinkEntry) {
+      continue;
+    }
+
     if (isDir) {
       if (uncompressed !== 0) return failInvalid('Non-empty ZIP directory entry');
       continue;
     }
 
     if (options?.shouldSkipPath?.(clean)) {
+      options.onSkip?.(clean, uncompressed);
       continue;
     }
 

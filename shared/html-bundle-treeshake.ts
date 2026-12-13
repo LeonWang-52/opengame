@@ -42,6 +42,17 @@ type ImportMapData = {
   scopes?: Record<string, Record<string, string>>;
 };
 
+const ALLOWED_HTML_BUNDLE_EXT_LIST = [
+  'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'json', 'csv', 'xml', 'txt', 'md',
+  'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'ico',
+  'woff', 'woff2', 'ttf', 'otf', 'eot',
+  'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm',
+  'glb', 'gltf', 'bin', 'wasm', 'glsl', 'vert', 'frag', 'wgsl',
+  'atlas', 'fnt', 'tmx', 'plist', 'webmanifest',
+] as const;
+
+export const ALLOWED_HTML_BUNDLE_EXTENSIONS: ReadonlySet<string> = new Set(ALLOWED_HTML_BUNDLE_EXT_LIST);
+
 const IGNORED_EXACT_SEGMENTS = new Set([
   'node_modules',
   '__macosx',
@@ -66,7 +77,6 @@ const GRAPH_TRAVERSABLE_EXTS = new Set([
   '.tmx',
   '.plist',
   '.xml',
-  '.tsx',
 ]);
 
 const KNOWN_ASSET_EXT_PATTERN =
@@ -128,6 +138,72 @@ export function isIgnoredBundlePath(relPath: string): boolean {
     if (IGNORED_EXACT_SEGMENTS.has(seg.toLowerCase())) return true;
   }
   return false;
+}
+
+export function isAllowedHtmlBundlePath(relPath: string): boolean {
+  if (!relPath || relPath.includes('\0') || relPath.includes(':')) return false;
+  if (relPath.replace(/\\/g, '/').split('/').some(seg => seg === '..')) return false;
+  const clean = normalizeBundlePosixPath(relPath);
+  if (!clean || clean.length > 300 || isIgnoredBundlePath(clean)) return false;
+  const ext = extnamePosix(clean).slice(1).toLowerCase();
+  if (!ext) return true;
+  return ALLOWED_HTML_BUNDLE_EXTENSIONS.has(ext);
+}
+
+/**
+ * Checks whether an entry HTML's `<script src="...">` points to an uncompiled source file
+ * (such as `.ts`, `.tsx`, `.jsx`, `.vue`, `.svelte`) present in the raw upload paths.
+ */
+export function extractHtmlUncompiledEntryRefs(
+  entryHtml: string,
+  entryPath: string,
+  rawInputPaths: Iterable<string>,
+): string[] {
+  const normalizedRaw = [...rawInputPaths].map(normalizeBundlePosixPath).filter(Boolean);
+  if (normalizedRaw.length === 0) return [];
+
+  const candidateLookup = new Map<string, string>();
+  const register = (key: string, orig: string) => {
+    if (!candidateLookup.has(key)) candidateLookup.set(key, orig);
+    const lower = key.toLowerCase();
+    if (!candidateLookup.has(lower)) candidateLookup.set(lower, orig);
+  };
+  for (const raw of normalizedRaw) {
+    register(raw, raw);
+  }
+  // Also allow matching unwrapped relative refs when rawInputPaths still carry a single top-level wrapper folder.
+  const firstSegments = new Set(normalizedRaw.map(p => (p.includes('/') ? p.slice(0, p.indexOf('/')) : p)));
+  if (firstSegments.size === 1) {
+    const onlySeg = [...firstSegments][0]!;
+    const prefix = `${onlySeg}/`;
+    if (normalizedRaw.every(p => p.startsWith(prefix))) {
+      for (const raw of normalizedRaw) {
+        register(raw.slice(prefix.length), raw);
+      }
+    }
+  }
+
+  const stripped = entryHtml.replace(/<!--[\s\S]*?-->/g, '');
+  const entryDir = dirnamePosix(normalizeBundlePosixPath(entryPath));
+  const matched: string[] = [];
+  const seen = new Set<string>();
+
+  for (const match of stripped.matchAll(/<script\b([^>]*)>/gi)) {
+    const src = readAttrValue(match[1] ?? '', 'src');
+    if (!src || isRemoteOrSpecialUri(src)) continue;
+    const clean = stripQueryAndHash(src);
+    if (!clean || !UNCOMPILED_EXT_RE.test(clean)) continue;
+    const target = clean.startsWith('/')
+      ? normalizePosixSegments(clean.replace(/^\/+/, ''))
+      : normalizePosixSegments(entryDir ? `${entryDir}/${clean}` : clean);
+    if (!target) continue;
+    const hit = candidateLookup.get(target) ?? candidateLookup.get(target.toLowerCase());
+    if (hit && !seen.has(hit)) {
+      seen.add(hit);
+      matched.push(hit);
+    }
+  }
+  return matched.sort((a, b) => a.localeCompare(b));
 }
 
 function dirnamePosix(relPath: string): string {
@@ -988,6 +1064,7 @@ function extractHtmlReferences(
   entryPath: string,
   importMaps: ImportMapData[],
   resolver: BundleResolver,
+  filteredPathsLookup?: ReadonlySet<string>,
 ): { refs: string[]; missingRefs: string[] } {
   const htmlDir = dirnamePosix(fromHtmlPath);
   const entryDir = dirnamePosix(entryPath);
@@ -1068,6 +1145,27 @@ function extractHtmlReferences(
     return null;
   };
 
+  const isFilteredTarget = (dir: string, rawRef: string): boolean => {
+    if (!filteredPathsLookup || filteredPathsLookup.size === 0) return false;
+    const clean = stripQueryAndHash(rawRef);
+    if (!clean || isRemoteOrSpecialUri(clean)) return false;
+    const candidates: string[] = [];
+    if (clean.startsWith('/')) {
+      const stripped = normalizePosixSegments(clean.replace(/^\/+/, ''));
+      if (stripped) candidates.push(stripped);
+      if (entryDir) {
+        const scoped = normalizePosixSegments(`${entryDir}/${clean.replace(/^\/+/, '')}`);
+        if (scoped) candidates.push(scoped);
+      }
+    } else {
+      for (const searchDir of [dir, entryDir, '']) {
+        const norm = normalizePosixSegments(searchDir ? `${searchDir}/${clean}` : clean);
+        if (norm) candidates.push(norm);
+      }
+    }
+    return candidates.some(c => filteredPathsLookup.has(c) || filteredPathsLookup.has(c.toLowerCase()));
+  };
+
   for (const tagMatch of strippedHtml.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)>/gi)) {
     const tag = (tagMatch[1] ?? '').toLowerCase();
     const attrs = tagMatch[2] ?? '';
@@ -1082,7 +1180,7 @@ function extractHtmlReferences(
         : resolver.resolveExact(baseDir, rawVal);
       if (hit) {
         found.add(hit);
-      } else {
+      } else if (!isFilteredTarget(baseDir, rawVal)) {
         const isStaticAssetRef =
           (STATIC_ASSET_TAGS.has(tag) && (attr === 'src' || attr === 'poster' || attr === 'data'))
           || (tag === 'link' && attr === 'href' && STATIC_LINK_RELS.has((readAttrValue(attrs, 'rel') ?? '').toLowerCase()));
@@ -1099,7 +1197,7 @@ function extractHtmlReferences(
         if (isRemoteOrSpecialUri(candidate)) continue;
         const hit = resolver.resolveExact(baseDir, candidate);
         if (hit) found.add(hit);
-        else missing.push(candidate);
+        else if (!isFilteredTarget(baseDir, candidate)) missing.push(candidate);
       }
     }
 
@@ -1345,10 +1443,11 @@ function extractDepsForFile(
   entryPath: string,
   importMaps: ImportMapData[],
   resolver: BundleResolver,
+  filteredPathsLookup?: ReadonlySet<string>,
 ): { deps: string[]; missingRefs: string[] } {
   const ext = extnamePosix(relPath);
   if (ext === '.html' || ext === '.htm') {
-    const res = extractHtmlReferences(text, relPath, entryPath, importMaps, resolver);
+    const res = extractHtmlReferences(text, relPath, entryPath, importMaps, resolver, filteredPathsLookup);
     return { deps: res.refs, missingRefs: res.missingRefs };
   }
   if (ext === '.css') {
@@ -1420,6 +1519,7 @@ export function treeShakeHtmlBundle(
 ): TreeShakeResult {
   const maxRemovedList = options?.maxRemovedList ?? 200;
   const cleanedEntries: Array<[string, Uint8Array]> = [];
+  const filteredUnsupported: Array<{ path: string; size: number }> = [];
   const ignoredRemoved: Array<{ path: string; size: number }> = [];
   let totalOriginalBytes = 0;
   let totalOriginalCount = 0;
@@ -1431,20 +1531,33 @@ export function treeShakeHtmlBundle(
     totalOriginalBytes += bytes.byteLength;
     if (isIgnoredBundlePath(clean)) {
       ignoredRemoved.push({ path: clean, size: bytes.byteLength });
+    } else if (!isAllowedHtmlBundlePath(clean)) {
+      filteredUnsupported.push({ path: clean, size: bytes.byteLength });
     } else {
       cleanedEntries.push([clean, bytes]);
     }
   }
 
-  const rawPaths = cleanedEntries.map(([p]) => p);
+  const unwrapInputPaths = [
+    ...cleanedEntries.map(([p]) => p),
+    ...filteredUnsupported.map(item => item.path),
+  ];
   const preUnwrap = options?.unwrapSingleRoot !== false
-    ? unwrapSingleRootFromPaths(rawPaths)
-    : { prefix: null, mapped: new Map(rawPaths.map(p => [p, p])) };
+    ? unwrapSingleRootFromPaths(unwrapInputPaths)
+    : { prefix: null, mapped: new Map(unwrapInputPaths.map(p => [p, p])) };
 
   const activeMap = new Map<string, Uint8Array>();
   for (const [rawPath, bytes] of cleanedEntries) {
     const mapped = preUnwrap.mapped.get(rawPath) ?? rawPath;
     activeMap.set(mapped, bytes);
+  }
+  const filteredPathsLookup = new Set<string>();
+  const unwrappedFilteredRemoved: Array<{ path: string; size: number }> = [];
+  for (const item of filteredUnsupported) {
+    const mapped = preUnwrap.mapped.get(item.path) ?? item.path;
+    filteredPathsLookup.add(mapped);
+    filteredPathsLookup.add(mapped.toLowerCase());
+    unwrappedFilteredRemoved.push({ path: mapped, size: item.size });
   }
 
   const activePaths = [...activeMap.keys()].sort((a, b) => a.localeCompare(b));
@@ -1498,7 +1611,7 @@ export function treeShakeHtmlBundle(
     const data = activeMap.get(current);
     if (!data) continue;
     const text = decodeUtf8(data);
-    const extracted = extractDepsForFile(current, text, entryPath, importMaps, resolver);
+    const extracted = extractDepsForFile(current, text, entryPath, importMaps, resolver, filteredPathsLookup);
     if (extracted.missingRefs.length > 0) missingRefs.push(...extracted.missingRefs);
     for (const dep of extracted.deps) {
       if (!visited.has(dep) && activeMap.has(dep)) {
@@ -1524,7 +1637,10 @@ export function treeShakeHtmlBundle(
   }
   const finalEntryPath = postPrefix ? entryPath.slice(postPrefix.length + 1) : entryPath;
 
-  const removedEntries: Array<{ path: string; size: number }> = [...ignoredRemoved];
+  const removedEntries: Array<{ path: string; size: number }> = [
+    ...ignoredRemoved,
+    ...unwrappedFilteredRemoved,
+  ];
   for (const p of activePaths) {
     if (!visited.has(p)) {
       removedEntries.push({ path: p, size: activeMap.get(p)!.byteLength });
@@ -1562,6 +1678,7 @@ export async function treeShakeHtmlBundleLazy(
 ): Promise<TreeShakeLazyResult> {
   const maxRemovedList = options?.maxRemovedList ?? 200;
   const cleaned: Array<{ sourcePath: string; entry: LazyBundleEntry }> = [];
+  const filteredUnsupported: Array<{ path: string; size: number }> = [];
   const ignoredRemoved: Array<{ path: string; size: number }> = [];
   let totalOriginalCount = 0;
   let totalOriginalBytes = 0;
@@ -1573,15 +1690,20 @@ export async function treeShakeHtmlBundleLazy(
     totalOriginalBytes += entry.size;
     if (isIgnoredBundlePath(clean)) {
       ignoredRemoved.push({ path: clean, size: entry.size });
+    } else if (!isAllowedHtmlBundlePath(clean)) {
+      filteredUnsupported.push({ path: clean, size: entry.size });
     } else {
       cleaned.push({ sourcePath: clean, entry });
     }
   }
 
-  const rawPaths = cleaned.map(item => item.sourcePath);
+  const unwrapInputPaths = [
+    ...cleaned.map(item => item.sourcePath),
+    ...filteredUnsupported.map(item => item.path),
+  ];
   const preUnwrap = options?.unwrapSingleRoot !== false
-    ? unwrapSingleRootFromPaths(rawPaths)
-    : { prefix: null, mapped: new Map(rawPaths.map(p => [p, p])) };
+    ? unwrapSingleRootFromPaths(unwrapInputPaths)
+    : { prefix: null, mapped: new Map(unwrapInputPaths.map(p => [p, p])) };
 
   const activeSourceByPath = new Map<string, string>();
   const activeEntryByPath = new Map<string, LazyBundleEntry>();
@@ -1589,6 +1711,14 @@ export async function treeShakeHtmlBundleLazy(
     const mapped = preUnwrap.mapped.get(item.sourcePath) ?? item.sourcePath;
     activeSourceByPath.set(mapped, item.sourcePath);
     activeEntryByPath.set(mapped, item.entry);
+  }
+  const filteredPathsLookup = new Set<string>();
+  const unwrappedFilteredRemoved: Array<{ path: string; size: number }> = [];
+  for (const item of filteredUnsupported) {
+    const mapped = preUnwrap.mapped.get(item.path) ?? item.path;
+    filteredPathsLookup.add(mapped);
+    filteredPathsLookup.add(mapped.toLowerCase());
+    unwrappedFilteredRemoved.push({ path: mapped, size: item.size });
   }
 
   const activePaths = [...activeEntryByPath.keys()].sort((a, b) => a.localeCompare(b));
@@ -1624,7 +1754,7 @@ export async function treeShakeHtmlBundleLazy(
     if (!isGraphTraversable(current)) continue;
     if (!activeEntryByPath.has(current)) continue;
     const text = await readTextByPath(current);
-    const extracted = extractDepsForFile(current, text, entryPath, importMaps, resolver);
+    const extracted = extractDepsForFile(current, text, entryPath, importMaps, resolver, filteredPathsLookup);
     if (extracted.missingRefs.length > 0) missingRefs.push(...extracted.missingRefs);
     for (const dep of extracted.deps) {
       if (!visited.has(dep) && activeEntryByPath.has(dep)) {
@@ -1658,7 +1788,10 @@ export async function treeShakeHtmlBundleLazy(
   }
   const finalEntryPath = postPrefix ? entryPath.slice(postPrefix.length + 1) : entryPath;
 
-  const removedEntries: Array<{ path: string; size: number }> = [...ignoredRemoved];
+  const removedEntries: Array<{ path: string; size: number }> = [
+    ...ignoredRemoved,
+    ...unwrappedFilteredRemoved,
+  ];
   for (const p of activePaths) {
     if (!visited.has(p)) {
       removedEntries.push({ path: p, size: activeEntryByPath.get(p)!.size });

@@ -1,10 +1,12 @@
 import { createZipArchive, readZipEntries } from '../../../../shared/browser-zip';
 import {
-  findUncompiledSourceFiles,
+  extractHtmlUncompiledEntryRefs,
+  isAllowedHtmlBundlePath,
   isIgnoredBundlePath,
   normalizeBundlePosixPath,
   treeShakeHtmlBundle,
   treeShakeHtmlBundleLazy,
+  type HtmlBundleOptimizationSummary,
   type LazyBundleEntry,
 } from '../../../../shared/html-bundle-treeshake';
 
@@ -481,6 +483,41 @@ function emptyPreparedBundle(
   };
 }
 
+function mergeSkippedUnsupportedSummary(
+  base: HtmlBundleOptimizationSummary,
+  skippedUnsupported: ReadonlyArray<{ path: string; size: number }>,
+): HtmlBundleOptimizationSummary {
+  if (skippedUnsupported.length === 0) return base;
+  const prefix = base.unwrappedPrefix ? `${base.unwrappedPrefix}/` : null;
+  const extraPaths: string[] = [];
+  const extraLookup = new Set<string>();
+  let extraBytes = 0;
+
+  for (const item of skippedUnsupported) {
+    extraBytes += item.size;
+    const rel = prefix && item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.path;
+    extraPaths.push(rel);
+    extraLookup.add(rel);
+    extraLookup.add(rel.toLowerCase());
+  }
+
+  const mergedRemoved = [...new Set([...base.removedFiles, ...extraPaths])].sort((a, b) => a.localeCompare(b));
+  const filteredMissing = base.missingLocalRefs.filter(rawRef => {
+    const clean = rawRef.split(/[?#]/)[0]?.replace(/^\.?\//, '').trim() ?? '';
+    return clean && !extraLookup.has(clean) && !extraLookup.has(clean.toLowerCase());
+  });
+
+  return {
+    ...base,
+    originalFileCount: base.originalFileCount + skippedUnsupported.length,
+    originalBytes: base.originalBytes + extraBytes,
+    removedFileCount: base.removedFileCount + skippedUnsupported.length,
+    removedBytes: base.removedBytes + extraBytes,
+    removedFiles: mergedRemoved.slice(0, 200),
+    missingLocalRefs: filteredMissing,
+  };
+}
+
 /**
  * Inspects a single HTML file, ZIP archive, or folder on the client and performs dependency-graph
  * tree-shaking before network transfer so only HTML-referenced assets are packaged and uploaded.
@@ -506,13 +543,22 @@ export async function prepareOptimizedUploadBundle(
       });
     }
 
+    const skippedUnsupported: Array<{ path: string; size: number }> = [];
+    const rawInputPaths: string[] = [];
     let extracted: Map<string, Uint8Array>;
     try {
       const zipBytes = await readFileBytes(zipFile);
       extracted = await readZipEntries(zipBytes, {
         maxFiles: MAX_CLIENT_SCAN_FILES,
         maxExpandedBytes: MAX_CLIENT_SCAN_BYTES,
-        shouldSkipPath: isIgnoredBundlePath,
+        shouldSkipPath: clean => !isAllowedHtmlBundlePath(clean),
+        onSkip: (clean, uncompressedBytes) => {
+          const norm = normalizeBundlePosixPath(clean);
+          if (norm && !isIgnoredBundlePath(norm)) {
+            rawInputPaths.push(norm);
+            skippedUnsupported.push({ path: norm, size: uncompressedBytes });
+          }
+        },
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -528,9 +574,11 @@ export async function prepareOptimizedUploadBundle(
       });
     }
 
+    for (const k of extracted.keys()) rawInputPaths.push(k);
+
     if (extracted.size === 0) {
       return emptyPreparedBundle('zip', 'No .html entry file found inside the ZIP archive.', {
-        originalFileCount: 0,
+        originalFileCount: skippedUnsupported.length,
         originalBytes: zipFile.size,
       });
     }
@@ -542,20 +590,20 @@ export async function prepareOptimizedUploadBundle(
       const msg = err instanceof Error ? err.message : '';
       if (msg.startsWith('MISSING_HTML_ENTRY:')) {
         return emptyPreparedBundle('zip', 'No .html entry file found inside the ZIP archive.', {
-          originalFileCount: extracted.size,
+          originalFileCount: extracted.size + skippedUnsupported.length,
           originalBytes: [...extracted.values()].reduce((sum, b) => sum + b.byteLength, 0),
         });
       }
       return emptyPreparedBundle('zip', 'Could not read ZIP archive. Please verify the file is valid and unencrypted.');
     }
 
-    const uncompiled = findUncompiledSourceFiles(
-      shaken.files.keys(),
-      rel => {
-        const b = shaken.files.get(rel);
-        return b ? decoder.decode(b) : undefined;
-      },
-    );
+    const entryBytes = shaken.files.get(shaken.entryPath);
+    const entryHtmlText = entryBytes ? decoder.decode(entryBytes) : null;
+    const mergedOpt = mergeSkippedUnsupportedSummary(shaken.optimization, skippedUnsupported);
+
+    const uncompiled = entryHtmlText
+      ? extractHtmlUncompiledEntryRefs(entryHtmlText, shaken.entryPath, rawInputPaths)
+      : [];
     if (uncompiled.length > 0) {
       return emptyPreparedBundle(
         'zip',
@@ -563,22 +611,22 @@ export async function prepareOptimizedUploadBundle(
         {
           blockingErrorParams: { files: uncompiled.slice(0, 3).join(', ') },
           uncompiledSourceFiles: uncompiled,
-          originalFileCount: shaken.optimization.originalFileCount,
-          originalBytes: shaken.optimization.originalBytes,
+          originalFileCount: mergedOpt.originalFileCount,
+          originalBytes: mergedOpt.originalBytes,
         },
       );
     }
 
-    if (shaken.optimization.keptFileCount > MAX_CLIENT_UPLOAD_FILES) {
+    if (mergedOpt.keptFileCount > MAX_CLIENT_UPLOAD_FILES) {
       return emptyPreparedBundle('zip', 'Upload exceeds 500 files limit', {
-        originalFileCount: shaken.optimization.originalFileCount,
-        originalBytes: shaken.optimization.originalBytes,
+        originalFileCount: mergedOpt.originalFileCount,
+        originalBytes: mergedOpt.originalBytes,
       });
     }
-    if (shaken.optimization.keptBytes > MAX_CLIENT_UPLOAD_BYTES) {
+    if (mergedOpt.keptBytes > MAX_CLIENT_UPLOAD_BYTES) {
       return emptyPreparedBundle('zip', 'Upload exceeds 50 MB size limit', {
-        originalFileCount: shaken.optimization.originalFileCount,
-        originalBytes: shaken.optimization.originalBytes,
+        originalFileCount: mergedOpt.originalFileCount,
+        originalBytes: mergedOpt.originalBytes,
       });
     }
 
@@ -586,13 +634,11 @@ export async function prepareOptimizedUploadBundle(
       path,
       bytes,
     }));
-    const entryBytes = shaken.files.get(shaken.entryPath);
-    const entryHtmlText = entryBytes ? decoder.decode(entryBytes) : null;
     const meta = entryHtmlText ? extractMetaFromHtmlText(entryHtmlText) : {};
     const entryBase = shaken.entryPath.split('/').pop() ?? shaken.entryPath;
     const inferredTitle = meta.title || entryBase.replace(/\.html?$/i, '') || zipFile.name.replace(/\.zip$/i, '');
 
-    if (shaken.optimization.keptBytes > WARN_BUNDLE_BYTES) {
+    if (mergedOpt.keptBytes > WARN_BUNDLE_BYTES) {
       warnings.push('Large bundle (>15 MB) may take slightly longer to upload.');
     }
 
@@ -605,14 +651,14 @@ export async function prepareOptimizedUploadBundle(
       inferredTitle,
       inferredDescription: meta.description,
       keptFiles,
-      originalFileCount: shaken.optimization.originalFileCount,
-      originalBytes: shaken.optimization.originalBytes,
-      keptFileCount: shaken.optimization.keptFileCount,
-      keptBytes: shaken.optimization.keptBytes,
-      removedFileCount: shaken.optimization.removedFileCount,
-      removedBytes: shaken.optimization.removedBytes,
-      removedFiles: shaken.optimization.removedFiles,
-      missingLocalRefs: shaken.optimization.missingLocalRefs,
+      originalFileCount: mergedOpt.originalFileCount,
+      originalBytes: mergedOpt.originalBytes,
+      keptFileCount: mergedOpt.keptFileCount,
+      keptBytes: mergedOpt.keptBytes,
+      removedFileCount: mergedOpt.removedFileCount,
+      removedBytes: mergedOpt.removedBytes,
+      removedFiles: mergedOpt.removedFiles,
+      missingLocalRefs: mergedOpt.missingLocalRefs,
       uncompiledSourceFiles: [],
       warnings,
       blockingErrorKey: null,
@@ -665,15 +711,22 @@ export async function prepareOptimizedUploadBundle(
 
   // Case 3: Folder or multi-file drop
   const lazyEntries = new Map<string, LazyBundleEntry>();
+  const rawInputPaths: string[] = [];
+  const skippedUnsupported: Array<{ path: string; size: number }> = [];
   let totalScannedBytes = 0;
 
   for (const file of files) {
     const normPath = normalizeBundlePosixPath(relativePathOf(file));
     if (!normPath || shouldSkipPath(normPath)) continue;
+    rawInputPaths.push(normPath);
+    if (!isAllowedHtmlBundlePath(normPath)) {
+      skippedUnsupported.push({ path: normPath, size: file.size });
+      continue;
+    }
     totalScannedBytes += file.size;
     if (lazyEntries.size >= MAX_CLIENT_SCAN_FILES || totalScannedBytes > MAX_CLIENT_SCAN_BYTES) {
       return emptyPreparedBundle('folder', 'Upload exceeds 5000 scanned files or 200 MB scan limit', {
-        originalFileCount: lazyEntries.size,
+        originalFileCount: lazyEntries.size + skippedUnsupported.length,
         originalBytes: totalScannedBytes,
       });
     }
@@ -700,7 +753,7 @@ export async function prepareOptimizedUploadBundle(
         files.length === 1 ? 'single_html' : 'folder',
         'No .html entry file found. Include an index.html or upload a .zip bundle.',
         {
-          originalFileCount: lazyEntries.size,
+          originalFileCount: lazyEntries.size + skippedUnsupported.length,
           originalBytes: totalScannedBytes,
         },
       );
@@ -708,13 +761,15 @@ export async function prepareOptimizedUploadBundle(
     throw err;
   }
 
-  const uncompiled = findUncompiledSourceFiles(
-    shaken.keptPathBySourcePath.values(),
-    rel => {
-      const b = shaken.cachedBytes.get(rel);
-      return b ? decoder.decode(b) : undefined;
-    },
-  );
+  const entryCached = shaken.cachedBytes.get(shaken.entryPath);
+  const entryOrig = shaken.sourcePathByKeptPath.get(shaken.entryPath);
+  const entryBytes = entryCached ?? (entryOrig ? await lazyEntries.get(entryOrig)!.readBytes() : undefined);
+  const entryHtmlText = entryBytes ? decoder.decode(entryBytes) : null;
+  const mergedOpt = mergeSkippedUnsupportedSummary(shaken.optimization, skippedUnsupported);
+
+  const uncompiled = entryHtmlText
+    ? extractHtmlUncompiledEntryRefs(entryHtmlText, shaken.entryPath, rawInputPaths)
+    : [];
   if (uncompiled.length > 0) {
     return emptyPreparedBundle(
       'folder',
@@ -722,40 +777,42 @@ export async function prepareOptimizedUploadBundle(
       {
         blockingErrorParams: { files: uncompiled.slice(0, 3).join(', ') },
         uncompiledSourceFiles: uncompiled,
-        originalFileCount: shaken.optimization.originalFileCount,
-        originalBytes: shaken.optimization.originalBytes,
+        originalFileCount: mergedOpt.originalFileCount,
+        originalBytes: mergedOpt.originalBytes,
       },
     );
   }
 
-  if (shaken.optimization.keptFileCount > MAX_CLIENT_UPLOAD_FILES) {
+  if (mergedOpt.keptFileCount > MAX_CLIENT_UPLOAD_FILES) {
     return emptyPreparedBundle('folder', 'Upload exceeds 500 files limit', {
-      originalFileCount: shaken.optimization.originalFileCount,
-      originalBytes: shaken.optimization.originalBytes,
+      originalFileCount: mergedOpt.originalFileCount,
+      originalBytes: mergedOpt.originalBytes,
     });
   }
-  if (shaken.optimization.keptBytes > MAX_CLIENT_UPLOAD_BYTES) {
+  if (mergedOpt.keptBytes > MAX_CLIENT_UPLOAD_BYTES) {
     return emptyPreparedBundle('folder', 'Upload exceeds 50 MB size limit', {
-      originalFileCount: shaken.optimization.originalFileCount,
-      originalBytes: shaken.optimization.originalBytes,
+      originalFileCount: mergedOpt.originalFileCount,
+      originalBytes: mergedOpt.originalBytes,
     });
   }
 
   const keptFiles: PreparedClientUploadFile[] = [];
   for (const [keptPath, origPath] of shaken.sourcePathByKeptPath.entries()) {
+    if (keptPath === shaken.entryPath && entryBytes) {
+      keptFiles.push({ path: keptPath, bytes: entryBytes });
+      continue;
+    }
     const cached = shaken.cachedBytes.get(keptPath);
     const bytes = cached ?? await lazyEntries.get(origPath)!.readBytes();
     keptFiles.push({ path: keptPath, bytes });
   }
   keptFiles.sort((a, b) => a.path.localeCompare(b.path));
 
-  const entryEntry = keptFiles.find(item => item.path === shaken.entryPath);
-  const entryHtmlText = entryEntry ? decoder.decode(entryEntry.bytes) : null;
   const meta = entryHtmlText ? extractMetaFromHtmlText(entryHtmlText) : {};
   const entryBase = shaken.entryPath.split('/').pop() ?? shaken.entryPath;
   const inferredTitle = meta.title || entryBase.replace(/\.html?$/i, '');
 
-  if (shaken.optimization.keptBytes > WARN_BUNDLE_BYTES) {
+  if (mergedOpt.keptBytes > WARN_BUNDLE_BYTES) {
     warnings.push('Large bundle (>15 MB) may take slightly longer to upload.');
   }
 
@@ -768,14 +825,14 @@ export async function prepareOptimizedUploadBundle(
     inferredTitle,
     inferredDescription: meta.description,
     keptFiles,
-    originalFileCount: shaken.optimization.originalFileCount,
-    originalBytes: shaken.optimization.originalBytes,
-    keptFileCount: shaken.optimization.keptFileCount,
-    keptBytes: shaken.optimization.keptBytes,
-    removedFileCount: shaken.optimization.removedFileCount,
-    removedBytes: shaken.optimization.removedBytes,
-    removedFiles: shaken.optimization.removedFiles,
-    missingLocalRefs: shaken.optimization.missingLocalRefs,
+    originalFileCount: mergedOpt.originalFileCount,
+    originalBytes: mergedOpt.originalBytes,
+    keptFileCount: mergedOpt.keptFileCount,
+    keptBytes: mergedOpt.keptBytes,
+    removedFileCount: mergedOpt.removedFileCount,
+    removedBytes: mergedOpt.removedBytes,
+    removedFiles: mergedOpt.removedFiles,
+    missingLocalRefs: mergedOpt.missingLocalRefs,
     uncompiledSourceFiles: [],
     warnings,
     blockingErrorKey: null,

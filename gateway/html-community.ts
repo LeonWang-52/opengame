@@ -41,7 +41,9 @@ import { readProjectZip } from '../shared/project-zip.ts';
 import type { AccountSummary } from '../shared/provider-directory.ts';
 import type { WebPublicationRecord, WebPublishTargetKind } from '../shared/web-publish.ts';
 import {
-  findUncompiledSourceFiles,
+  ALLOWED_HTML_BUNDLE_EXTENSIONS,
+  extractHtmlUncompiledEntryRefs,
+  isAllowedHtmlBundlePath,
   isIgnoredBundlePath,
   normalizeBundlePosixPath,
   treeShakeHtmlBundle,
@@ -121,15 +123,6 @@ function normalizeProfileMediaUrl(raw: unknown): string | null | undefined {
   }
   throw new HtmlCommunityError('Unsupported media URL scheme', 400, 'INVALID_MEDIA_URL');
 }
-
-const ALLOWED_STATIC_EXTENSIONS = new Set([
-  'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'json', 'csv', 'xml', 'txt', 'md',
-  'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'ico',
-  'woff', 'woff2', 'ttf', 'otf', 'eot',
-  'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm',
-  'glb', 'gltf', 'bin', 'wasm', 'glsl', 'vert', 'frag', 'wgsl',
-  'atlas', 'fnt', 'tmx', 'plist', 'webmanifest', 'map',
-]);
 
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -319,7 +312,7 @@ function normalizeRelativeUploadPath(raw: string): string {
     }
   }
   const ext = path.extname(cleaned).slice(1).toLowerCase();
-  if (ext && !ALLOWED_STATIC_EXTENSIONS.has(ext)) {
+  if (ext && !ALLOWED_HTML_BUNDLE_EXTENSIONS.has(ext)) {
     throw new HtmlCommunityError(`Unsupported file extension ".${ext}" in "${cleaned}"`, 400, 'UNSUPPORTED_FILE_TYPE');
   }
   return cleaned;
@@ -383,8 +376,16 @@ function slugifyTitle(title: string): string {
   );
 }
 
-async function scanLocalDirectoryLazy(dirPath: string): Promise<Map<string, LazyBundleEntry>> {
+type SkippedUnsupportedEntry = { path: string; size: number };
+
+async function scanLocalDirectoryLazy(dirPath: string): Promise<{
+  entries: Map<string, LazyBundleEntry>;
+  rawPaths: string[];
+  skippedUnsupported: SkippedUnsupportedEntry[];
+}> {
   const out = new Map<string, LazyBundleEntry>();
+  const rawPaths: string[] = [];
+  const skippedUnsupported: SkippedUnsupportedEntry[] = [];
   let totalBytes = 0;
 
   async function walk(rel: string) {
@@ -395,13 +396,16 @@ async function scanLocalDirectoryLazy(dirPath: string): Promise<Map<string, Lazy
       if (isIgnoredBundlePath(childRel)) continue;
       const childAbs = path.join(dirPath, childRel);
       const info = await lstat(childAbs);
-      if (info.isSymbolicLink()) {
-        throw new HtmlCommunityError(`Symlinks are not allowed in HTML upload: ${childRel}`, 400, 'INVALID_PATH');
-      }
+      if (info.isSymbolicLink()) continue;
       if (info.isDirectory()) {
         await walk(childRel);
       } else if (info.isFile()) {
         const cleanRel = validateRawRelativePath(childRel);
+        rawPaths.push(cleanRel);
+        if (!isAllowedHtmlBundlePath(cleanRel)) {
+          skippedUnsupported.push({ path: cleanRel, size: info.size });
+          continue;
+        }
         totalBytes += info.size;
         if (out.size >= MAX_SCAN_FILES || totalBytes > MAX_SCAN_BYTES) {
           throw new HtmlCommunityError('HTML scan exceeds 5000 files or 200 MiB raw limit', 413, 'UPLOAD_TOO_LARGE');
@@ -415,7 +419,39 @@ async function scanLocalDirectoryLazy(dirPath: string): Promise<Map<string, Lazy
   }
 
   await walk('');
-  return out;
+  return { entries: out, rawPaths, skippedUnsupported };
+}
+
+function mergeSkippedIntoOptimization(
+  base: HtmlBundleOptimizationSummary,
+  skippedUnsupported: readonly SkippedUnsupportedEntry[],
+): HtmlBundleOptimizationSummary {
+  if (skippedUnsupported.length === 0) return base;
+  const prefix = base.unwrappedPrefix ? `${base.unwrappedPrefix}/` : null;
+  const extraPaths: string[] = [];
+  let extraBytes = 0;
+  const extraLookup = new Set<string>();
+  for (const item of skippedUnsupported) {
+    extraBytes += item.size;
+    const rel = prefix && item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.path;
+    extraPaths.push(rel);
+    extraLookup.add(rel);
+    extraLookup.add(rel.toLowerCase());
+  }
+  const mergedRemoved = [...new Set([...base.removedFiles, ...extraPaths])].sort((a, b) => a.localeCompare(b));
+  const filteredMissing = base.missingLocalRefs.filter(rawRef => {
+    const clean = rawRef.split(/[?#]/)[0]?.replace(/^\.?\//, '').trim() ?? '';
+    return clean && !extraLookup.has(clean) && !extraLookup.has(clean.toLowerCase());
+  });
+  return {
+    ...base,
+    originalFileCount: base.originalFileCount + skippedUnsupported.length,
+    originalBytes: base.originalBytes + extraBytes,
+    removedFileCount: base.removedFileCount + skippedUnsupported.length,
+    removedBytes: base.removedBytes + extraBytes,
+    removedFiles: mergedRemoved.slice(0, 200),
+    missingLocalRefs: filteredMissing,
+  };
 }
 
 async function readBoundedRegularFile(filePath: string, maxBytes = MAX_UPLOAD_BYTES): Promise<Buffer> {
@@ -589,8 +625,15 @@ export class HtmlCommunityService {
     let entryPath = 'index.html';
     let optimization: HtmlBundleOptimizationSummary | undefined;
 
-    const runInMemoryShake = (rawMap: Map<string, Uint8Array>) => {
+    const runInMemoryShake = (
+      rawMap: Map<string, Uint8Array>,
+      extraRawPaths: readonly string[] = [],
+      skippedUnsupported: readonly SkippedUnsupportedEntry[] = [],
+    ) => {
       if (rawMap.size === 0) {
+        if (skippedUnsupported.length > 0) {
+          throw new HtmlCommunityError('HTML upload must include an .html or .htm entry file', 400, 'MISSING_HTML_ENTRY');
+        }
         throw new HtmlCommunityError('No valid files found in upload', 400, 'EMPTY_UPLOAD');
       }
       let shaken;
@@ -603,13 +646,10 @@ export class HtmlCommunityService {
         }
         throw err;
       }
-      const uncompiled = findUncompiledSourceFiles(
-        shaken.files.keys(),
-        rel => {
-          const b = shaken.files.get(rel);
-          return b ? Buffer.from(b).toString('utf8') : undefined;
-        },
-      );
+      const entryBytes = shaken.files.get(shaken.entryPath);
+      const entryHtmlText = entryBytes ? Buffer.from(entryBytes).toString('utf8') : '';
+      const rawPaths = [...rawMap.keys(), ...extraRawPaths];
+      const uncompiled = extractHtmlUncompiledEntryRefs(entryHtmlText, shaken.entryPath, rawPaths);
       if (uncompiled.length > 0) {
         throw new HtmlCommunityError(
           `This bundle references uncompiled source files (${uncompiled.slice(0, 3).join(', ')}). Build it first and upload the output folder.`,
@@ -618,7 +658,7 @@ export class HtmlCommunityService {
         );
       }
       entryPath = shaken.entryPath;
-      optimization = shaken.optimization;
+      optimization = mergeSkippedIntoOptimization(shaken.optimization, skippedUnsupported);
       for (const [rel, bytes] of shaken.files.entries()) {
         keptFiles.set(rel, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
       }
@@ -638,10 +678,20 @@ export class HtmlCommunityService {
         throw new HtmlCommunityError('Upload exceeds 5000 scanned files limit', 413, 'UPLOAD_TOO_LARGE');
       }
       const rawMap = new Map<string, Uint8Array>();
+      const extraRawPaths: string[] = [];
+      const skippedUnsupported: SkippedUnsupportedEntry[] = [];
       let scanTotal = 0;
       for (const file of input.files) {
         if (!file || typeof file.path !== 'string' || typeof file.contentBase64 !== 'string') continue;
         const cleanPath = validateRawRelativePath(file.path);
+        const rawBytesLen = Buffer.byteLength(file.contentBase64, 'base64');
+        if (!isAllowedHtmlBundlePath(cleanPath)) {
+          if (!isIgnoredBundlePath(cleanPath)) {
+            extraRawPaths.push(cleanPath);
+            skippedUnsupported.push({ path: cleanPath, size: rawBytesLen });
+          }
+          continue;
+        }
         const buf = Buffer.from(file.contentBase64, 'base64');
         scanTotal += buf.length;
         if (scanTotal > MAX_SCAN_BYTES) {
@@ -649,7 +699,7 @@ export class HtmlCommunityService {
         }
         rawMap.set(cleanPath, buf);
       }
-      runInMemoryShake(rawMap);
+      runInMemoryShake(rawMap, extraRawPaths, skippedUnsupported);
     } else if (typeof input.zipBase64 === 'string' && input.zipBase64.trim()) {
       const zipBuffer = Buffer.from(input.zipBase64, 'base64');
       if (zipBuffer.length > MAX_SCAN_BYTES) {
@@ -706,13 +756,16 @@ export class HtmlCommunityService {
           throw new HtmlCommunityError('Single file must be .html, .htm, or .zip', 400, 'UNSUPPORTED_FILE_TYPE');
         }
       } else if (info.isDirectory()) {
-        const lazyEntries = await scanLocalDirectoryLazy(resolved);
-        if (lazyEntries.size === 0) {
+        const scanned = await scanLocalDirectoryLazy(resolved);
+        if (scanned.entries.size === 0) {
+          if (scanned.skippedUnsupported.length > 0) {
+            throw new HtmlCommunityError('HTML upload must include an .html or .htm entry file', 400, 'MISSING_HTML_ENTRY');
+          }
           throw new HtmlCommunityError('No valid files found in upload', 400, 'EMPTY_UPLOAD');
         }
         let shaken;
         try {
-          shaken = await treeShakeHtmlBundleLazy(lazyEntries, { requestedEntry: input.entryPath });
+          shaken = await treeShakeHtmlBundleLazy(scanned.entries, { requestedEntry: input.entryPath });
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.startsWith('MISSING_HTML_ENTRY:')) {
@@ -720,13 +773,18 @@ export class HtmlCommunityService {
           }
           throw err;
         }
-        const uncompiled = findUncompiledSourceFiles(
-          shaken.keptPathBySourcePath.values(),
-          rel => {
-            const b = shaken.cachedBytes.get(rel);
-            return b ? Buffer.from(b).toString('utf8') : undefined;
-          },
-        );
+        entryPath = shaken.entryPath;
+        for (const [keptRel, origRel] of shaken.sourcePathByKeptPath.entries()) {
+          const cached = shaken.cachedBytes.get(keptRel);
+          if (cached) {
+            keptFiles.set(keptRel, Buffer.isBuffer(cached) ? cached : Buffer.from(cached));
+          } else {
+            const rawBytes = await scanned.entries.get(origRel)!.readBytes();
+            keptFiles.set(keptRel, Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes));
+          }
+        }
+        const entryHtmlText = keptFiles.get(entryPath)?.toString('utf8') ?? '';
+        const uncompiled = extractHtmlUncompiledEntryRefs(entryHtmlText, entryPath, scanned.rawPaths);
         if (uncompiled.length > 0) {
           throw new HtmlCommunityError(
             `This bundle references uncompiled source files (${uncompiled.slice(0, 3).join(', ')}). Build it first and upload the output folder.`,
@@ -734,17 +792,7 @@ export class HtmlCommunityService {
             'UNCOMPILED_SOURCE',
           );
         }
-        entryPath = shaken.entryPath;
-        optimization = shaken.optimization;
-        for (const [keptRel, origRel] of shaken.sourcePathByKeptPath.entries()) {
-          const cached = shaken.cachedBytes.get(keptRel);
-          if (cached) {
-            keptFiles.set(keptRel, Buffer.isBuffer(cached) ? cached : Buffer.from(cached));
-          } else {
-            const rawBytes = await lazyEntries.get(origRel)!.readBytes();
-            keptFiles.set(keptRel, Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes));
-          }
-        }
+        optimization = mergeSkippedIntoOptimization(shaken.optimization, scanned.skippedUnsupported);
       }
     } else {
       throw new HtmlCommunityError('Provide HTML code, files, a ZIP archive, or a local path', 400, 'MISSING_CONTENT');

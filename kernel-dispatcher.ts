@@ -1601,8 +1601,8 @@ export async function dispatchKernelTool(
             reason: typeof rest.reason === 'string' ? rest.reason : undefined,
           }));
         }
-        // sub === 'submit': either deploy+submit raw HTML/ZIP/dir or submit an existing publication.
-        if (rest.sourcePath || rest.zipPath || rest.htmlContent) {
+        // sub === 'submit': either deploy+submit raw HTML/ZIP/dir/remote-payload or submit an existing publication.
+        if (rest.sourcePath || rest.zipPath || rest.zipBase64 || rest.htmlContent || (Array.isArray(rest.files) && rest.files.length > 0)) {
           return phase1.runSerialized(() => webPublishOperation(
             store,
             {
@@ -1666,7 +1666,7 @@ export async function dispatchKernelTool(
           options.webPublishService,
         ));
       }
-      const targetKind = rest.targetKind ?? args.studio ?? ((rest.htmlContent || rest.zipPath || rest.sourcePath) ? 'html' : undefined);
+      const targetKind = rest.targetKind ?? args.studio ?? ((rest.htmlContent || rest.zipPath || rest.zipBase64 || (Array.isArray(rest.files) && rest.files.length > 0) || rest.sourcePath) ? 'html' : undefined);
       const targetId = rest.targetId ?? args.projectId;
       if (targetKind === 'design' && targetId) {
         const designAction = sub === 'publish' ? 'deploy' : sub === 'status' ? 'deploy_status' : sub;

@@ -222,4 +222,41 @@ test('MCP opendesign_publish supports htmlContent, zipPath, community review lif
   });
   assert.match(zipRes.url, /^https:\/\/open-design\.app\/artifact\//);
   assert.equal(zipRes.communitySubmission?.moderationStatus, 'pending');
+
+  // 6. Remote Cloud MCP payloads: zipBase64 and inline files[] (with automatic tree-shaking of unused assets)
+  const remoteZip = zip([
+    { name: 'remote/index.html', data: Buffer.from('<!doctype html><title>Cloud MCP ZIP</title><script src="./main.js"></script>') },
+    { name: 'remote/main.js', data: Buffer.from('console.log("cloud");') },
+    { name: 'remote/unused.psd', data: Buffer.from('8BPS-unused') },
+    { name: 'remote/README.md', data: Buffer.from('# skip me') },
+  ]);
+  const remoteZipRes: any = await callPublish({
+    target: 'cloud_web',
+    action: 'publish',
+    requestId: 'mcp-remote-zip-1',
+    params: {
+      zipBase64: remoteZip.toString('base64'),
+      category: 'web-apps',
+      publishToCommunity: true,
+    },
+  });
+  assert.match(remoteZipRes.url, /^https:\/\/open-design\.app\/artifact\//);
+  assert.equal(remoteZipRes.publication.fileCount, 2);
+  assert.equal(remoteZipRes.communitySubmission?.moderationStatus, 'pending');
+
+  const remoteFilesRes: any = await callPublish({
+    target: 'cloud_web',
+    action: 'publish',
+    requestId: 'mcp-remote-files-1',
+    params: {
+      files: [
+        { path: 'index.html', contentBase64: Buffer.from('<!doctype html><title>Cloud MCP Files</title><link rel="stylesheet" href="./app.css">').toString('base64') },
+        { path: 'app.css', contentBase64: Buffer.from('body { margin: 0; }').toString('base64') },
+        { path: 'unused-notes.txt', contentBase64: Buffer.from('pruned').toString('base64') },
+      ],
+      publishToCommunity: false,
+    },
+  });
+  assert.match(remoteFilesRes.url, /^https:\/\/open-design\.app\/artifact\//);
+  assert.equal(remoteFilesRes.publication.fileCount, 2);
 });

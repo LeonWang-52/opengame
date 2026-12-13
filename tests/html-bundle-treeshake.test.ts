@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createZipArchive, readZipEntries } from '../shared/browser-zip.ts';
 import {
+  extractHtmlUncompiledEntryRefs,
   findUncompiledSourceFiles,
   treeShakeHtmlBundle,
   treeShakeHtmlBundleLazy,
@@ -206,13 +207,18 @@ test('treeShakeHtmlBundle detects built dist/index.html in Vite folders, unwraps
   ]);
   assert.equal(findUncompiledSourceFiles(builtResult.files.keys()).length, 0);
 
-  // Raw uncompiled Vite source folder without dist/ keeps src/main.tsx as referenced -> caught by findUncompiledSourceFiles
+  // Raw uncompiled Vite source folder without dist/ reports src/main.tsx via extractHtmlUncompiledEntryRefs
   const unbuiltProject = new Map<string, Uint8Array>([
     ['index.html', utf8('<!doctype html><script type="module" src="/src/main.tsx"></script>')],
     ['src/main.tsx', utf8('import React from "react";')],
   ]);
   const unbuiltShaken = treeShakeHtmlBundle(unbuiltProject);
-  assert.deepEqual(findUncompiledSourceFiles(unbuiltShaken.files.keys()), ['src/main.tsx']);
+  const unbuiltEntryHtml = new TextDecoder().decode(unbuiltShaken.files.get(unbuiltShaken.entryPath)!);
+  assert.deepEqual(
+    extractHtmlUncompiledEntryRefs(unbuiltEntryHtml, unbuiltShaken.entryPath, unbuiltProject.keys()),
+    ['src/main.tsx'],
+  );
+  assert.deepEqual(findUncompiledSourceFiles(['src/main.tsx']), ['src/main.tsx']);
 
   // Tiled XML .tsx tileset is NOT treated as React TSX
   assert.deepEqual(

@@ -284,7 +284,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "智能精简打包：保留 {kept}/{total} 个文件 · 已跳过 {removed} 个未引用文件（节省 {saved}）",
     "View skipped files ({count})": "查看已跳过的 {count} 个未引用文件",
     "+{count} more files": "还有 {count} 个文件",
-    "Some local files referenced by HTML were not included: {refs}": "HTML 引用的部分本地文件未包含在上传内容中：{refs}"
+    "Some local files referenced by HTML were not included: {refs}": "HTML 引用的部分本地文件未包含在上传内容中：{refs}",
+    "Full Agent Prompt": "完整 Agent 指令",
+    "Cloud Remote MCP": "云端远程 MCP",
+    "Local Stdio": "本地 Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "将这段完整指令粘贴到 Cursor、Claude Code 或 Codex，即可完成全局 MCP 接入并直接云端部署 HTML。",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "通过 Streamable HTTP 连接任意云端或远程 MCP 客户端；开启鉴权时请在 MCP 设置中签发 Bearer Token。",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "将此 stdio 配置添加到本地 AI 编辑器的 MCP 设置，即可直接连接当前工作区。",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "在任意终端部署单个 .html、文件夹或 .zip 压缩包，部署前自动剔除未引用的冗余文件。"
   },
   "ja": {
     "HTML Hub": "HTML ハブ",
@@ -571,7 +578,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "スマートパッケージ: {total} 件中 {kept} 件を保持 · 未使用 {removed} 件をスキップ（{saved} 削減）",
     "View skipped files ({count})": "スキップされた {count} 件を表示",
     "+{count} more files": "他 {count} 件",
-    "Some local files referenced by HTML were not included: {refs}": "HTML が参照する一部のローカルファイルが含まれていません: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "HTML が参照する一部のローカルファイルが含まれていません: {refs}",
+    "Full Agent Prompt": "完全な Agent 指示",
+    "Cloud Remote MCP": "クラウド リモート MCP",
+    "Local Stdio": "ローカル Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "この完全な指示を Cursor・Claude Code・Codex に貼り付けて MCP に接続し、HTML を直接デプロイします。",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP でクラウド/リモート MCP クライアントを接続します。認証有効時は MCP 設定でトークンを発行してください。",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "この stdio 設定をローカル AI エディタの MCP 設定に追加してワークスペースに接続します。",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "ターミナルから単一 .html・フォルダ・.zip をデプロイします（未使用ファイルは自動除外）。"
   },
   "ko": {
     "HTML Hub": "HTML 허브",
@@ -858,7 +872,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "스마트 패키징: {total}개 중 {kept}개 유지 · 미사용 {removed}개 제외 ({saved} 절약)",
     "View skipped files ({count})": "제외된 파일 {count}개 보기",
     "+{count} more files": "외 {count}개 더",
-    "Some local files referenced by HTML were not included: {refs}": "HTML에서 참조한 일부 로컬 파일이 포함되지 않았습니다: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "HTML에서 참조한 일부 로컬 파일이 포함되지 않았습니다: {refs}",
+    "Full Agent Prompt": "전체 Agent 명령어",
+    "Cloud Remote MCP": "클라우드 원격 MCP",
+    "Local Stdio": "로컬 Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "이 전체 지침을 Cursor, Claude Code 또는 Codex에 붙여넣어 MCP를 연결하고 HTML을 바로 배포하세요.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP로 클라우드/원격 MCP 클라이언트를 연결하세요. 인증이 켜진 경우 MCP 설정에서 Bearer 토큰을 발급하세요.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "이 stdio 설정을 로컬 AI 에디터의 MCP 설정에 추가해 워크스페이스에 연결하세요.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "터미널에서 단일 .html, 폴더 또는 .zip을 배포하며 미사용 파일은 자동으로 제외됩니다."
   },
   "de": {
     "HTML Hub": "HTML-Hub",
@@ -1145,7 +1166,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Smart-Paket: {kept} von {total} Dateien behalten · {removed} ungenutzte übersprungen ({saved} gespart)",
     "View skipped files ({count})": "{count} übersprungene Dateien anzeigen",
     "+{count} more files": "+{count} weitere Dateien",
-    "Some local files referenced by HTML were not included: {refs}": "Einige vom HTML referenzierte lokale Dateien fehlen: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Einige vom HTML referenzierte lokale Dateien fehlen: {refs}",
+    "Full Agent Prompt": "Vollständige Agent-Anweisung",
+    "Cloud Remote MCP": "Cloud Remote MCP",
+    "Local Stdio": "Lokales Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Füge diese vollständige Anweisung in Cursor, Claude Code oder Codex ein, um MCP zu verbinden und HTML direkt zu deployen.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Verbinde jeden Cloud- oder Remote-MCP-Client über Streamable HTTP; erstelle bei aktiver Auth ein Bearer-Token in den MCP-Einstellungen.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Füge diese stdio-Konfiguration den lokalen MCP-Einstellungen deines AI-Editors hinzu.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Deploye eine einzelne .html-Datei, einen Ordner oder ein .zip-Archiv aus dem Terminal mit automatischem Entfernen ungenutzter Dateien."
   },
   "fr": {
     "HTML Hub": "Hub HTML",
@@ -1432,7 +1460,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Empaquetage intelligent : {kept} sur {total} fichiers conservés · {removed} inutilisés ignorés ({saved} économisés)",
     "View skipped files ({count})": "Voir les {count} fichiers ignorés",
     "+{count} more files": "+{count} autres fichiers",
-    "Some local files referenced by HTML were not included: {refs}": "Certains fichiers locaux référencés par le HTML sont manquants : {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Certains fichiers locaux référencés par le HTML sont manquants : {refs}",
+    "Full Agent Prompt": "Instruction Agent complète",
+    "Cloud Remote MCP": "MCP distant Cloud",
+    "Local Stdio": "Stdio local",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Collez cette instruction complète dans Cursor, Claude Code ou Codex pour connecter MCP et déployer du HTML directement.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Connectez tout client MCP cloud ou distant via Streamable HTTP ; créez un jeton Bearer dans les paramètres MCP si l’authentification est activée.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Ajoutez cette configuration stdio aux paramètres MCP de votre éditeur IA local.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Déployez un fichier .html, un dossier ou une archive .zip depuis le terminal avec élagage automatique des fichiers inutilisés."
   },
   "ru": {
     "HTML Hub": "HTML-хаб",
@@ -1719,7 +1754,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Умная сборка: оставлено {kept} из {total} файлов · пропущено {removed} лишних (сэкономлено {saved})",
     "View skipped files ({count})": "Показать пропущенные файлы ({count})",
     "+{count} more files": "и ещё {count}",
-    "Some local files referenced by HTML were not included: {refs}": "Некоторые локальные файлы из HTML не были включены: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Некоторые локальные файлы из HTML не были включены: {refs}",
+    "Full Agent Prompt": "Полная инструкция Agent",
+    "Cloud Remote MCP": "Облачный MCP",
+    "Local Stdio": "Локальный Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Вставьте эту полную инструкцию в Cursor, Claude Code или Codex, чтобы подключить MCP и развернуть HTML напрямую.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Подключайте любой облачный или удалённый MCP-клиент по Streamable HTTP; при включённой авторизации выпустите Bearer-токен в настройках MCP.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Добавьте эту конфигурацию stdio в локальные настройки MCP вашего AI-редактора.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Развёртывайте .html-файл, папку или .zip из терминала с автоматическим удалением неиспользуемых файлов."
   },
   "es": {
     "HTML Hub": "Centro HTML",
@@ -2006,7 +2048,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Paquete inteligente: {kept} de {total} archivos conservados · {removed} sin uso omitidos ({saved} ahorrados)",
     "View skipped files ({count})": "Ver {count} archivos omitidos",
     "+{count} more files": "+{count} archivos más",
-    "Some local files referenced by HTML were not included: {refs}": "Faltan algunos archivos locales referenciados por el HTML: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Faltan algunos archivos locales referenciados por el HTML: {refs}",
+    "Full Agent Prompt": "Instrucción completa del Agent",
+    "Cloud Remote MCP": "MCP remoto Cloud",
+    "Local Stdio": "Stdio local",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Pega esta instrucción completa en Cursor, Claude Code o Codex para conectar MCP y desplegar HTML directamente.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Conecta cualquier cliente MCP remoto por Streamable HTTP; genera un token Bearer en Ajustes de MCP si la autenticación está activa.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Añade esta configuración stdio a los ajustes MCP de tu editor IA local.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Despliega un archivo .html, carpeta o .zip desde cualquier terminal descartando automáticamente archivos sin uso."
   },
   "pt-BR": {
     "HTML Hub": "Hub HTML",
@@ -2293,7 +2342,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Pacote inteligente: {kept} de {total} arquivos mantidos · {removed} não usados ignorados ({saved} economizados)",
     "View skipped files ({count})": "Ver {count} arquivos ignorados",
     "+{count} more files": "+{count} mais arquivos",
-    "Some local files referenced by HTML were not included: {refs}": "Alguns arquivos locais referenciados pelo HTML não foram incluídos: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Alguns arquivos locais referenciados pelo HTML não foram incluídos: {refs}",
+    "Full Agent Prompt": "Instrução completa do Agent",
+    "Cloud Remote MCP": "MCP Remoto Cloud",
+    "Local Stdio": "Stdio local",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Cole esta instrução completa no Cursor, Claude Code ou Codex para conectar ao MCP e publicar HTML diretamente.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Conecte qualquer cliente MCP remoto via Streamable HTTP; gere um token Bearer nas Configurações MCP quando a autenticação estiver ativa.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Adicione esta configuração stdio às configurações MCP do seu editor de IA local.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Implante um arquivo .html, pasta ou .zip pelo terminal removendo automaticamente arquivos não utilizados."
   },
   "it": {
     "HTML Hub": "Hub HTML",
@@ -2580,7 +2636,14 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Pacchetto smart: {kept} di {total} file mantenuti · {removed} inutilizzati saltati ({saved} risparmiati)",
     "View skipped files ({count})": "Mostra {count} file saltati",
     "+{count} more files": "+{count} altri file",
-    "Some local files referenced by HTML were not included: {refs}": "Alcuni file locali referenziati dall’HTML non sono stati inclusi: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "Alcuni file locali referenziati dall’HTML non sono stati inclusi: {refs}",
+    "Full Agent Prompt": "Istruzione Agent completa",
+    "Cloud Remote MCP": "MCP remoto Cloud",
+    "Local Stdio": "Stdio locale",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "Incolla questa istruzione completa in Cursor, Claude Code o Codex per collegare MCP e pubblicare HTML direttamente.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Collega qualsiasi client MCP cloud o remoto tramite Streamable HTTP; genera un token Bearer nelle Impostazioni MCP quando l’autenticazione è attiva.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Aggiungi questa configurazione stdio alle impostazioni MCP del tuo editor IA locale.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Distribuisci un singolo .html, una cartella o un .zip dal terminale rimuovendo automaticamente i file inutilizzati."
   },
   "tr": {
     "HTML Hub": "HTML Merkezi",
@@ -2867,6 +2930,13 @@
     "Smart package: kept {kept} of {total} files · skipped {removed} unused ({saved} saved)": "Akıllı paket: {total} dosyadan {kept} tanesi tutuldu · {removed} kullanılmayan atlandı ({saved} tasarruf)",
     "View skipped files ({count})": "Atlanan {count} dosyayı gör",
     "+{count} more files": "+{count} dosya daha",
-    "Some local files referenced by HTML were not included: {refs}": "HTML tarafından başvurulan bazı yerel dosyalar dahil edilmedi: {refs}"
+    "Some local files referenced by HTML were not included: {refs}": "HTML tarafından başvurulan bazı yerel dosyalar dahil edilmedi: {refs}",
+    "Full Agent Prompt": "Tam Agent Talimatı",
+    "Cloud Remote MCP": "Bulut Uzak MCP",
+    "Local Stdio": "Yerel Stdio",
+    "Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.": "MCP’ye bağlanmak ve HTML’yi doğrudan yayınlamak için bu tam talimatı Cursor, Claude Code veya Codex’e yapıştırın.",
+    "Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.": "Streamable HTTP üzerinden herhangi bir bulut veya uzak MCP istemcisini bağlayın; kimlik doğrulama açıksa MCP Ayarlarından Bearer belirteci oluşturun.",
+    "Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.": "Bu çalışma alanına doğrudan bağlanmak için bu stdio yapılandırmasını yerel AI editörünüzün MCP ayarlarına ekleyin.",
+    "Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.": "Herhangi bir terminalden tek bir .html, klasör veya .zip paketini kullanılmayan dosyaları otomatik ayıklayarak dağıtın."
   }
 }

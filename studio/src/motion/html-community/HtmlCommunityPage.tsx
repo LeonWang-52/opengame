@@ -10,15 +10,18 @@ import {
   type HtmlCommunitySortMode,
   type HtmlRecommendReason,
 } from '../../../../shared/html-community';
+import { MCP_STATUS_API, type McpHttpStatus } from '../../../../shared/mcp-http';
 import { Menu, MenuItem, MenuSeparator } from '../../components/ui/Menu';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
+import { useIntegrationInfo } from '../useIntegrationInfo';
 import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
 import { HtmlActiveFilterBar, HtmlCommunityDock } from './HtmlCommunityDock';
 import { HtmlCommunityUploadDialog } from './HtmlCommunityUploadDialog';
 import { HtmlItemThumb, hasRichHtmlVisual, resolveHtmlCoverSrc } from './HtmlItemThumb';
 import { htmlCommunityClient, localizeHtmlItem } from './htmlCommunityClient';
+import { buildHtmlCommunityMcpSnippets, type HtmlMcpTabId } from './htmlCommunityMcp';
 import {
   assignUniquePixelAvatars,
   CATEGORY_VISUAL_META,
@@ -132,8 +135,11 @@ export function HtmlCommunityPage({
     onItemRouteChange?.(nextId);
   }, [onItemRouteChange]);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
-  const [mcpTab, setMcpTab] = useState<'cursor' | 'cli' | 'mcp'>('cursor');
+  const [mcpTab, setMcpTab] = useState<HtmlMcpTabId>('prompt');
   const [copiedMcp, setCopiedMcp] = useState(false);
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpHttpStatus | null>(null);
+  const { info: integrationInfo } = useIntegrationInfo();
   const dragDepthRef = useRef(0);
   const requestSeqRef = useRef(0);
   const loadingMoreRef = useRef(false);
@@ -656,19 +662,29 @@ export function HtmlCommunityPage({
     );
   };
 
+  useEffect(() => {
+    if (!mcpModalOpen) return;
+    let cancelled = false;
+    void fetch(MCP_STATUS_API)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled) return;
+        if (data && typeof data.publicEndpoint === 'string') {
+          setMcpStatus(data as McpHttpStatus);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mcpModalOpen]);
+
   const hasModalOpen = uploadOpen || Boolean(detailId) || mcpModalOpen;
-  const activeMcpSnippet = mcpTab === 'cursor'
-    ? JSON.stringify({
-        mcpServers: {
-          openmotion: {
-            command: 'npx',
-            args: ['-y', '@openmotion/app', 'mcp'],
-          },
-        },
-      }, null, 2)
-    : mcpTab === 'cli'
-      ? 'npx @openmotion/app deploy ./index.html --community\n# or deploy a folder with a title\nnpx @openmotion/app deploy ./dist --title "Interactive App" --community'
-      : 'opendesign_publish(target="cloud_web", action="publish", params={ targetKind: "html", sourcePath: "./index.html", publishToCommunity: true })';
+  const mcpSnippets = useMemo(
+    () => buildHtmlCommunityMcpSnippets(integrationInfo, mcpStatus, locale),
+    [integrationInfo, mcpStatus, locale],
+  );
+  const activeMcpSnippet = mcpSnippets[mcpTab];
 
   return (
     <div
@@ -1235,17 +1251,63 @@ export function HtmlCommunityPage({
                     icon={<RemixIcon name="close-line" size={16} />}
                   />
                 </div>
+                <div className="om-html-mcp-endpoint">
+                  <div className="min-w-0 flex-1 grid gap-0.5">
+                    <span className="text-xs font-semibold text-text-0">
+                      {t('Remote MCP (Streamable HTTP)')}
+                    </span>
+                    <span className="truncate text-xs text-text-muted" title={mcpSnippets.endpoint}>
+                      <code>{mcpSnippets.endpoint}</code> · {t(mcpSnippets.authRequired ? 'Bearer token required' : 'Bearer or local access')}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="plain"
+                    className="om-html-card-primary-btn shrink-0"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(mcpSnippets.endpoint).catch(() => {});
+                      setCopiedEndpoint(true);
+                      setTimeout(() => setCopiedEndpoint(false), 2000);
+                    }}
+                  >
+                    <RemixIcon name={copiedEndpoint ? 'check-line' : 'file-copy-line'} size={13} />
+                    <span>{t(copiedEndpoint ? 'Copied' : 'Copy endpoint URL')}</span>
+                  </Button>
+                </div>
                 <div className="om-html-mcp-tabs" role="tablist" aria-label={t('Agent integration mode')}>
                   <Button
                     type="button"
                     size="sm"
                     variant="plain"
                     className="om-html-mcp-tab"
-                    data-active={mcpTab === 'cursor' || undefined}
-                    onClick={() => { setMcpTab('cursor'); setCopiedMcp(false); }}
+                    data-active={mcpTab === 'prompt' || undefined}
+                    onClick={() => { setMcpTab('prompt'); setCopiedMcp(false); }}
+                  >
+                    <RemixIcon name="sparkling-line" size={13} />
+                    <span>{t('Full Agent Prompt')}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="plain"
+                    className="om-html-mcp-tab"
+                    data-active={mcpTab === 'remote' || undefined}
+                    onClick={() => { setMcpTab('remote'); setCopiedMcp(false); }}
                   >
                     <RemixIcon name="plug-line" size={13} />
-                    <span>{t('Cursor & Claude Code')}</span>
+                    <span>{t('Cloud Remote MCP')}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="plain"
+                    className="om-html-mcp-tab"
+                    data-active={mcpTab === 'local' || undefined}
+                    onClick={() => { setMcpTab('local'); setCopiedMcp(false); }}
+                  >
+                    <RemixIcon name="code-s-slash-line" size={13} />
+                    <span>{t('Local Stdio')}</span>
                   </Button>
                   <Button
                     type="button"
@@ -1258,24 +1320,15 @@ export function HtmlCommunityPage({
                     <RemixIcon name="terminal-box-line" size={13} />
                     <span>{t('CLI One-Liner')}</span>
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    className="om-html-mcp-tab"
-                    data-active={mcpTab === 'mcp' || undefined}
-                    onClick={() => { setMcpTab('mcp'); setCopiedMcp(false); }}
-                  >
-                    <RemixIcon name="code-s-slash-line" size={13} />
-                    <span>{t('MCP Tool Call')}</span>
-                  </Button>
                 </div>
                 <span className="text-xs text-text-muted">
-                  {mcpTab === 'cursor'
-                    ? t('Add to your AI editor MCP config to deploy any generated HTML in one prompt.')
-                    : mcpTab === 'cli'
-                      ? t('Deploy a single .html file, folder, or .zip archive from any terminal.')
-                      : t('Call this tool inside any connected agent session to deploy and submit.')}
+                  {mcpTab === 'prompt'
+                    ? t('Paste this complete instruction into Cursor, Claude Code, or Codex to connect MCP and deploy HTML directly.')
+                    : mcpTab === 'remote'
+                      ? t('Connect any cloud or remote MCP client over Streamable HTTP; mint a Bearer token in MCP Settings when auth is enabled.')
+                      : mcpTab === 'local'
+                        ? t('Add this stdio configuration to your local AI editor MCP settings to connect directly to this workspace.')
+                        : t('Deploy a single .html file, folder, or .zip archive from any terminal with automatic unused-file pruning.')}
                 </span>
                 <pre className="om-html-mcp-code">
                   {activeMcpSnippet}

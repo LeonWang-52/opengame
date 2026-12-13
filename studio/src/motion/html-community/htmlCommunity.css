@@ -2409,11 +2409,6 @@
   display: none;
 }
 
-.om-html-dock-wrap[data-stuck="true"] ~ .om-html-layout .om-html-rail {
-  top: var(--motion-space-64);
-  max-height: calc(100dvh - var(--motion-space-64) * 3);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .om-html-rail {
     transition: none;
@@ -5029,6 +5024,18 @@
   align-items: center;
   justify-content: center;
   gap: var(--motion-space-8);
+}
+
+.om-html-mcp-endpoint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-10) var(--motion-space-12);
+  border: 0;
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-inset);
 }
 
 .om-html-mcp-tabs {
