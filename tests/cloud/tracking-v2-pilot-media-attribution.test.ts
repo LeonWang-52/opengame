@@ -69,3 +69,28 @@ test('an unbound explicit project ID cannot inherit the currently writable game'
   assert.equal(event?.workType, 'none');
   assert.equal(event.workId, undefined);
 });
+
+test('Pilot counts each terminal attempt once and never infers retries from polls or tool arguments', () => {
+  const first = { id: 'poster', modality: 'image', state: 'failed', errorCode: 'media_save_failed' };
+  const retry = { ...first, state: 'completed', attemptNo: 2 };
+  const events = extractPilotMediaGenerationEvents({
+    chatId: 'chat', callId: 'batch', tool: 'opendesign_job_read',
+    args: { action: 'wait_all', attemptNo: 7 },
+    output: { jobs: [
+      first, { ...retry, state: 'running' }, retry, first,
+      ...[0, -1, 1.1, '3', null, Number.MAX_SAFE_INTEGER + 1].map(attemptNo => ({ ...first, attemptNo })),
+      { ...first, id: 'sprite', errorCode: 'project_write_failed' },
+    ], job: retry },
+    ok: true, durationMs: 100, boundProjects: [], activeArtifacts: [],
+  });
+  assert.deepEqual(events.map(e => [e.generationId, e.attemptNo, e.outcome]), [
+    ['pilot:job:poster', 1, 'failure'],
+    ['pilot:job:poster', 2, 'success'],
+    ['pilot:job:sprite', 1, 'failure'],
+  ]);
+  for (const event of [events[0], events[2]]) {
+    assert.equal(event.failureStage, 'save');
+    assert.equal(event.failureCode, 'storage_failed');
+    assert.equal(event.upstreamErrorCode, undefined);
+  }
+});

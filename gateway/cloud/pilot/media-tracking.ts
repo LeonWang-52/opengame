@@ -212,6 +212,8 @@ const PILOT_INTERNAL_ERROR_CODES = new Set([
   'paid_generation_forbidden',
   'paid_media_forbidden',
   'storage_failed',
+  'media_save_failed',
+  'project_write_failed',
   'write_failed',
   'media_api_disabled',
   'aborted',
@@ -284,6 +286,7 @@ function classifyPilotMediaFailure(
     lower.includes('failed to create assets directory') ||
     lower.includes('cross-mount') ||
     lower.includes('storage_failed') ||
+    explicitCode === 'media_save_failed' ||
     explicitCode.includes('storage') ||
     explicitCode.includes('write_failed')
   ) {
@@ -574,6 +577,7 @@ function buildGenerationFinishedEvent(
   input: PilotMediaGenerationInput,
   params: {
     generationKey: string;
+    attemptNo?: number;
     args: Record<string, unknown> | null;
     record: Record<string, unknown> | null;
     outcomeInfo: {
@@ -610,7 +614,7 @@ function buildGenerationFinishedEvent(
 
   return {
     generationId,
-    attemptNo: 1,
+    attemptNo: params.attemptNo ?? 1,
     modality: resolvedModality.modality,
     modelId,
     modelProvider,
@@ -651,7 +655,7 @@ function parseJsonRecordIfText(output: unknown): Record<string, unknown> | null 
  * Cloud Pilot built-in media tool result:
  * - Legacy `generate_media` (1 event per call, keyed by `pilot:<callId>`)
  * - Kernel v2 `opendesign_capability_run`, `opendesign_job_read`, and `opendesign_job_write`
- *   (1 event per terminal job, keyed deterministically by `pilot:job:<jobId>`, ignoring `dryRun`,
+ *   (1 event per terminal attempt, keyed by `pilot:job:<jobId>` and the attempt number, ignoring `dryRun`,
  *   `asr-transcribe`, and non-terminal `queued`/`running` states).
  */
 export function extractPilotMediaGenerationEvents(
@@ -714,7 +718,11 @@ export function extractPilotMediaGenerationEvents(
       (input.tool === 'opendesign_capability_run' ? readString(args, 'requestId') : undefined) ??
       input.callId.trim();
     const generationKey = `job:${rawJobId}`;
-    if (seenKeys.has(generationKey)) continue;
+    // Only AMR knows whether recovery actually advanced the job. Reads and replays keep its number.
+    const attemptNo = typeof job.attemptNo === 'number' && Number.isSafeInteger(job.attemptNo) && job.attemptNo > 0
+      ? job.attemptNo : 1;
+    const attemptKey = `${generationKey}:${attemptNo}`;
+    if (seenKeys.has(attemptKey)) continue;
 
     const rawErrorText = readString(job, 'error') ?? readString(job, 'message') ?? '';
     const outcomeInfo =
@@ -732,6 +740,7 @@ export function extractPilotMediaGenerationEvents(
 
     const event = buildGenerationFinishedEvent(input, {
       generationKey,
+      attemptNo,
       args: input.tool === 'opendesign_capability_run' ? args : null,
       record: job,
       outcomeInfo,
@@ -739,7 +748,7 @@ export function extractPilotMediaGenerationEvents(
       durationMs: jobDurationMs,
     });
     if (event) {
-      seenKeys.add(generationKey);
+      seenKeys.add(attemptKey);
       events.push(event);
     }
   }

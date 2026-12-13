@@ -1014,7 +1014,7 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
   });
 }));
 
-function trackPilotTurns(t: test.TestContext, directory: string) {
+function trackPilotTurns(t: test.TestContext, directory: string, onGenerationFinished?: CloudTrackingBridgeHooks['onGenerationFinished']) {
   const turns: CloudBridgeTurnFinishedEvent[] = [];
   const starts: Array<boolean | undefined> = [];
   installCloudTrackingBridgeHooks({
@@ -1025,6 +1025,7 @@ function trackPilotTurns(t: test.TestContext, directory: string) {
       return { isWorkUsableBeforeTurn: false };
     },
     onTurnFinished: (_actor, event) => { turns.push(event); },
+    onGenerationFinished,
     onFeedbackSubmitted() {},
   });
   rememberCloudTrackingActorForDir(directory, { accountId: 'pilot-author', externalWorkspaceId: null, workspaceType: 'personal' });
@@ -1096,7 +1097,10 @@ function pilotMediaTurn(pilot: FakePilot) {
 }
 
 test('Pilot binds declared outputs to submitted jobs across polling, retries and overwrites', t => fixture(async store => {
-  const turns = trackPilotTurns(t, store.directory);
+  const attempts: [number, string][] = [];
+  const turns = trackPilotTurns(t, store.directory, (_actor, event) => {
+    if (event.generationId === 'pilot:job:retry') attempts.push([event.attemptNo, event.outcome]);
+  });
   const pilot = new FakePilot();
   setGameShelfForTesting({ createProject: async () => ({ projectId: 'outputs' }) } as unknown as ShelfClient);
   t.after(() => setGameShelfForTesting(undefined));
@@ -1147,14 +1151,20 @@ test('Pilot binds declared outputs to submitted jobs across polling, retries and
       submit('previous', 'deliverable', { ...complete('previous'), createdAt: 1 });
       tool('opendesign_job_read', { action: 'status', jobId: 'old' }, { job: { ...complete('old'), outputRole: 'deliverable' } });
     }), [[], [], []], 'old results or pure reads are not submissions');
+    const recovered = { ...complete('retry'), attemptNo: 3 };
     assert.deepEqual(await turn('retry', () => {
       submit('retry', 'deliverable', { state: 'failed' });
       submit('retry', 'component', {}, true);
-      tool('opendesign_job_write', { action: 'retry_save', jobId: 'retry' }, { job: complete('retry') });
+      const failed = { id: 'retry', modality: 'image', state: 'failed', attemptNo: 2 };
+      tool('opendesign_job_write', { action: 'retry_save', jobId: 'retry' }, { job: failed });
+      tool('opendesign_job_read', { action: 'status', jobId: 'retry' }, { job: failed });
+      tool('opendesign_job_write', { action: 'retry_save', jobId: 'retry' }, { job: recovered });
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: ['retry'] }, { jobs: [recovered] });
     }), [['image'], ['image'], ['image']], 'retry confirms the original job without changing its role');
+    assert.deepEqual(attempts, [[1, 'failure'], [2, 'failure'], [3, 'success']]);
     assert.deepEqual(await turn('next-turn-replay', () => {
-      submit('retry', 'deliverable', complete('retry'), true);
-      tool('opendesign_job_read', { action: 'status', jobId: 'retry' }, { job: complete('retry') });
+      submit('retry', 'deliverable', recovered, true);
+      tool('opendesign_job_read', { action: 'status', jobId: 'retry' }, { job: recovered });
     }), [[], [], []], 'resuming a job already delivered in an earlier turn cannot declare it again');
     assert.deepEqual(await turn('uncommitted', () => {
       submit('loose', 'deliverable', complete('loose'));

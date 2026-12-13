@@ -9067,8 +9067,9 @@ export class SuperAgentConversations {
             });
             const emittedIds = (active.v2EmittedGenerationCallIds ??= new Set());
             for (const genEvent of genEvents) {
-              if (emittedIds.has(genEvent.generationId)) continue;
-              emittedIds.add(genEvent.generationId);
+              const attemptKey = `${genEvent.generationId}:${genEvent.attemptNo}`;
+              if (emittedIds.has(attemptKey)) continue;
+              emittedIds.add(attemptKey);
               void Promise.resolve(mediaBridge.hooks.onGenerationFinished(mediaActor, genEvent)).catch(() => {});
             }
           }
