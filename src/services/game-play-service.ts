@@ -50,6 +50,10 @@ export { injectCocosChunkGuardHtml };
 const DEFAULT_TEMPLATES_ROOT = fileURLToPath(new URL('../../templates/games/', import.meta.url));
 const DEFAULT_HOSTED_TEMPLATE_CACHE_DIR = path.join(tmpdir(), 'openmotion-game-template-cache');
 const VALID_GAME_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
+const PUBLIC_TEMPLATE_ASSET_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
+const PUBLIC_TEMPLATE_ASSET_TTL_MS = 5 * 60_000;
+const MAX_PUBLIC_TEMPLATE_ASSET_ENTRY_BYTES = 512 * 1024;
+const MAX_PUBLIC_TEMPLATE_ASSET_CACHE_BYTES = 16 * 1024 * 1024;
 
 export interface ResolvedGameTemplateRoot {
   readonly dir: string;
@@ -597,6 +601,9 @@ export class GamePlayService {
   private readonly draftPolicy: GameDraftVisibilityPolicy;
   private readonly tokenTtlSec: number;
   private readonly nowMs: () => number;
+  private readonly publicTemplateAssetCache = new Map<string, { file: GamePlayResolvedFile; expiresAt: number }>();
+  private publicTemplateAssetCacheBytes = 0;
+  private readonly publicTemplateAssetInflight = new Map<string, Promise<GamePlayResolvedFile | null>>();
 
   constructor(options: GamePlayServiceOptions) {
     for (const source of options.sources) {
@@ -905,13 +912,23 @@ export class GamePlayService {
         Location: location.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
       } };
     }
+    const isPublicTemplateAsset =
+      resolved.entry.kind === 'template'
+      && !isEntry
+      && !input.previewToken
+      && !input.isolatedPreview;
+    const readRevision = input.templatePublicationId || resolved.entry.kind === 'share' || isPublicTemplateAsset
+      ? resolved.entry.revision
+      : (input.previewToken?.rev ?? input.query.rev ?? (resolved.entry.kind === 'template' ? resolved.entry.revision : undefined));
+    const publicAssetCacheKey = isPublicTemplateAsset
+      ? `${gameId}\0${input.templatePublicationId ?? resolved.entry.templatePublicationId ?? ''}\0${readRevision ?? ''}\0${normalizedPath}`
+      : null;
+
     let file: GamePlayResolvedFile | null;
     try {
-      file = await resolved.source.readFile(gameId, normalizedPath, {
+      const readUncached = () => resolved.source.readFile(gameId, normalizedPath, {
         // Pinned templates and shares always read their resolved snapshot revision.
-        revision: input.templatePublicationId || resolved.entry.kind === 'share'
-          ? resolved.entry.revision
-          : (input.previewToken?.rev ?? input.query.rev ?? (resolved.entry.kind === 'template' ? resolved.entry.revision : undefined)),
+        revision: readRevision,
         templatePublicationId: input.templatePublicationId ?? resolved.entry.templatePublicationId,
         ...(resolved.entry.kind === 'project' && resolved.entry.workspaceId && resolved.entry.ownerUserId
           ? { previewOwner: { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } } : {}),
@@ -919,6 +936,59 @@ export class GamePlayService {
         tokenOwner: input.previewToken && resolved.entry.workspaceId && resolved.entry.ownerUserId
           ? { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } : undefined,
       });
+
+      if (publicAssetCacheKey) {
+        const now = this.nowMs();
+        const cached = this.publicTemplateAssetCache.get(publicAssetCacheKey);
+        if (cached && cached.expiresAt > now) {
+          this.publicTemplateAssetCache.delete(publicAssetCacheKey);
+          this.publicTemplateAssetCache.set(publicAssetCacheKey, cached);
+          file = cached.file;
+        } else {
+          if (cached) {
+            this.publicTemplateAssetCache.delete(publicAssetCacheKey);
+            this.publicTemplateAssetCacheBytes = Math.max(0, this.publicTemplateAssetCacheBytes - cached.file.data.byteLength);
+          }
+          let pending = this.publicTemplateAssetInflight.get(publicAssetCacheKey);
+          if (!pending) {
+            pending = readUncached().then((loaded) => {
+              if (loaded && loaded.data.byteLength <= MAX_PUBLIC_TEMPLATE_ASSET_ENTRY_BYTES) {
+                const existing = this.publicTemplateAssetCache.get(publicAssetCacheKey);
+                if (existing) {
+                  this.publicTemplateAssetCache.delete(publicAssetCacheKey);
+                  this.publicTemplateAssetCacheBytes = Math.max(0, this.publicTemplateAssetCacheBytes - existing.file.data.byteLength);
+                }
+                while (
+                  this.publicTemplateAssetCacheBytes + loaded.data.byteLength > MAX_PUBLIC_TEMPLATE_ASSET_CACHE_BYTES
+                  && this.publicTemplateAssetCache.size > 0
+                ) {
+                  const oldestKey = this.publicTemplateAssetCache.keys().next().value;
+                  if (oldestKey === undefined) break;
+                  const oldest = this.publicTemplateAssetCache.get(oldestKey);
+                  this.publicTemplateAssetCache.delete(oldestKey);
+                  if (oldest) {
+                    this.publicTemplateAssetCacheBytes = Math.max(0, this.publicTemplateAssetCacheBytes - oldest.file.data.byteLength);
+                  }
+                }
+                this.publicTemplateAssetCache.set(publicAssetCacheKey, {
+                  file: loaded,
+                  expiresAt: this.nowMs() + PUBLIC_TEMPLATE_ASSET_TTL_MS,
+                });
+                this.publicTemplateAssetCacheBytes += loaded.data.byteLength;
+              }
+              return loaded;
+            }).finally(() => {
+              if (this.publicTemplateAssetInflight.get(publicAssetCacheKey) === pending) {
+                this.publicTemplateAssetInflight.delete(publicAssetCacheKey);
+              }
+            });
+            this.publicTemplateAssetInflight.set(publicAssetCacheKey, pending);
+          }
+          file = await pending;
+        }
+      } else {
+        file = await readUncached();
+      }
     } catch (error) {
       if (studioEntry) {
         return buildStartupFailureResponse(this.appOrigin);
@@ -989,13 +1059,18 @@ export class GamePlayService {
       `frame-ancestors ${this.appOrigin}`,
     ].join('; ');
 
-    const cacheControl = isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300';
+    const cacheControl = isPublicTemplateAsset
+      ? PUBLIC_TEMPLATE_ASSET_CACHE_CONTROL
+      : isEntry || resolved.entry.kind === 'project'
+        ? 'no-store'
+        : 'private, max-age=300';
     const baseHeaders: Record<string, string> = {
       'Content-Type': file.mime,
       // Keep edge-injected analytics scripts out of sandboxed game documents.
       'Cache-Control': file.mime.startsWith('text/html') ? `${cacheControl}, no-transform` : cacheControl,
-      // Every file here is private or a revocable share: a CDN must never keep a copy for other visitors.
-      ...EDGE_NO_STORE_HEADERS,
+      // Private drafts, revocable shares, and entry HTML must never be cached at shared CDN edges.
+      // Public catalog template assets (e.g. cover.webp) are safe to edge-cache.
+      ...(!isPublicTemplateAsset ? EDGE_NO_STORE_HEADERS : {}),
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Origin-Agent-Cluster': '?1',

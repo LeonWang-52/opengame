@@ -17,7 +17,7 @@
 
 ## 2. Starter Chassis & Runtime Freedom
 
-- Single-player projects start with a blank `index.html`. Passing `style: "3d"` adds Three.js and the shared 3D libraries under `vendor/`.
+- Single-player projects start with only a blank `index.html`. Explicitly opt into built-in runtime kits via `runtimeKits` at project creation (`three-3d`, `characters-cc0`, `one-hand-input`, `safe-audio`, `playable-shell`) or install them server-side onto an existing project via catalog acquisition (`catalogId: "game-kit:<id>"` with `params.projectId`).
 - **`coop-3d`:** Existing multiplayer shooter/3D kit (`vendor/`, `characters/`, rooms).
 - **Choose the runtime that fits the game:** Keep deterministic `logic.js` + sandbox Node verification for rule/score/puzzle/card/turn-based and light arcade games. For high-entity-density 3D worlds, vehicle physics, voxel sandboxes or narrative experiences where single-file VM JSON serialization would distort the architecture, write clean modular local ESM (`src/*.js`) and verify via `validate` (ESM import graph + `params.selfTestReport`) + sandbox headless Chromium verification (`window.__omGame.runSelfTests()` + up to 3 diagnostic screenshots) — never bolt on a fake `logic.js` stub.
 

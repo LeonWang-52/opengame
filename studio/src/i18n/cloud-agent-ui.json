@@ -28,7 +28,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "上一条消息还在云端 Agent 上运行，请稍后重试。",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "云端 Agent 用不了这类附件。去掉后再发送。",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "当前云端模型接收不了这些附件。换个模型，或去掉附件再发送。",
-    "Sign in to send": "登录后发送"
+    "Sign in to send": "登录后发送",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "交付失败：本轮未生成可试玩或可预览的项目卡片。请让 Agent 创建新项目后重新交付。"
   },
   "ja": {
     "Cloud models": "クラウドモデル",
@@ -59,7 +60,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "前のメッセージがまだクラウド Agent で実行中です。しばらくしてからもう一度お試しください。",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "クラウド Agent はこの種類の添付を使えません。外してからもう一度送信してください。",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "選択中のクラウドモデルはこれらの添付を受け取れません。別のモデルを選ぶか、添付を外してください。",
-    "Sign in to send": "ログインして送信"
+    "Sign in to send": "ログインして送信",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "納品に失敗しました：このターンではプレイ可能またはプレビュー可能なプロジェクトカードが作成されませんでした。Agent に新しいプロジェクトを作成して再納品するよう依頼してください。"
   },
   "ko": {
     "Cloud models": "클라우드 모델",
@@ -90,7 +92,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "이전 메시지가 아직 클라우드 Agent에서 실행 중입니다. 잠시 후 다시 시도하세요.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "클라우드 Agent는 이 유형의 첨부를 사용할 수 없습니다. 제거한 뒤 다시 보내세요.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "선택한 클라우드 모델은 이 첨부를 받을 수 없습니다. 다른 모델을 선택하거나 첨부를 제거하세요.",
-    "Sign in to send": "로그인 후 보내기"
+    "Sign in to send": "로그인 후 보내기",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "전달 실패: 이번 턴에 플레이하거나 미리 볼 수 있는 프로젝트 카드가 생성되지 않았습니다. Agent에게 새 프로젝트를 만들고 다시 전달하도록 요청하세요."
   },
   "de": {
     "Cloud models": "Cloud-Modelle",
@@ -121,7 +124,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Die vorherige Nachricht läuft noch im Cloud-Agent. Versuche es gleich noch einmal.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Der Cloud-Agent kann diese Art von Anhang nicht verwenden. Entfernen Sie ihn und senden Sie erneut.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "Das Cloud-Modell kann diese Anhänge nicht annehmen. Wählen Sie ein anderes Modell oder entfernen Sie sie.",
-    "Sign in to send": "Zum Senden anmelden"
+    "Sign in to send": "Zum Senden anmelden",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Auslieferung fehlgeschlagen: In diesem Durchgang wurde keine spielbare oder anzeigbare Projektkarte erstellt. Bitte den Agent, ein neues Projekt zu erstellen und erneut auszuliefern."
   },
   "fr": {
     "Cloud models": "Modèles cloud",
@@ -152,7 +156,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Le message précédent est encore en cours sur l'Agent cloud. Réessayez dans un instant.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "L'Agent cloud ne peut pas utiliser ce type de pièce jointe. Retirez-la et renvoyez.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "Le modèle cloud ne peut pas recevoir ces pièces jointes. Choisissez un autre modèle ou retirez-les.",
-    "Sign in to send": "Se connecter pour envoyer"
+    "Sign in to send": "Se connecter pour envoyer",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Échec de la livraison : aucune carte de projet jouable ou prévisualisable n’a été créée lors de ce tour. Demandez à l’Agent de créer un nouveau projet et de livrer à nouveau."
   },
   "ru": {
     "Cloud models": "Облачные модели",
@@ -183,7 +188,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Предыдущее сообщение всё ещё выполняется в облачном Agent. Повторите попытку через некоторое время.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Облачный Agent не может использовать такое вложение. Удалите его и отправьте снова.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "Облачная модель не принимает эти вложения. Выберите другую модель или удалите их.",
-    "Sign in to send": "Войдите, чтобы отправить"
+    "Sign in to send": "Войдите, чтобы отправить",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Ошибка доставки: в этом ходе не была создана карточка проекта для игры или предпросмотра. Попросите Agent создать новый проект и выполнить доставку снова."
   },
   "es": {
     "Cloud models": "Modelos en la nube",
@@ -214,7 +220,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "El mensaje anterior sigue ejecutándose en el Agent en la nube. Inténtalo de nuevo en un momento.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "El Agent en la nube no puede usar este tipo de adjunto. Quítalo y vuelve a enviar.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "El modelo en la nube no puede recibir estos adjuntos. Elige otro modelo o quítalos.",
-    "Sign in to send": "Inicia sesión para enviar"
+    "Sign in to send": "Inicia sesión para enviar",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Error en la entrega: en este turno no se creó ninguna tarjeta de proyecto jugable ni previsualizable. Pide al Agent que cree un nuevo proyecto y vuelva a entregarlo."
   },
   "pt-BR": {
     "Cloud models": "Modelos na nuvem",
@@ -245,7 +252,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "A mensagem anterior ainda está em execução no Agent na nuvem. Tente novamente em instantes.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "O Agent na nuvem não pode usar este tipo de anexo. Remova-o e envie novamente.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "O modelo na nuvem não aceita esses anexos. Escolha outro modelo ou remova-os.",
-    "Sign in to send": "Entre para enviar"
+    "Sign in to send": "Entre para enviar",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Falha na entrega: nenhum cartão de projeto jogável ou visualizável foi criado neste turno. Peça ao Agent para criar um novo projeto e entregar novamente."
   },
   "it": {
     "Cloud models": "Modelli cloud",
@@ -276,7 +284,8 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Il messaggio precedente è ancora in esecuzione sull'Agent cloud. Riprova tra poco.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "L'Agent cloud non può usare questo tipo di allegato. Rimuovilo e invia di nuovo.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "Il modello cloud non può ricevere questi allegati. Scegli un altro modello o rimuovili.",
-    "Sign in to send": "Accedi per inviare"
+    "Sign in to send": "Accedi per inviare",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Consegna non riuscita: in questo turno non è stata creata alcuna scheda di progetto giocabile o visualizzabile. Chiedi all’Agent di creare un nuovo progetto e consegnare di nuovo."
   },
   "tr": {
     "Cloud models": "Bulut modelleri",
@@ -307,6 +316,7 @@
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Önceki mesaj hâlâ bulut Agent'ta çalışıyor. Birazdan yeniden deneyin.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Bulut Agent bu tür eki kullanamaz. Kaldırıp yeniden gönderin.",
     "The cloud model cannot take these attachments. Choose another model or remove them.": "Bulut modeli bu ekleri alamaz. Başka bir model seçin veya ekleri kaldırın.",
-    "Sign in to send": "Göndermek için giriş yapın"
+    "Sign in to send": "Göndermek için giriş yapın",
+    "Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.": "Teslim başarısız: Bu turda oynanabilir veya önizlenebilir bir proje kartı oluşturulmadı. Agent’tan yeni bir proje oluşturup tekrar teslim etmesini isteyin."
   }
 }

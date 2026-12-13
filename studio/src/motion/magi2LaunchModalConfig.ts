@@ -2,10 +2,10 @@ import { attributedEntryId, buildPlacementId, currentProductId, type ProductId }
 import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { Locale, Translate } from '../i18n/I18n';
 import {
-  BLACK_FRIDAY_CAMPAIGN,
   BLACK_FRIDAY_ENDS_AT,
   BLACK_FRIDAY_STARTS_AT,
   COUNTDOWN_CYCLE_SECONDS,
+  YEAR_END_CAMPAIGN,
   blackFridayActive,
   localDay,
 } from './campaignAttribution';
@@ -13,12 +13,13 @@ import { appendV2CheckoutParams } from './trackingV2';
 import { appendLandingAttribution } from '../../../tracking/browser-attribution';
 import { parseLandingAttribution } from '../../../tracking/landing-attribution';
 
-export const MAGI2_MODAL_CAMPAIGN_ID = BLACK_FRIDAY_CAMPAIGN;
-export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
+export const MAGI2_MODAL_CAMPAIGN_ID = YEAR_END_CAMPAIGN;
+export const MAGI2_MODAL_HOOK_ID: EntitlementHookId = 'yearend_modal';
+export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_yearend_modal_seen_cloud';
 export const MAGI2_MODAL_SEEN_PARAM = 'od_bf_seen';
-export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = 'od_bf_magi2_modal_seen';
+export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = 'od_bf_yearend_modal_seen_cloud';
 export const MAGI2_MODAL_OPEN_EVENT = 'om:magi2-modal-change';
-export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/magi2-planet-6s.mp4';
+export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/yearend-hero-6s.mp4';
 export const DEFAULT_CONSOLE_PLAN_URL = 'https://open-design.ai/cloud/dashboard?billing=plan';
 
 const COUNTDOWN_CYCLE_MS = COUNTDOWN_CYCLE_SECONDS * 1000;
@@ -42,7 +43,7 @@ export interface Magi2ModalCopy {
 }
 
 export const MAGI2_MODAL_DESCRIPTION_SOURCE =
-  '1080p cinema video with native audio is live on OpenDesign. Unlock **7 days unlimited** on **any annual plan**, with Black Friday plans **up to 50% OFF**.';
+  'Includes Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 & more. **Save up to 60% on annual plans** and unlock **10 flagship models up to 365 days unlimited**.';
 
 export function modalScriptKind(locale: Locale): ModalScriptKind {
   if (locale.startsWith('zh')) return 'zh';
@@ -68,35 +69,20 @@ export function parseMagi2ModalDescription(text: string): Magi2ModalDescSegment[
   return segments;
 }
 
-/**
- * OpenGame shows a game-oriented benefit instead of the MAGI-2 video benefit; OpenMotion keeps the MAGI-2 modal.
- * The 2026-12-01 A/B test (image_unlimited vs annual_discount) ended on 2026-12-02: the image arm had about twice
- * the claim rate, so every OpenGame device now gets `image_unlimited`. The arm keeps its own hook_id
- * (`bf_modal_image`) so its views, closes and claims stay continuous with the test data and separable from the
- * top Black Friday banner (`bf_banner`). Checkout keeps the AMR-registered `od_entry_source=bf_banner`.
- * `annual_discount` stays reachable only through the `bf_modal_variant` preview URL.
- */
 export const OPENGAME_MODAL_VARIANTS = ['image_unlimited', 'annual_discount'] as const;
 export type OpenGameModalVariant = (typeof OPENGAME_MODAL_VARIANTS)[number];
 export type Magi2ModalArm = 'magi2' | OpenGameModalVariant;
 export const OPENGAME_MODAL_DEFAULT_VARIANT: OpenGameModalVariant = 'image_unlimited';
 export const OPENGAME_MODAL_VARIANT_PARAM = 'bf_modal_variant';
 
-const MODAL_ARM_HOOK_IDS: Record<Magi2ModalArm, EntitlementHookId> = {
-  magi2: 'bf_banner',
-  image_unlimited: 'bf_modal_image',
-  annual_discount: 'bf_modal_discount',
-};
-
-export function modalArmHookId(arm: Magi2ModalArm): EntitlementHookId {
-  return MODAL_ARM_HOOK_IDS[arm];
+export function modalArmHookId(_arm: Magi2ModalArm): EntitlementHookId {
+  return MAGI2_MODAL_HOOK_ID;
 }
 
 function parseOpenGameModalVariant(value: unknown): OpenGameModalVariant | undefined {
   return (OPENGAME_MODAL_VARIANTS as readonly unknown[]).includes(value) ? (value as OpenGameModalVariant) : undefined;
 }
 
-/** Every OpenGame device gets the winning arm; a preview URL may pin either arm for QA. */
 export function readOpenGameModalVariant(options?: { search?: string }): OpenGameModalVariant {
   try {
     const raw = options?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
@@ -112,46 +98,190 @@ export function resolveMagi2ModalArm(productId: ProductId = currentProductId(), 
   return productId === 'opengame' ? readOpenGameModalVariant({ search }) : 'magi2';
 }
 
-export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE =
-  'Draw characters, scenes and props for your game: an annual **Go Pro or Go Max** plan unlocks **7×24h unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** from purchase, with annual plans **up to 50% OFF** in year one.';
-export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE =
-  '**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.';
+export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE = MAGI2_MODAL_DESCRIPTION_SOURCE;
+export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE = MAGI2_MODAL_DESCRIPTION_SOURCE;
 
-export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
-  if (arm === 'image_unlimited') {
-    return {
-      script: modalScriptKind(locale),
-      dialogLabel: t('Black Friday: 7 days unlimited image generation for game assets'),
-      eyebrow: t('7 Days Unlimited!'),
-      headline: t('Game Assets · 7 Days Unlimited Images'),
-      description: parseMagi2ModalDescription(t(OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE)),
-      cta: t('Start Unlimited'),
-      countdownPrefix: t('Ends in', undefined, 'MAGI-2 modal'),
-      closeLabel: t('Close Black Friday popup'),
-    };
-  }
-  if (arm === 'annual_discount') {
-    return {
-      script: modalScriptKind(locale),
-      dialogLabel: t('Black Friday: up to 50% off plans for game creators'),
-      eyebrow: t('Lowest Price of the Year'),
-      headline: t('Keep Building Without Running Out of Quota'),
-      description: parseMagi2ModalDescription(t(OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE)),
-      cta: t('Claim 50% Off'),
-      countdownPrefix: t('Ends in', undefined, 'MAGI-2 modal'),
-      closeLabel: t('Close Black Friday popup'),
-    };
-  }
-  return {
-    script: modalScriptKind(locale),
-    dialogLabel: t('MAGI-2 first launch 7 days unlimited Black Friday offer'),
-    eyebrow: t('7 Days Unlimited!'),
-    headline: t('First Launch · MAGI-2'),
-    description: parseMagi2ModalDescription(t(MAGI2_MODAL_DESCRIPTION_SOURCE)),
-    cta: t('Start Unlimited'),
-    countdownPrefix: t('Ends in', undefined, 'MAGI-2 modal'),
-    closeLabel: t('Close MAGI-2 launch popup'),
-  };
+export const YEAR_END_MODAL_COPY: Record<Locale, Magi2ModalCopy> = {
+  en: {
+    script: 'latin',
+    dialogLabel: 'Year-End Sale: up to 60% off subscriptions, 10 flagship models 365 days unlimited',
+    eyebrow: 'Year-End Sale · Up to 60% Off',
+    headline: '10 Flagships, 365 Days Unlimited!',
+    description: [
+      { text: 'Includes Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 & more. ' },
+      { text: 'Save up to 60% on annual plans', strong: true },
+      { text: ' and unlock ' },
+      { text: '10 flagship models up to 365 days unlimited', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Claim 60% Off',
+    countdownPrefix: 'Limited time',
+    closeLabel: 'Close Year-End Sale popup',
+  },
+  'zh-CN': {
+    script: 'zh',
+    dialogLabel: '年终狂欢：订阅套餐低至 4 折，10 款旗舰模型 365 天无限畅用',
+    eyebrow: '年终狂欢 · 订阅低至 4 折',
+    headline: '10 款旗舰 365 天无限畅用！',
+    description: [
+      { text: '包含 Nano Banana 3、HappyWan、Seedance 2.5、Magi-2 等旗舰模型。' },
+      { text: '年终订阅套餐低至 4 折', strong: true },
+      { text: '，解锁 ' },
+      { text: '10 款旗舰模型最高 365 天无限畅用', strong: true },
+      { text: '。' },
+    ],
+    cta: '立享年终 4 折',
+    countdownPrefix: '限时',
+    closeLabel: '关闭年终狂欢弹窗',
+  },
+  ja: {
+    script: 'cjk',
+    dialogLabel: '年末セール：サブスク最大 60% OFF、10 大フラッグシップ 365 日使い放題',
+    eyebrow: '年末セール・最大 60% OFF',
+    headline: '10 大モデル 365 日使い放題！',
+    description: [
+      { text: 'Nano Banana 3・HappyWan・Seedance 2.5・Magi-2 などを収録。' },
+      { text: '年間プラン最大 60% OFF', strong: true },
+      { text: '、' },
+      { text: '10 大フラッグシップ最大 365 日無制限', strong: true },
+      { text: '。' },
+    ],
+    cta: '最大 60% OFF を獲得',
+    countdownPrefix: '期間限定',
+    closeLabel: '年末セールポップアップを閉じる',
+  },
+  ko: {
+    script: 'cjk',
+    dialogLabel: '연말 세일: 구독 최대 60% 할인, 플래그십 10종 365일 무제한',
+    eyebrow: '연말 세일 · 최대 60% 할인',
+    headline: '플래그십 10종 365일 무제한!',
+    description: [
+      { text: 'Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 등 포함. ' },
+      { text: '연간 플랜 최대 60% 할인', strong: true },
+      { text: ' 및 ' },
+      { text: '플래그십 10종 최대 365일 무제한', strong: true },
+      { text: '.' },
+    ],
+    cta: '최대 60% 할인 받기',
+    countdownPrefix: '한정 기간',
+    closeLabel: '연말 세일 팝업 닫기',
+  },
+  de: {
+    script: 'latin',
+    dialogLabel: 'Jahresende: Bis zu 60 % Rabatt, 10 Flaggschiffe 365 Tage unbegrenzt',
+    eyebrow: 'Jahresende · Bis zu 60 % Rabatt',
+    headline: '10 Flaggschiffe, 365 Tage unbegrenzt!',
+    description: [
+      { text: 'Mit Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 u. v. m. ' },
+      { text: 'Bis zu 60 % auf Jahrespläne sparen', strong: true },
+      { text: ' und ' },
+      { text: '10 Flaggschiffe bis zu 365 Tage unbegrenzt', strong: true },
+      { text: ' nutzen.' },
+    ],
+    cta: '60 % Rabatt sichern',
+    countdownPrefix: 'Zeitlich begrenzt',
+    closeLabel: 'Jahresende-Popup schließen',
+  },
+  fr: {
+    script: 'latin',
+    dialogLabel: 'Fin d’année : jusqu’à -60 %, 10 modèles phares illimités 365 jours',
+    eyebrow: 'Fin d’année · Jusqu’à -60 %',
+    headline: '10 modèles phares, 365 j illimités !',
+    description: [
+      { text: 'Inclut Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 et plus. ' },
+      { text: 'Jusqu’à -60 % sur les plans annuels', strong: true },
+      { text: ' et ' },
+      { text: '10 modèles phares jusqu’à 365 jours illimités', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Profiter de -60 %',
+    countdownPrefix: 'Offre limitée',
+    closeLabel: 'Fermer la fenêtre de fin d’année',
+  },
+  ru: {
+    script: 'latin',
+    dialogLabel: 'Итоги года: скидки до 60%, 10 флагманов 365 дней безлимита',
+    eyebrow: 'Итоги года · Скидки до 60%',
+    headline: '10 флагманов — 365 дней безлимита!',
+    description: [
+      { text: 'Включая Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 и др. ' },
+      { text: 'Годовые планы со скидкой до 60%', strong: true },
+      { text: ' и ' },
+      { text: '10 флагманов до 365 дней безлимита', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Забрать скидку 60%',
+    countdownPrefix: 'До конца',
+    closeLabel: 'Закрыть окно акции',
+  },
+  es: {
+    script: 'latin',
+    dialogLabel: 'Fin de año: hasta 60 % dto., 10 modelos insignia 365 días ilimitados',
+    eyebrow: 'Fin de año · Hasta 60 % dto.',
+    headline: '10 insignia, ¡365 días ilimitados!',
+    description: [
+      { text: 'Incluye Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 y más. ' },
+      { text: 'Hasta 60 % dto. en planes anuales', strong: true },
+      { text: ' y ' },
+      { text: '10 modelos insignia hasta 365 días ilimitados', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Obtener 60 % dto.',
+    countdownPrefix: 'Tiempo limitado',
+    closeLabel: 'Cerrar ventana de fin de año',
+  },
+  'pt-BR': {
+    script: 'latin',
+    dialogLabel: 'Fim de Ano: até 60% OFF, 10 modelos flagship por 365 dias ilimitados',
+    eyebrow: 'Fim de Ano · Até 60% OFF',
+    headline: '10 flagships, 365 dias ilimitados!',
+    description: [
+      { text: 'Inclui Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 e mais. ' },
+      { text: 'Até 60% OFF nos planos anuais', strong: true },
+      { text: ' e ' },
+      { text: '10 modelos flagship por até 365 dias ilimitados', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Garantir 60% OFF',
+    countdownPrefix: 'Tempo limitado',
+    closeLabel: 'Fechar pop-up de Fim de Ano',
+  },
+  it: {
+    script: 'latin',
+    dialogLabel: 'Fine Anno: fino al 60% di sconto, 10 modelli flagship per 365 giorni illimitati',
+    eyebrow: 'Fine Anno · Fino al -60%',
+    headline: '10 flagship, 365 giorni illimitati!',
+    description: [
+      { text: 'Include Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 e altri. ' },
+      { text: 'Fino al 60% di sconto sui piani annuali', strong: true },
+      { text: ' e ' },
+      { text: '10 modelli flagship fino a 365 giorni illimitati', strong: true },
+      { text: '.' },
+    ],
+    cta: 'Ottieni il -60%',
+    countdownPrefix: 'Offerta limitata',
+    closeLabel: 'Chiudi popup di Fine Anno',
+  },
+  tr: {
+    script: 'latin',
+    dialogLabel: 'Yıl Sonu İndirimi: %60’a varan indirim, 10 amiral gemisi model 365 gün sınırsız',
+    eyebrow: 'Yıl Sonu · %60’a Varan İndirim',
+    headline: '10 Amiral Gemisi, 365 Gün Sınırsız!',
+    description: [
+      { text: 'Nano Banana 3, HappyWan, Seedance 2.5, Magi-2 ve dahası. ' },
+      { text: 'Yıllık planlarda %60’a varan indirim', strong: true },
+      { text: ' ve ' },
+      { text: '10 amiral gemisi model 365 güne kadar sınırsız', strong: true },
+      { text: '.' },
+    ],
+    cta: '%60 İndirimi Al',
+    countdownPrefix: 'Sınırlı süre',
+    closeLabel: 'Yıl sonu penceresini kapat',
+  },
+};
+
+export function resolveMagi2ModalCopy(locale: Locale, _t?: Translate, _arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
+  return YEAR_END_MODAL_COPY[locale] ?? YEAR_END_MODAL_COPY.en;
 }
 
 export function isMagi2PreviewForced(search?: string): boolean {
@@ -183,10 +313,14 @@ export function readMagi2CountdownParts(
   ] as const;
 }
 
-export function readMagi2SeenCookie(cookieSource?: string): boolean {
+export function readMagi2SeenCookie(cookieSource?: string, now: Date = new Date()): boolean {
   try {
     const raw = cookieSource ?? (typeof document !== 'undefined' ? document.cookie || '' : '');
-    return new RegExp(`(?:^|;\\s*)${MAGI2_MODAL_SEEN_COOKIE}=1(?:;|$)`).test(raw);
+    const today = localDayKey(now);
+    const match = raw.match(new RegExp(`(?:^|;\\s*)${MAGI2_MODAL_SEEN_COOKIE}=([^;]+)`));
+    if (!match?.[1]) return false;
+    const value = match[1].trim();
+    return value === '1' || value === today;
   } catch {
     return false;
   }
@@ -206,23 +340,24 @@ export function endOfLocalDay(now: Date = new Date()): Date {
   return end;
 }
 
-/** Local calendar day key (YYYY-MM-DD) stored in sessionStorage so an open tab also resets at midnight. */
+/** Local calendar day key (YYYY-MM-DD) stored in storage/cookie so an open tab also resets at midnight. */
 export function localDayKey(now: Date = new Date()): string {
   return localDay(now);
 }
 
 /** Cap the modal at once per device per day; the cookie survives browser restarts until local midnight. */
-export function writeMagi2SeenCookie(): void {
+export function writeMagi2SeenCookie(now: Date = new Date()): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
-    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1; expires=${endOfLocalDay().toUTCString()}${cookieScopeAttrs()}`;
+    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=${localDayKey(now)}; expires=${endOfLocalDay(now).toUTCString()}${cookieScopeAttrs()}`;
   } catch {
     // Ignore cookie write errors in restricted browser contexts.
   }
 }
 
-export function isMagi2SuppressedByFatigue(): boolean {
+export function isMagi2SuppressedByFatigue(now: Date = new Date()): boolean {
   if (typeof window === 'undefined') return false;
+  const today = localDayKey(now);
   let fromParam = false;
   try {
     const here = new URL(window.location.href);
@@ -235,22 +370,30 @@ export function isMagi2SuppressedByFatigue(): boolean {
     // Ignore URL/history failures.
   }
   if (fromParam) {
-    writeMagi2SeenCookie();
-    try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, localDayKey()); } catch { /* ignore */ }
+    writeMagi2SeenCookie(now);
+    try { window.localStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, today); } catch { /* ignore */ }
+    try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, today); } catch { /* ignore */ }
     return true;
   }
-  if (readMagi2SeenCookie()) return true;
+  if (readMagi2SeenCookie(undefined, now)) return true;
   try {
-    if (window.sessionStorage.getItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME) === localDayKey()) return true;
+    if (window.localStorage.getItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME) === today) return true;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  try {
+    if (window.sessionStorage.getItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME) === today) return true;
   } catch {
     // Ignore storage unavailability.
   }
   return false;
 }
 
-export function markMagi2ModalSeen(): void {
-  writeMagi2SeenCookie();
-  try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, localDayKey()); } catch { /* ignore */ }
+export function markMagi2ModalSeen(now: Date = new Date()): void {
+  const today = localDayKey(now);
+  writeMagi2SeenCookie(now);
+  try { window.localStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, today); } catch { /* ignore */ }
+  try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, today); } catch { /* ignore */ }
 }
 
 export function isMagi2ModalOpen(): boolean {
@@ -268,10 +411,12 @@ export function setMagi2ModalOpenSignal(open: boolean): void {
 }
 
 /**
- * Legacy Black Friday MAGI-2 modal is retired, so Explore Hero never skips its intro for it.
+ * Only skip the Explore Hero intro when the Year-End launch modal is already open
+ * or explicitly preview-forced; otherwise let the Hero play and collapse via MAGI2_MODAL_OPEN_EVENT
+ * if/when the modal actually opens so already-dismissed sessions keep the Hero intro intact.
  */
 export function shouldSkipExploreHeroIntro(): boolean {
-  return false;
+  return isMagi2ModalOpen() || isMagi2PreviewForced();
 }
 
 /**
@@ -293,27 +438,29 @@ export function buildMagi2ConsolePlanUrl(
 
   target.searchParams.set('billing', 'plan');
   target.searchParams.set('od_origin', currentProductId());
-  target.searchParams.set('od_entry_source', 'bf_banner');
+  target.searchParams.set('od_entry_source', MAGI2_MODAL_HOOK_ID);
   target.searchParams.set('od_entry_id', attributedEntryId(entryId));
   target.searchParams.set('od_entry_at', at.toISOString());
   target.searchParams.set('od_placement_id', buildPlacementId('gui', 'studio', 'explore', 'all'));
   if (campaign) {
-    target.searchParams.set('od_campaign_id', BLACK_FRIDAY_CAMPAIGN);
+    target.searchParams.set('od_campaign_id', YEAR_END_CAMPAIGN);
   }
 
   const rawHref = options?.locationHref ?? (typeof window !== 'undefined' ? window.location.href : undefined);
   if (rawHref) {
     try {
       const current = new URL(rawHref);
-      appendLandingAttribution(target.searchParams, options?.locationHref ? parseLandingAttribution(current.searchParams) : undefined);
-      // Preserve the two additional marketing keys already supported by this modal.
+      appendLandingAttribution(
+        target.searchParams,
+        options?.locationHref ? parseLandingAttribution(current.searchParams) : undefined,
+      );
       for (const key of ['gclid', 'partner']) {
         const value = current.searchParams.get(key)?.trim();
         if (value && value.length <= 128 && !/[\x00-\x1f\x7f]/.test(value)) target.searchParams.set(key, value);
       }
       target.searchParams.set('od_bf_source_origin', current.origin);
       target.searchParams.set('od_bf_source_path', current.pathname);
-      target.searchParams.set('od_bf_placement', 'black_friday_modal');
+      target.searchParams.set('od_bf_placement', 'yearend_modal');
     } catch {
       // Ignore malformed locationHref.
     }

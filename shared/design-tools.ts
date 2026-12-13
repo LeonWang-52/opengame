@@ -82,11 +82,12 @@ export const designTools = [
   {
     name: 'openmotion_design_project',
     title: 'OpenMotion · Design Project',
-    description: 'Create, inspect, organize, preview, open in a local app, deploy to a live Open Design Cloud share link (deploy, deploy_status, unpublish), export (zip, open-design round-trip zip, standalone html, pdf, png, pptx) and import (Open Design / Claude Design / OpenMotion ZIP or folder) HTML Design Studio projects. Call action=open after editing so the user gets the live previewUrl and Studio editorUrl; call action=deploy (requires OpenDesign sign-in) to publish a unique HTTPS share URL. action=export preserves Unicode filenames, registers a safe same-origin downloadUrl, filename, sizeBytes and exportId without exposing host OS paths (passing outputPath additionally writes a local copy to disk); delete requires the project to be in Trash first. Visual export (pdf, png, pptx) requires an HTML entry file and renders offline with external network resources blocked, returning blockedExternalResources, blockedExternalResourceCount and warnings so you can bundle local assets. Chromium runs with its sandbox by default. If it cannot start, visual export returns 503 UNSUPPORTED. Only local Linux visual exports can explicitly opt out.',
+    description: 'Create, inspect, organize, apply_design_system (write catalog DESIGN.md + tokens.css and link ./tokens.css server-side onto an existing project without copying raw CSS), preview, open in a local app, deploy to a live Open Design Cloud share link (deploy, deploy_status, unpublish), export (zip, open-design round-trip zip, standalone html, pdf, png, pptx) and import (Open Design / Claude Design / OpenMotion ZIP or folder) HTML Design Studio projects. Call action=open after editing so the user gets the live previewUrl and Studio editorUrl; call action=deploy (requires OpenDesign sign-in) to publish a unique HTTPS share URL. action=export preserves Unicode filenames, registers a safe same-origin downloadUrl, filename, sizeBytes and exportId without exposing host OS paths (passing outputPath additionally writes a local copy to disk); delete requires the project to be in Trash first. Visual export (pdf, png, pptx) requires an HTML entry file and renders offline with external network resources blocked, returning blockedExternalResources, blockedExternalResourceCount and warnings so you can bundle local assets. Chromium runs with its sandbox by default. If it cannot start, visual export returns 503 UNSUPPORTED. Only local Linux visual exports can explicitly opt out.',
     inputSchema: obj({
-      action: { enum: ['create', 'list', 'get', 'rename', 'duplicate', 'trash', 'restore', 'delete', 'open', 'open_in', 'export', 'import', 'deploy', 'deploy_status', 'unpublish'] },
+      action: { enum: ['create', 'list', 'get', 'apply_design_system', 'rename', 'duplicate', 'trash', 'restore', 'delete', 'open', 'open_in', 'export', 'import', 'deploy', 'deploy_status', 'unpublish'] },
       projectId: uuid,
       requestId: id,
+      expectedRevision: revision,
       scenario: scenarioEnum,
       title: { type: 'string', minLength: 1, maxLength: 120 },
       expectedTitle: { type: 'string', minLength: 1, maxLength: 120 },
@@ -201,7 +202,7 @@ export const cloudDesignTools = designTools.filter(tool => tool.name !== 'openmo
   return {
     ...tool,
     annotations: { ...tool.annotations, openWorldHint: false },
-    description: 'Create, inspect, organize, preview, open in a local app, export (zip, open-design round-trip zip, standalone html, pdf, png, pptx) and import (Open Design / Claude Design / OpenMotion ZIP or folder) HTML Design Studio projects. Call action=open after editing so the user gets the live previewUrl and Studio editorUrl. Export with outputPath writes the artifact to disk; delete requires the project to be in Trash first.',
+    description: 'Create, inspect, organize, apply_design_system (write catalog DESIGN.md + tokens.css and link ./tokens.css server-side onto an existing project), preview, open in a local app, export (zip, open-design round-trip zip, standalone html, pdf, png, pptx) and import (Open Design / Claude Design / OpenMotion ZIP or folder) HTML Design Studio projects. Call action=open after editing so the user gets the live previewUrl and Studio editorUrl. Export with outputPath writes the artifact to disk; delete requires the project to be in Trash first.',
     inputSchema: {
       ...tool.inputSchema,
       properties: { ...properties, action: { enum: properties.action.enum.filter(action => !['deploy', 'deploy_status', 'unpublish'].includes(action)) } },

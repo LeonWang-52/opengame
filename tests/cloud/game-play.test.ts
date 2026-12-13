@@ -962,4 +962,65 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     assert.ok(sameOriginHtml.includes('var PARENT_ORIGIN = "";'));
     assert.ok(sameOriginHtml.includes('var parentOrigin="";'));
   });
+
+  it('edge-caches and hot-caches public template assets like cover.webp while keeping entry HTML and shares edge-no-store', async () => {
+    let readCount = 0;
+    const coverBytes = Buffer.from('RIFFxxxxWEBPVP8 fake-cover-payload');
+    const templateSource = {
+      kind: 'template' as const,
+      async resolveEntry(gameId: string) {
+        if (gameId !== 'dream-kitchen-chef') return null;
+        return { id: gameId, kind: 'template' as const, revision: 'rev-tpl-1' };
+      },
+      async readFile(_gameId: string, relPath: string) {
+        readCount += 1;
+        if (relPath === 'cover.webp') {
+          return { path: relPath, revision: 'rev-tpl-1', data: coverBytes, mime: 'image/webp', etag: '"cover-v1"' };
+        }
+        if (relPath === 'index.html') {
+          return {
+            path: relPath,
+            revision: 'rev-tpl-1',
+            data: Buffer.from('<!doctype html><html><body>ok</body></html>'),
+            mime: 'text/html; charset=utf-8',
+            etag: '"html-v1"',
+          };
+        }
+        return null;
+      },
+    };
+    const play = new GamePlayService({
+      sources: [templateSource],
+      tokenSecret: SECRET,
+      appOrigin: APP_ORIGIN,
+    });
+    const app = mountPlayApp(play);
+
+    // 1. Public template cover gets edge-cacheable headers (no CDN no-store) and populates the in-memory hot LRU.
+    const first = await app.request(`${APP_ORIGIN}/motion-api/games/dream-kitchen-chef/play/cover.webp`);
+    assert.equal(first.status, 200);
+    assert.equal(
+      first.headers.get('cache-control'),
+      'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+    );
+    assert.equal(first.headers.get('cdn-cache-control'), null);
+    assert.equal(first.headers.get('cloudflare-cdn-cache-control'), null);
+    assert.equal(readCount, 1);
+
+    // 2. Second request (including distinct untrusted ?rev= query params) hits the in-memory hot cache without touching the source again.
+    const second = await app.request(`${APP_ORIGIN}/motion-api/games/dream-kitchen-chef/play/cover.webp`);
+    assert.equal(second.status, 200);
+    const withClientRevA = await app.request(`${APP_ORIGIN}/motion-api/games/dream-kitchen-chef/play/cover.webp?rev=random-a`);
+    assert.equal(withClientRevA.status, 200);
+    const withClientRevB = await app.request(`${APP_ORIGIN}/motion-api/games/dream-kitchen-chef/play/cover.webp?rev=random-b`);
+    assert.equal(withClientRevB.status, 200);
+    assert.equal(readCount, 1);
+
+    // 3. Entry HTML on the same template still stays no-store + edge no-store.
+    const html = await app.request(`${APP_ORIGIN}/motion-api/games/dream-kitchen-chef/play/index.html`);
+    assert.equal(html.status, 200);
+    assert.equal(html.headers.get('cache-control'), 'no-store, no-transform');
+    assert.equal(html.headers.get('cdn-cache-control'), 'no-store');
+    assert.equal(html.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+  });
 });

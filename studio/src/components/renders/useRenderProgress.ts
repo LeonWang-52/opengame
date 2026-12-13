@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { studioProjectUrl } from "../../utils/studioApiFetch";
 import type { RenderJob } from "./useRenderQueue";
-import { readRenderStatus } from "./renderQueueState";
+import { readRenderArchive, readRenderStatus } from "./renderQueueState";
 
 type UpdateJobs = (update: (jobs: RenderJob[]) => RenderJob[]) => void;
 
@@ -46,6 +46,7 @@ export function useRenderProgress(projectId: string | null, jobs: RenderJob[], u
             durationMs: status === "complete" ? data.durationMs ?? Date.now() - old.createdAt : old.durationMs,
             fileAvailable: typeof data.fileAvailable === "boolean" ? data.fileAvailable : old.fileAvailable,
             workerActive: typeof data.workerActive === "boolean" ? data.workerActive : old.workerActive,
+            ...("archive" in data ? { archive: data.archive === null ? null : (readRenderArchive(data.archive) ?? null) } : {}),
           }));
           if (status === "complete" || status === "failed" || status === "cancelled" || status === "unknown") closeProgress(job.id);
         } catch { /* A malformed progress event is not an execution result. */ }

@@ -254,3 +254,78 @@ it('virtualizes paginated cloud game templates with bounded DOM, preserves settl
     vi.unstubAllGlobals();
   }
 });
+
+it('hides shared game play stats on My Games tiles in cloud mode while keeping them in local mode', async () => {
+  const baseGame = bundledGames[0];
+  const mineSharedGame = {
+    ...baseGame,
+    id: 'mine-shared-1',
+    title: 'My Shared Arcade',
+    source: 'mine' as const,
+    status: 'ready' as const,
+    plays: 0,
+    shareStats: { status: 'published' as const, plays: 18, uniquePlayers: 7 },
+  };
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('IntersectionObserver', undefined);
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const url = new URL(input, location.origin);
+    if (url.pathname === '/cloud-api/games' || url.pathname === '/motion-api/games') {
+      return Response.json({
+        games: [mineSharedGame],
+        total: 1,
+        counts: { all: 1, mine: 1 },
+        nextOffset: null,
+      });
+    }
+    return Response.json({ items: [] });
+  }));
+
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  try {
+    setCachedCloudDisklessMode(true);
+    await act(async () => root.render(
+      <I18nProvider initialLocale="en">
+        <ModeResourceShowcase
+          mode={SUPER_AGENT_MODES.find(mode => mode.id === 'game')!}
+          attachments={[]}
+          composer={null}
+          onToggleAttachment={vi.fn()}
+          onApplyTemplate={vi.fn()}
+          onPickPrompt={vi.fn()}
+          onOpenAllResources={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>,
+    ));
+    await vi.waitFor(() => expect(host.textContent).toContain('My Shared Arcade'));
+    expect(host.querySelector('[data-testid="sa-game-tile-live-stats"]')).toBeNull();
+    expect(host.textContent).not.toContain('7 players · 18 plays');
+
+    setCloudFeatureOverridesForTest({ sharePlayStats: true });
+    await act(async () => root.render(
+      <I18nProvider initialLocale="en">
+        <ModeResourceShowcase
+          mode={SUPER_AGENT_MODES.find(mode => mode.id === 'game')!}
+          attachments={[]}
+          composer={null}
+          onToggleAttachment={vi.fn()}
+          onApplyTemplate={vi.fn()}
+          onPickPrompt={vi.fn()}
+          onOpenAllResources={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>,
+    ));
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="sa-game-tile-live-stats"]')).toBeTruthy());
+    expect(host.querySelector('[data-testid="sa-game-tile-live-stats"]')?.textContent).toContain('7 players · 18 plays');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    setCloudFeatureOverridesForTest(null);
+    setCachedCloudDisklessMode(null);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});

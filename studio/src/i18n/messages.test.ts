@@ -107,7 +107,7 @@ describe('editor language resources', () => {
     const allowedIdentical: Record<string, Set<string>> = {
       '*': new Set(['OpenDesign API Key', 'OpenAds']),
       de: new Set(['Studios', 'Transparent', 'Details', 'Workflows', 'Inpaint']),
-      fr: new Set(['Studios', 'Transparent']),
+      fr: new Set(['Studios', 'Transparent', 'Documentation']),
       es: new Set(['Popular', 'Roles']),
       'pt-BR': new Set(['Popular', 'Zoom 100%']),
     };

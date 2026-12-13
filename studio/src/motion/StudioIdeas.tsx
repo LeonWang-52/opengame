@@ -19,14 +19,14 @@ import imageCuratedPowder from './scene-art/image-curated-powder.webp';
 import imageCuratedMonolith from './scene-art/image-curated-monolith.webp';
 import imageCuratedFencers from './scene-art/image-curated-fencers.webp';
 import imageCuratedCameras from './scene-art/image-curated-cameras.webp';
-import videoVfxBullet from './scene-art/video-vfx-bullet.jpg';
+import videoVfxBullet from './scene-art/video-vfx-bullet.webp';
 import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
-import videoVfxLiquid from './scene-art/video-vfx-liquid.jpg';
+import videoVfxLiquid from './scene-art/video-vfx-liquid.webp';
 import videoVfxLiquidClip from './scene-art/video-vfx-liquid.mp4?url';
-import videoVfxFpv from './scene-art/video-vfx-fpv.jpg';
+import videoVfxFpv from './scene-art/video-vfx-fpv.webp';
 import videoVfxFpvClip from './scene-art/video-vfx-fpv.mp4?url';
-import videoVfxWorld from './scene-art/video-vfx-world.jpg';
-import videoVfxOptic from './scene-art/video-vfx-optic.jpg';
+import videoVfxWorld from './scene-art/video-vfx-world.webp';
+import videoVfxOptic from './scene-art/video-vfx-optic.webp';
 import '../../../packages/design-system/studio/discovery.css';
 
 interface VideoGuidePreset {

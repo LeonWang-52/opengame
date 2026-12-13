@@ -51,6 +51,14 @@ test('Phase1Service dispatches all 4 openmotion_design_* tools end-to-end', asyn
     assert.equal(cat.scenarios.length, 8);
     assert(cat.scenarios.some((s: { id: string }) => s.id === 'poster'));
     assert(cat.scenarios.some((s: { id: string }) => s.id === 'document'));
+    for (const s of cat.scenarios as Array<{ id: string; guide: string }>) {
+      assert.doesNotMatch(s.guide, /\.od-frames\//, `scenario guide "${s.id}" must not reference unstaged .od-frames/`);
+    }
+
+    const sysLookup = await service.call('openmotion_design_catalog', { action: 'get_design_system', id: 'stripe' });
+    assert.equal('tokensCss' in sysLookup.system, false);
+    assert.match(sysLookup.system.installHint, /openmotion_design_project\(action="apply_design_system"/);
+    assert.doesNotMatch(sysLookup.system.installHint, /opendesign_/);
 
     const created = await service.call('openmotion_design_project', {
       action: 'create', requestId: 'mcp-1', scenario: 'prototype', title: 'MCP Prototype', designSystemId: 'apple',
@@ -60,13 +68,32 @@ test('Phase1Service dispatches all 4 openmotion_design_* tools end-to-end', asyn
 
     const edited = await service.call('openmotion_design_edit', {
       action: 'write', projectId: pid, requestId: 'mcp-w1', expectedRevision: created.project.revision,
-      files: [{ path: 'index.html', content: '<!doctype html><html><body><h1>From MCP</h1></body></html>' }],
+      files: [{ path: 'index.html', content: '<!doctype html><html><head><title>Keep</title></head><body><h1>From MCP</h1></body></html>' }],
       summary: 'MCP edit',
     });
     assert.equal(edited.version.label, 'v2');
 
+    // Apply a new catalog design system onto the existing project server-side via Phase1 MCP without copying raw CSS.
+    const switched = await service.call('openmotion_design_project', {
+      action: 'apply_design_system',
+      projectId: pid,
+      designSystemId: 'stripe',
+      expectedRevision: edited.project.revision,
+      requestId: 'mcp-apply-ds-1',
+    });
+    assert.equal(switched.projectId, pid);
+    assert.equal(switched.designSystemId, 'stripe');
+    assert.ok(switched.files.includes('DESIGN.md') && switched.files.includes('tokens.css') && switched.files.includes('index.html'));
+    assert.equal(switched.linkedEntry, 'index.html');
+    assert.equal('tokensCss' in switched, false);
+    assert.equal('designMd' in switched, false);
+    assert.ok(JSON.stringify(switched).length < 1_000);
+    const afterSwitchHtml = await service.call('openmotion_design_edit', { action: 'read_file', projectId: pid, path: 'index.html' });
+    assert.match(afterSwitchHtml.content, /From MCP/);
+    assert.match(afterSwitchHtml.content, /href="\.\/tokens\.css"/);
+
     const comment = await service.call('openmotion_design_comments', {
-      action: 'create', projectId: pid, requestId: 'mcp-c1', expectedRevision: edited.project.revision,
+      action: 'create', projectId: pid, requestId: 'mcp-c1', expectedRevision: switched.revision,
       text: 'Make title larger',
       anchor: { filePath: 'index.html', viewport: { id: 'mobile', width: 390, height: 844 } },
     });
@@ -256,6 +283,15 @@ test('Design Studio hand-off prompts include self-contained MCP setup and live w
   for (const needle of [setupSkillUrl, setupReadmeUrl, 'docs/install.md', 'http://127.0.0.1:4197/connect/guide?host=mcp', '/tmp/openmotion-data', 'openmotion_design_catalog', 'openmotion_design_project', 'openmotion_design_edit']) {
     assert.ok(briefEn.includes(needle), `briefEn missing ${needle}`);
   }
+
+  const briefExistingSystem = designBriefPrompt({
+    scenario: 'prototype',
+    brief: 'Apply stripe styling to existing page',
+    projectId: 'dp-existing',
+    designSystemId: 'stripe',
+    integration,
+  });
+  assert.ok(briefExistingSystem.includes('openmotion_design_project action=apply_design_system projectId=dp-existing designSystemId=stripe'));
 
   const briefZh = designBriefPrompt({
     scenario: 'document',

@@ -1,4 +1,4 @@
-import lunar from './scene-art/apollo-11.jpg';
+import lunar from './scene-art/apollo-11.webp';
 import interior from './scene-art/speaker-room.webp';
 import { drinkSplash, productPushIn } from './cinemaVideoExamples';
 import {

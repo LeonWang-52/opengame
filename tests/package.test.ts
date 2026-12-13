@@ -78,16 +78,21 @@ test('every distribution preserves public workflow dependencies and licenses whi
     assert([...files].some(file => /^studio\/build\/editor-assets\/sfx-whoosh-[\w-]+\.m4a$/.test(file)), 'Sound Studio template previews must ship');
     assert(![...files].some(file => /^studio\/build\/editor-assets\/three-js-.*\.webp$/.test(file)), 'Skill posters are hosted and loaded on demand');
     const studioClips = [...files].filter(file => /^studio\/build\/.+\.(?:mp4|gif|webm)$/.test(file));
-    assert.equal(studioClips.length, 5, 'Only the two offline MCP handbook clips and three Video Studio showcase clips ship with Studio');
-    for (const name of ['studio-editing', 'template-brief']) {
+    const studioClipSources = [
+      ['mcp-gallery', 'studio-editing'],
+      ['mcp-gallery', 'template-brief'],
+      ['scene-art', 'video-vfx-bullet'],
+      ['scene-art', 'video-vfx-liquid'],
+      ['scene-art', 'video-vfx-fpv'],
+      ['model-hubs/nano-banana-3', 'explore-featured-nano-banana-3'],
+      ['model-hubs/hellowan', 'explore-featured-happywan'],
+      ['model-hubs/seedance-2-5', 'explore-featured-seedance-2-5'],
+    ];
+    assert.equal(studioClips.length, studioClipSources.length, 'Studio ships only the registered offline video previews');
+    for (const [directory, name] of studioClipSources) {
       const built = studioClips.find(file => new RegExp(`^studio/build/editor-assets/${name}-[\\w-]+\\.mp4$`).test(file));
-      assert(built, `Missing MCP handbook clip: ${name}`);
-      assert.deepEqual(await readFile(built), await readFile(`studio/src/motion/mcp-gallery/${name}.mp4`));
-    }
-    for (const name of ['video-vfx-bullet', 'video-vfx-liquid', 'video-vfx-fpv']) {
-      const built = studioClips.find(file => new RegExp(`^studio/build/editor-assets/${name}-[\\w-]+\\.mp4$`).test(file));
-      assert(built, `Missing Video Studio showcase clip: ${name}`);
-      assert.deepEqual(await readFile(built), await readFile(`studio/src/motion/scene-art/${name}.mp4`));
+      assert(built, `Missing offline Studio preview: ${name}`);
+      assert.deepEqual(await readFile(built), await readFile(`studio/src/motion/${directory}/${name}.mp4`));
     }
     assert(files.has('studio/skill-cover-attribution.md'));
     assert(![...files].some(file => /^(?:\.agents\/skills\/|tests\/|studio\/(?:src|tests)\/)|\.map$|publish-test-package|acceptance\.md$/.test(file)));

@@ -1312,7 +1312,7 @@ it.each(['free', 'go'])('previews locked account models and lets a %s account sw
   await click(picker('Generation model'));
   expect(optionNames()).toContain('GPT Image 2.6 Flare');
   expect([...document.querySelectorAll('[role="option"]')].every(el =>
-    el.querySelector('.om-picker-free-badge, .om-picker-lock-badge') !== null,
+    el.querySelector('.om-picker-lock-badge') !== null && el.querySelector('.om-picker-free-badge') === null,
   )).toBe(true);
   await choose('GPT Image 2.6 Flare');
   expect(container.querySelector('[data-generation-offer]')).toBeNull();
@@ -2273,8 +2273,71 @@ it('unlocks live AMR-entitled account models like Magi-2 on Go in Cinema Studio 
       destination: mediaEditorDestination('text-to-image'),
     }}
   />));
-  expect(container.querySelector('button[aria-label="Generation model"]')!.textContent).toContain('Free');
+  const imageTrigger = container.querySelector('button[aria-label="Generation model"]')!;
+  expect(imageTrigger.querySelector('[data-testid="picker-free-badge"]')).toBeNull();
+  expect(imageTrigger.querySelector('[data-testid="picker-lock-plus"]')?.textContent).toBe('Plus');
   expect(container.querySelector('.om-creation-submit-button')!.hasAttribute('disabled')).toBe(true);
+});
+
+it('keeps submission blocked when a Free unified-cloud account pins un-entitled Flare alongside entitled NB3 Lite', async () => {
+  const { sceneDestination, studioScenes } = await import('./creativeStudios');
+  gatewayRequest.mockResolvedValue({ state: 'signed-in', plan: 'free', balance: '10', billingUnavailable: false });
+  const lite: Model = {
+    id: 'opendesign:nano-banana-3-lite',
+    provider: 'opendesign',
+    modelId: 'nano-banana-3-lite',
+    label: 'Nano Banana 3 Lite',
+    modality: 'image',
+    mode: 'text-to-image',
+    source: 'live',
+  };
+  const flare: Model = {
+    id: 'opendesign:gpt-image-2.6-flare',
+    provider: 'opendesign',
+    modelId: 'gpt-image-2.6-flare',
+    label: 'GPT Image 2.6 Flare',
+    modality: 'image',
+    mode: 'text-to-image',
+    source: 'live',
+  };
+  const unifiedFreeCatalog = {
+    models: [lite, flare],
+    status: {
+      routes: {},
+      providers: [{
+        id: 'opendesign',
+        label: 'OpenDesign',
+        available: true,
+        configured: true,
+        credentialSource: 'environment' as const,
+        plan: 'free',
+        mediaEntitlement: 'not-included' as const,
+        signupGrantState: 'active' as const,
+        signupGrantExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        entitledModelIds: [lite.id],
+      }],
+    },
+  };
+
+  await act(async () => root.render(<AssetComposer
+    {...props}
+    draft={{ modality: 'image', prompt: 'Porcelain cup', model: flare.id, references: [] }}
+    studio={{
+      catalog: { catalog: unifiedFreeCatalog, failed: false, retry: vi.fn() },
+      chooseModel: vi.fn(),
+      remember: vi.fn(),
+      destination: sceneDestination(studioScenes.find(item => item.id === 'text-to-image')!, undefined, flare.id),
+    }}
+  />));
+
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Generation model"]')!;
+  expect(trigger.textContent).toContain('GPT Image 2.6 Flare');
+  expect(trigger.querySelector('[data-testid="picker-free-badge"]')).toBeNull();
+  expect(trigger.querySelector('[data-testid="picker-lock-plus"]')?.textContent).toBe('Plus');
+  const submitButton = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submitButton.disabled).toBe(true);
+  await act(async () => submitButton.click());
+  expect(gatewayRequest.mock.calls.filter(([path]) => String(path).includes('/generate'))).toHaveLength(0);
 });
 
 it.each(['guest', 'free'] as const)('shows interactive image and video generation parameters for %s users while keeping submission gated', async state => {

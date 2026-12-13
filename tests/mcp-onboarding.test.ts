@@ -454,3 +454,20 @@ test('MCP handbook documents Codex bounded pause, cross-host opt-in, and recover
   assert.match(answer, /retry_save/);
   assert.match(answer, /recheck or save providers in Model providers/i);
 });
+
+test('Design Studio handbook documents applying a catalog design system with expectedRevision and returned revision', () => {
+  const translations = loadMcpUiTranslations();
+  const scenario = mcpScenarios.find(item => item.id === 'design-apply-system')!;
+  assert.ok(scenario, 'design-apply-system handbook scenario should exist');
+  assert.deepEqual([...scenario.tools], ['openmotion_design_catalog', 'openmotion_design_project', 'openmotion_design_edit']);
+  assert.match(scenario.prompt, /apply_design_system/);
+  assert.match(scenario.prompt, /design-system:<id>/);
+  assert.match(scenario.prompt, /expectedRevision/);
+  assert.match(scenario.prompt, /returned revision/);
+  for (const [locale, values] of Object.entries(translations) as [string, Record<string, string>][]) {
+    for (const key of [scenario.title, scenario.description]) {
+      assert.ok(values[key]?.trim(), `${locale}: missing ${key}`);
+      assert.notEqual(values[key], key, `${locale}: untranslated ${key}`);
+    }
+  }
+});

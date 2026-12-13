@@ -34,9 +34,11 @@ const SHARE_NO_STORE_HEADERS = NO_STORE_HEADERS;
  * Bounded public/edge caching for immutable frozen game shares (OPEND-6387).
  * Allows Cloudflare edge cache hits under burst traffic while capping the
  * post-revocation edge TTL window to 60 seconds (plus SWR).
+ * Includes `no-transform` so Cloudflare skips Email Obfuscation / HTML
+ * rewrites that otherwise strip the origin's strong `ETag` on `text/html`.
  */
 export const GAME_SHARE_CACHE_HEADERS = {
-  'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
+  'Cache-Control': 'public, max-age=30, stale-while-revalidate=60, no-transform',
   'CDN-Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
   'Cloudflare-CDN-Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
 } as const;

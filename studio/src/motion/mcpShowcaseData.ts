@@ -3,7 +3,7 @@ import { designSystemAsset } from '../../../packages/design-system/index.js';
 import facelessExplainerPoster from './mcp-gallery/faceless_explainer.webp';
 import studioEditingPoster from './mcp-gallery/studio-editing.jpg';
 import studioEditingVideo from './mcp-gallery/studio-editing.mp4';
-import templateBriefPoster from './mcp-gallery/template-brief.jpg';
+import templateBriefPoster from './mcp-gallery/template-brief.webp';
 import templateBriefVideo from './mcp-gallery/template-brief.mp4';
 import { motionSkills } from './skillCatalog';
 

@@ -72,6 +72,7 @@ export function resourceImagePreviewUrl(
   switch (item.kind) {
     case 'motion-template':
     case 'game-project':
+    case 'design-skill':
     case 'browser-annotation':
       return raw;
     case 'asset':

@@ -687,6 +687,11 @@ interface CloudBridge {
   ): Promise<Record<string, unknown>>;
   /** Reads metadata for a design project mounted in the turn's conversation. */
   getDesign(claims: PilotTurnClaims, projectId: string): Promise<Record<string, unknown>>;
+  /** Applies a catalog design system directly into a mounted writable Design project in Shelf. */
+  applyDesignSystem(
+    claims: PilotTurnClaims,
+    call: Parameters<NonNullable<PilotGamesPort['applyDesignSystem']>>[1],
+  ): Promise<Record<string, unknown>>;
   /** Queues mounted game media files under assets/ for indexing into the workspace asset library. */
   indexGameAssets(
     claims: PilotTurnClaims,
@@ -2995,10 +3000,6 @@ export function createMcpDomainPorts(deps: {
           const review = (args.review ?? {}) as Record<string, unknown>;
           return (await deps.workspace.recordReview(auth, projectId, review)) as unknown as Record<string, unknown>;
         }
-        if (args.action === 'save_to_library') {
-          const job = await deps.exports.archiveExport(auth, String(args.jobId ?? ''), { projectId });
-          return { projectId, job, archive: job.archive ?? null };
-        }
         const started = await deps.exports.startExport(auth, projectId, {
           expectedRevision: typeof args.expectedRevision === 'string' ? args.expectedRevision : undefined,
           expectedVersionId: typeof args.versionId === 'string' ? args.versionId : undefined,
@@ -4050,6 +4051,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
             ) => (await loadCloudBridge(config, authStore)).getGameVersions(claims, call),
             getDesign: async (claims: PilotTurnClaims, projectId: string) =>
               (await loadCloudBridge(config, authStore)).getDesign(claims, projectId),
+            applyDesignSystem: async (
+              claims: PilotTurnClaims,
+              call: Parameters<NonNullable<PilotGamesPort['applyDesignSystem']>>[1],
+            ) => (await loadCloudBridge(config, authStore)).applyDesignSystem(claims, call),
             indexGameAssets: async (
               claims: PilotTurnClaims,
               call: Parameters<NonNullable<PilotGamesPort['indexGameAssets']>>[1],

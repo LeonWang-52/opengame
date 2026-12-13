@@ -14,7 +14,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { formatTime } from '../player/lib/time';
+import { formatTime } from '../utils/formatTime';
 import type { useAssetBrowser } from './AssetBrowser';
 import { AssetsGuestEmptyState } from './EntitlementTouchpointCards';
 import { openEntitlementModal } from './entitlementModalBus';

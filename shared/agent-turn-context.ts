@@ -194,7 +194,7 @@ export function renderTurnContext(context: TurnContext): string {
     ...(context.clarification ? [`<clarification>${escape(context.clarification)}</clarification>`] : []),
     ...(options ? [options] : []),
     ...(context.outputs?.access === 'rw'
-      ? [`<outputs path="${escape(context.outputs.path)}">Save the images, audio, video and other files you make for the user in this folder, not in another sandbox directory: the user sees them in the conversation and in Assets.</outputs>`]
+      ? [`<outputs path="${escape(context.outputs.path)}">Save standalone images, audio, video and other loose files you make for the user in this folder, not in another sandbox directory: the user sees them in the conversation and in Assets. This folder is NOT a game or design project and cannot be passed as projectId; to build a game or design project when no &lt;active_project&gt; is mounted, create one first with opendesign_project_write(action="create").</outputs>`]
       : context.outputs
         ? [`<outputs path="${escape(context.outputs.path)}" access="ro">Files you made for the user earlier in this conversation, read-only.</outputs>`]
         : []),

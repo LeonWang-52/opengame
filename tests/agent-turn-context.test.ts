@@ -240,3 +240,14 @@ test('resolveTurnClarificationGuard locks eval, failFast, direct track, coding, 
     assert.equal(resolveTurnClarificationGuard({ ...guard, supportsChoiceCard: false }), 'forbid');
   }
 });
+
+test('writable <outputs> explicitly separates the outputs folder from game and design projects (OPEND-6890)', () => {
+  const xml = renderTurnContext({
+    entryMode: 'super-agent',
+    outputs: { path: '/workspace/projects/_outputs/', access: 'rw' },
+  });
+  assert.match(xml, /<outputs path="\/workspace\/projects\/_outputs\/">/);
+  assert.match(xml, /NOT a game or design project/);
+  assert.match(xml, /cannot be passed as projectId/);
+  assert.match(xml, /opendesign_project_write\(action="create"\)/);
+});

@@ -1,5 +1,7 @@
 import { assetMediaUrl } from '../../shared/asset-library.ts';
+import { isDesignCatalogId } from '../../shared/design-catalog.ts';
 import { designRoutes } from '../../shared/design-project.ts';
+import { resolveAcquireGameKitRequest } from '../../shared/game-runtime-kit.ts';
 import { normalizeGameKernelArgs } from '../../shared/opendesign-kernel-tools.ts';
 import { validateInput } from '../../shared/phase1-tools.ts';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
@@ -25,6 +27,7 @@ import type { McpDispatchContext, McpDomainPorts } from './tool-dispatcher.ts';
 type Args = Record<string, unknown>;
 
 const BUILTIN_PROP_KIT_RE = /^opengame-kits:[a-z0-9_-]+\/[a-z0-9_-]+$/;
+const DESIGN_SYSTEM_CATALOG_PREFIX = 'design-system:';
 const SAFE_GAME_ASSET_PATH_RE = /^assets\/(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+$/;
 const WORKSPACE_SURFACE_FORBIDDEN_FIELDS = [
   'projectId',
@@ -550,6 +553,12 @@ export async function handlePilotAssetWrite(
   }
 
   if (action === 'import') {
+    const assetId =
+      typeof rawArgs.assetId === 'string' && rawArgs.assetId.trim()
+        ? rawArgs.assetId.trim()
+        : typeof params.assetId === 'string' && params.assetId.trim()
+          ? params.assetId.trim()
+          : undefined;
     const projectId =
       typeof params.projectId === 'string' && params.projectId.trim()
         ? params.projectId.trim()
@@ -562,6 +571,57 @@ export async function handlePilotAssetWrite(
         : typeof params.sourceUrl === 'string' && params.sourceUrl.trim()
           ? params.sourceUrl.trim()
           : undefined;
+
+    // Import an existing workspace library asset (e.g. a saved rendered video) into a Motion project.
+    if (assetId && projectId) {
+      requireScopes(ctx.auth, ['assets:read', 'projects:write']);
+      assertPilotWritable(ctx.auth);
+      const requestId = typeof rawArgs.requestId === 'string' && rawArgs.requestId.trim() ? rawArgs.requestId.trim() : undefined;
+      if (!requestId) {
+        throw new ToolInputError('requestId is required when importing a library asset into a Motion project.', 'requestId', 'missing');
+      }
+      if (!ports.importAssets || !ports.assets) {
+        throw new CloudError('SERVICE_UNAVAILABLE', 'Motion project asset import is unavailable.', { status: 503, applied: false });
+      }
+      let versionId =
+        typeof params.versionId === 'string' && params.versionId.trim() ? params.versionId.trim() : undefined;
+      const detail = await ports.assets.handleAssetsUse(
+        ctx.auth,
+        { action: 'get', assetId, ...(versionId ? { versionId } : {}) },
+        { compatAlias: false, entrySurface: 'studio' },
+      );
+      const asset = isPlainRecord(detail.asset) ? detail.asset : undefined;
+      if (!asset || asset.trashed === true || typeof asset.trashedAt === 'number') {
+        throw new CloudError('NOT_FOUND', `Asset '${assetId}' is not available for import.`, { status: 404, applied: false });
+      }
+      if (!versionId) {
+        versionId =
+          typeof asset.currentVersionId === 'string' && asset.currentVersionId.trim()
+            ? asset.currentVersionId.trim()
+            : undefined;
+      }
+      if (!versionId) {
+        throw new CloudError('NOT_FOUND', `Asset '${assetId}' has no importable version.`, { status: 404, applied: false });
+      }
+      const name =
+        typeof rawArgs.name === 'string' && rawArgs.name.trim()
+          ? rawArgs.name.trim()
+          : typeof params.name === 'string' && params.name.trim()
+            ? params.name.trim()
+            : undefined;
+      const imported = await ports.importAssets.importItems(ctx.auth, {
+        projectId,
+        requestId,
+        items: [
+          {
+            itemId: `library-${assetId}-${versionId}`,
+            source: { kind: 'library_asset', assetId, versionId },
+            ...(name ? { name } : {}),
+          },
+        ],
+      });
+      return { result: imported as unknown as Args, workId: projectId };
+    }
 
     if (projectId) {
       requireScopes(ctx.auth, ['assets:write', 'projects:read']);
@@ -633,7 +693,7 @@ export async function handlePilotAssetWrite(
     }
 
     throw new ToolInputError(
-      'Cloud asset import requires params.projectId (with optional params.path/paths under assets/) or params.url (public HTTPS URL + requestId).',
+      'Cloud asset import requires assetId + params.projectId + requestId (import a library asset into a Motion project), params.projectId (with optional params.path/paths under assets/ to register mounted game assets), or params.url (public HTTPS URL + requestId).',
       'params',
       'missing',
     );
@@ -646,6 +706,53 @@ export async function handlePilotAssetWrite(
       : typeof params.catalogId === 'string' && params.catalogId.trim()
         ? params.catalogId.trim()
         : undefined;
+
+  const gameKitRequest = resolveAcquireGameKitRequest(catalogId, params);
+  if (gameKitRequest) {
+    requireScopes(ctx.auth, ['assets:write', 'projects:write']);
+    assertPilotWritable(ctx.auth);
+    const gameId =
+      typeof params.projectId === 'string' && params.projectId.trim()
+        ? params.projectId.trim()
+        : typeof params.gameId === 'string' && params.gameId.trim()
+          ? params.gameId.trim()
+          : undefined;
+    if (!gameId) {
+      throw new ToolInputError(
+        'Pass the target mounted game as params.projectId to install a built-in game-kit runtime kit.',
+        'params',
+        'missing',
+      );
+    }
+    if (!ports.pilotGames) {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
+    }
+    const expectedRevision =
+      typeof params.expectedRevision === 'string' && params.expectedRevision.trim()
+        ? params.expectedRevision.trim()
+        : typeof params.revision === 'string' && params.revision.trim()
+          ? params.revision.trim()
+          : undefined;
+    let installed: unknown;
+    try {
+      installed = await ports.pilotGames.callGameTool(claims, {
+        gameId,
+        name: 'openmotion_game_install_runtime_kit',
+        args: {
+          id: gameId,
+          kitIds: gameKitRequest.kitIds,
+          ...(expectedRevision ? { expectedRevision } : {}),
+        },
+        write: true,
+        revisions: ctx.shelfRevisions ?? {},
+      });
+    } catch (error) {
+      throw mapGameError(error);
+    }
+    const record = isPlainRecord(installed) ? installed : { result: installed ?? null };
+    return { result: { catalogId: gameKitRequest.catalogId, projectId: gameId, ...record }, workId: gameId };
+  }
+
   if (!catalogId) {
     throw new ToolInputError('catalogId is required for action="acquire_catalog".', 'catalogId', 'missing');
   }
@@ -686,8 +793,86 @@ export async function handlePilotAssetWrite(
     return { result: { catalogId, projectId: gameId, ...record }, workId: gameId };
   }
 
+  if (catalogId.startsWith(DESIGN_SYSTEM_CATALOG_PREFIX)) {
+    const designSystemId = catalogId.slice(DESIGN_SYSTEM_CATALOG_PREFIX.length).trim();
+    if (!isDesignCatalogId(designSystemId)) {
+      throw new ToolInputError(
+        `Invalid design system catalogId "${catalogId}". Use "design-system:<id>".`,
+        'catalogId',
+        'invalid_format',
+      );
+    }
+    requireScopes(ctx.auth, ['projects:write']);
+    assertPilotWritable(ctx.auth);
+    const projectId =
+      typeof params.projectId === 'string' && params.projectId.trim()
+        ? params.projectId.trim()
+        : undefined;
+    if (!projectId) {
+      throw new ToolInputError(
+        'Pass the target mounted Design project as params.projectId to apply a design system.',
+        'params',
+        'missing',
+      );
+    }
+    const applyDesignSystem = ports.pilotGames?.applyDesignSystem;
+    if (!applyDesignSystem) {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'Design storage is unavailable.', { status: 503, applied: false });
+    }
+    const requestId =
+      typeof rawArgs.requestId === 'string' && rawArgs.requestId.trim()
+        ? rawArgs.requestId.trim()
+        : undefined;
+    if (
+      params.expectedRevision !== undefined
+      && (typeof params.expectedRevision !== 'string' || !params.expectedRevision.trim())
+    ) {
+      throw new ToolInputError(
+        'params.expectedRevision must be a non-empty string when provided.',
+        'params',
+        'invalid_format',
+      );
+    }
+    const expectedRevision =
+      typeof params.expectedRevision === 'string' && params.expectedRevision.trim()
+        ? params.expectedRevision.trim()
+        : undefined;
+    let applied: Record<string, unknown>;
+    try {
+      applied = await applyDesignSystem(claims, {
+        projectId,
+        designSystemId,
+        ...(requestId ? { requestId } : {}),
+        ...(expectedRevision ? { expectedRevision } : {}),
+        revisions: ctx.shelfRevisions ?? {},
+      });
+    } catch (error) {
+      throw mapGameError(error);
+    }
+    const files = Array.isArray(applied.files) ? applied.files : [];
+    const revision =
+      typeof applied.revision === 'string' && applied.revision.trim()
+        ? applied.revision.trim()
+        : undefined;
+    const linkedEntry =
+      typeof applied.linkedEntry === 'string' || applied.linkedEntry === null
+        ? applied.linkedEntry
+        : undefined;
+    return {
+      result: {
+        catalogId: `${DESIGN_SYSTEM_CATALOG_PREFIX}${designSystemId}`,
+        projectId,
+        designSystemId,
+        files,
+        ...(linkedEntry !== undefined ? { linkedEntry } : {}),
+        ...(revision ? { revision } : {}),
+      },
+      workId: projectId,
+    };
+  }
+
   throw new ToolInputError(
-    `Catalog item "${catalogId}" cannot be acquired directly in cloud. Use opengame-kits:<category>/<name> with params.projectId for built-in 3D props, or action="import" with params.url for downloadable public HTTPS assets.`,
+    `Catalog item "${catalogId}" cannot be acquired directly in cloud. Use game-kit:<id>, opengame-kits:<category>/<name>, or design-system:<id> with params.projectId, or action="import" with params.url for downloadable public HTTPS assets.`,
     'catalogId',
     'invalid_enum',
   );
@@ -796,7 +981,12 @@ export async function handlePilotPublishCloudWeb(
       entry => isPlainRecord(entry) && (entry.projectId === projectId || entry.id === projectId),
     );
     if (!isMounted) {
-      throw new CloudError('FORBIDDEN', `Game ${projectId} is not mounted in this conversation.`, {
+      const hint = projectId === '_outputs'
+        ? 'It refers to the conversation outputs folder (_outputs), not a game project. Call opendesign_project_write(action="create", studio="game", requestId=..., prompt=...) first.'
+        : mountedGames.length === 0
+          ? '0 game projects are currently mounted. Call opendesign_project_write(action="create", studio="game", requestId=..., prompt=...) first.'
+          : 'Call opendesign_project_read(action="list", studio="game") to see mounted game project IDs.';
+      throw new CloudError('FORBIDDEN', `Game ${projectId} is not mounted in this conversation. ${hint}`, {
         status: 403,
         applied: false,
         details: { legacyCode: 'project_not_mounted' },

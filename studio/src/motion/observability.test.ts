@@ -10,11 +10,13 @@ import {
   addObservabilityBreadcrumb,
   captureBrowserException,
   captureReactBoundaryError,
+  captureStudioRenderCrash,
   createReactRootErrorHandlers,
   flushBrowserObservability,
   initBrowserObservability,
   isBrowserObservabilityEnabled,
   recordPerformanceMetric,
+  rememberStudioCrashFrame,
   resetBrowserObservabilityForTests,
   setObservabilityContext,
   waitForBrowserObservabilityReady,
@@ -103,6 +105,7 @@ describe('@openmotion/observability/browser', () => {
 
     expect(captureBrowserException(new Error('ignored'))).toBeUndefined();
     expect(captureReactBoundaryError(new Error('ignored'), { componentStack: '' })).toBeUndefined();
+    expect(captureStudioRenderCrash(new Error('ignored'), 'RouteErrorBoundary')).toBe('unknown');
     expect(createReactRootErrorHandlers()).toEqual({});
     setObservabilityContext({ userId: 'u-1', workspaceId: 'w-1', projectId: 'p-1' });
     recordPerformanceMetric('openmotion.studio.load_ms', 120, { unit: 'millisecond' });
@@ -159,6 +162,89 @@ describe('@openmotion/observability/browser', () => {
       expect.objectContaining({ message: 'early root boom' }),
       { componentStack: '\n in Root' },
     );
+  });
+
+  it('never treats formatted text as a frame, even for a loaded module and a matching error header', () => {
+    const url = 'https://studio.example.invalid/editor-assets/page-AbC123xy.js';
+    vi.stubGlobal('location', new URL(url));
+    vi.stubGlobal('performance', { getEntriesByName: () => [{ initiatorType: 'script', responseStatus: 200 }] });
+    try {
+      const error = new Error('message at ' + url + ':101:102\n    at ' + url + ':103:104');
+      error.name = 'custom\n    at ' + url + ':105:106';
+      error.stack = error.toString() + '\n    at Page (' + url + ':7:18)';
+      rememberStudioCrashFrame(error);
+      expect(captureStudioRenderCrash(error, 'RouteErrorBoundary')).toBe('unknown');
+      error.message = error.message.split('\n')[0];
+      rememberStudioCrashFrame(error);
+      expect(captureStudioRenderCrash(error, 'SettingsSurfaceBoundary')).toBe('unknown');
+      error.message = 'different from the cached stack';
+      rememberStudioCrashFrame(error);
+      expect(captureStudioRenderCrash(error, 'RouteErrorBoundary')).toBe('unknown');
+      error.stack = error.toString() + '\n    at arbitrary note at ' + url + ':99:99';
+      rememberStudioCrashFrame(error);
+      expect(captureStudioRenderCrash(error, 'SettingsSurfaceBoundary')).toBe('unknown');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves native stack formatting and leaves existing formatters alone', () => {
+    const previous = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+    try {
+      Reflect.deleteProperty(Error, 'prepareStackTrace');
+      const fresh = new Error('original message');
+      rememberStudioCrashFrame(fresh);
+      expect(fresh.stack).toMatch(/^Error: original message\n    at /);
+      const cached = new Error('cached message');
+      const original = cached.stack;
+      rememberStudioCrashFrame(cached);
+      expect(cached.stack).toBe(original);
+      expect(Object.hasOwn(Error, 'prepareStackTrace')).toBe(false);
+
+      const format = vi.fn(() => 'custom format');
+      Error.prepareStackTrace = format;
+      const custom = new Error('private');
+      rememberStudioCrashFrame(custom);
+      expect(Error.prepareStackTrace).toBe(format);
+      expect(format).not.toHaveBeenCalled();
+      expect(custom.stack).toBe('custom format');
+      expect(captureStudioRenderCrash(custom, 'RouteErrorBoundary')).toBe('unknown');
+    } finally {
+      if (previous) Object.defineProperty(Error, 'prepareStackTrace', previous);
+      else Reflect.deleteProperty(Error, 'prepareStackTrace');
+    }
+  });
+
+  it('buffers only the prepared render event and honors Lens decisions without inheriting scope data', async () => {
+    const { sdk } = createFakeSdk();
+    const sendEvent = vi.fn();
+    const beforeSend = vi.fn().mockReturnValue({ user: { id: 'private' } });
+    vi.mocked(sdk.init).mockReturnValue({ sendEvent, getOptions: () => ({ beforeSend }) } as ReturnType<typeof sdk.init>);
+    initBrowserObservability({
+      config: { dsn: TEST_DSN, environment: 'test', tracesSampleRate: 0 },
+      loader: async () => sdk,
+    });
+    const error = new Error('private');
+    Object.defineProperty(error, 'stack', { get() { throw new Error('private'); } });
+    rememberStudioCrashFrame(error);
+    captureStudioRenderCrash(error, 'RouteErrorBoundary');
+    expect(sendEvent).not.toHaveBeenCalled();
+    expect(await waitForBrowserObservabilityReady()).toBe(true);
+    expect(sendEvent).toHaveBeenCalledTimes(1);
+    expect(sendEvent.mock.calls[0][0].fingerprint).toEqual(['StudioRenderError', 'RouteErrorBoundary', 'unknown']);
+    expect(JSON.stringify([sendEvent.mock.calls, beforeSend.mock.calls])).not.toContain('private');
+
+    beforeSend.mockReturnValueOnce(null);
+    captureStudioRenderCrash(error, 'SettingsSurfaceBoundary');
+    await Promise.resolve();
+    expect(sendEvent).toHaveBeenCalledTimes(1);
+    sendEvent.mockImplementationOnce(() => { throw new Error('transport failure'); });
+    captureStudioRenderCrash(error, 'SettingsSurfaceBoundary');
+    await Promise.resolve();
+    expect(sendEvent).toHaveBeenCalledTimes(2);
+    expect(sdk.setTag).not.toHaveBeenCalledWith('error_boundary', expect.anything());
+    expect(sdk.captureException).not.toHaveBeenCalled();
+    expect(sdk.captureReactException).not.toHaveBeenCalled();
   });
 
   it('fails closed cleanly if the lazy Sentry SDK chunk fails to load', async () => {

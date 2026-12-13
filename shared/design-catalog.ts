@@ -11,6 +11,7 @@ import {
   designRoutes, designScenarios, isDesignScenario,
   type DesignScenarioId, type DesignSkillSummary, type DesignSystemSummary, type DesignTemplateSummary,
 } from './design-project.ts';
+import { extractCssCustomProperties } from './design-system-audit.ts';
 import { normalizeSearchText, rankSearchResults, type SearchDocumentInput } from './fuzzy-search.ts';
 
 export const designLibraryRoot = fileURLToPath(new URL('../library/design', import.meta.url));
@@ -24,14 +25,39 @@ type SkillRecord = DesignSkillSummary;
 type CatalogFile<K extends string, T> = { schemaVersion: number } & { [key in K]: T[] };
 
 export type DesignScenarioGuide = (typeof designScenarios)[number] & { guide: string };
+export type DesignTemplateFileEntry = { path: string; size: number };
 export type DesignTemplateDetail = DesignTemplateSummary & { dir: string; files: string[]; readme: string | null };
 export type DesignSystemDetail = DesignSystemSummary & { designMd: string; tokensCss: string | null };
+export type DesignSystemTokenSummary = { totalTokens: number; coreTokens: Record<string, string> };
+export type DesignSystemMcpSummary = DesignSystemSummary & {
+  files: string[];
+  fileSizes: Record<string, number>;
+  tokenSummary: DesignSystemTokenSummary | null;
+  guideExcerpt: string;
+  installHint: string;
+};
 export type DesignSkillDetail = DesignSkillSummary & { content: string; references: string[] };
 export type DesignTemplateQuery = { scenario?: string; q?: string; limit?: number; cursor?: string };
 
 const MAX_LIMIT = 200;
 const DEFAULT_LIMIT = 48;
 const TEXT_REFERENCE = /\.(md|markdown|txt|json|html?|css|js|mjs|svg|py|ts|ya?ml)$/i;
+const MAX_MCP_README_CHARS = 2000;
+const MAX_MCP_DESIGN_GUIDE_EXCERPT_CHARS = 1200;
+const SUMMARY_CORE_TOKEN_KEYS = [
+  '--bg',
+  '--surface',
+  '--fg',
+  '--muted',
+  '--accent',
+  '--border',
+  '--font-display',
+  '--font-body',
+  '--font-mono',
+  '--radius',
+  '--radius-md',
+  '--shadow-sm',
+] as const;
 
 function readText(file: string): string | null {
   try { return readFileSync(file, 'utf8'); } catch (error) {
@@ -428,6 +454,26 @@ function createCatalog(root: string) {
       try { return file && statSync(file).isFile() ? file : null; } catch { return null; }
     },
 
+    /** File paths and byte sizes inside a template directory, sorted by relative path. */
+    templateFiles(id: string): DesignTemplateFileEntry[] | null {
+      const detail = this.template(id);
+      if (!detail) return null;
+      return detail.files.map(rel => {
+        const full = path.join(detail.dir, rel);
+        let size = 0;
+        try { size = statSync(full).size; } catch { size = 0; }
+        return { path: rel, size };
+      });
+    },
+
+    /** Read one UTF-8 text file inside a template when explicitly requested by referencePath. */
+    templateReference(id: string, relative: string): string | null {
+      const clean = typeof relative === 'string' ? relative.trim().replace(/^\.\//, '') : '';
+      if (!clean || !TEXT_REFERENCE.test(clean)) return null;
+      const file = this.templateFile(id, clean);
+      return file ? readText(file) : null;
+    },
+
     systems(opts: { q?: string; category?: string } = {}): DesignSystemSummary[] {
       const zh = loadZhMentions();
       const byCategory = loadSystems().filter(item => !opts.category || item.category === opts.category);
@@ -451,6 +497,16 @@ function createCatalog(root: string) {
       const designMd = dir ? readText(path.join(dir, 'DESIGN.md')) : null;
       if (!record || !dir || designMd === null) return null;
       return { ...systemSummary(record), designMd, tokensCss: readText(path.join(dir, 'tokens.css')) };
+    },
+
+    /** Read one explicit Design System file ("DESIGN.md" or "tokens.css") on demand. */
+    systemReference(id: string, relative: string): { path: 'DESIGN.md' | 'tokens.css'; content: string } | null {
+      const detail = this.system(id);
+      if (!detail) return null;
+      const clean = typeof relative === 'string' ? relative.trim().replace(/^\.\//, '') : '';
+      if (clean === 'DESIGN.md') return { path: 'DESIGN.md', content: detail.designMd };
+      if (clean === 'tokens.css' && detail.tokensCss !== null) return { path: 'tokens.css', content: detail.tokensCss };
+      return null;
     },
 
     skills(opts: { scenario?: string; q?: string } = {}): DesignSkillSummary[] {
@@ -504,6 +560,186 @@ function createCatalog(root: string) {
 
 export type DesignCatalog = ReturnType<typeof createCatalog>;
 const catalogs = new Map<string, DesignCatalog>();
+
+function truncateAtBoundary(text: string, maxChars: number, suffix = '\n…'): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const slice = trimmed.slice(0, maxChars);
+  const lastBreak = slice.lastIndexOf('\n');
+  const cut = lastBreak >= Math.floor(maxChars * 0.6) ? slice.slice(0, lastBreak) : slice;
+  return `${cut.trimEnd()}${suffix}`;
+}
+
+export type DesignCatalogHintStyle = 'kernel' | 'phase1';
+
+export function buildDesignSystemMcpSummary(
+  detail: DesignSystemDetail,
+  opts?: { hintStyle?: DesignCatalogHintStyle },
+): DesignSystemMcpSummary {
+  const { designMd, tokensCss, ...summary } = detail;
+  const files: string[] = ['DESIGN.md'];
+  const fileSizes: Record<string, number> = {
+    'DESIGN.md': Buffer.byteLength(designMd, 'utf8'),
+  };
+  let tokenSummary: DesignSystemTokenSummary | null = null;
+  if (tokensCss !== null) {
+    files.push('tokens.css');
+    fileSizes['tokens.css'] = Buffer.byteLength(tokensCss, 'utf8');
+    const extracted = extractCssCustomProperties(tokensCss);
+    const coreTokens: Record<string, string> = {};
+    for (const key of SUMMARY_CORE_TOKEN_KEYS) {
+      const val = extracted.nonEmpty.get(key);
+      if (val !== undefined) coreTokens[key] = val;
+    }
+    tokenSummary = {
+      totalTokens: extracted.nonEmpty.size,
+      coreTokens,
+    };
+  }
+  const guideExcerpt = truncateAtBoundary(
+    designMd,
+    MAX_MCP_DESIGN_GUIDE_EXCERPT_CHARS,
+    '\n… (truncated; pass referencePath="DESIGN.md" for full guide)',
+  );
+  const hintStyle: DesignCatalogHintStyle = opts?.hintStyle ?? 'kernel';
+  const installHint = hintStyle === 'phase1'
+    ? `Pass designSystemId="${detail.id}" on openmotion_design_project(action="create", ...) for a new project, `
+      + `or install onto an existing Design project server-side via openmotion_design_project(action="apply_design_system", projectId="<projectId>", designSystemId="${detail.id}") `
+      + `(writes DESIGN.md + tokens.css and links ./tokens.css automatically without copying raw CSS). `
+      + `Pass referencePath="DESIGN.md" or referencePath="tokens.css" only when you need raw file contents.`
+    : `Pass designSystemId="${detail.id}" on opendesign_project_write(studio="design", action="create", ...) for a new project, `
+      + `or install onto an existing Design project server-side via opendesign_asset_write(action="acquire_catalog", catalogId="design-system:${detail.id}", params={ projectId: "<projectId>" }) `
+      + `(writes DESIGN.md + tokens.css and links ./tokens.css automatically without copying raw CSS). `
+      + `Pass referencePath="DESIGN.md" or referencePath="tokens.css" only when you need raw file contents.`;
+  return {
+    ...summary,
+    files,
+    fileSizes,
+    tokenSummary,
+    guideExcerpt,
+    installHint,
+  };
+}
+
+export type DesignTemplateMcpLookupResult =
+  | { kind: 'not_found' }
+  | { kind: 'reference_not_found'; referencePath: string }
+  | {
+      kind: 'ok';
+      payload: {
+        template: Omit<DesignTemplateDetail, 'dir'>;
+        entry: string;
+        files: DesignTemplateFileEntry[];
+        hint: string;
+        referencePath?: string;
+        referenceContent?: string;
+      };
+    };
+
+/**
+ * Build a compact MCP response for a Design Studio template lookup.
+ * Omits `entryContent` and server filesystem `dir` by default; reads a specific text file only when
+ * `referencePath` is explicitly requested.
+ */
+export function buildDesignTemplateMcpDetail(
+  catalog: DesignCatalog,
+  id: string,
+  referencePath?: string,
+  opts?: { hintStyle?: DesignCatalogHintStyle },
+): DesignTemplateMcpLookupResult {
+  const detail = catalog.template(id);
+  if (!detail) return { kind: 'not_found' };
+  const { dir: _dir, readme, ...rest } = detail;
+  const compactReadme = readme
+    ? truncateAtBoundary(readme, MAX_MCP_README_CHARS, '\n… (truncated; pass referencePath="README.md" for full README)')
+    : null;
+  const safeTemplate: Omit<DesignTemplateDetail, 'dir'> = {
+    ...rest,
+    readme: compactReadme,
+  };
+  const files = catalog.templateFiles(id) ?? detail.files.map(p => ({ path: p, size: 0 }));
+  const hintStyle: DesignCatalogHintStyle = opts?.hintStyle ?? 'kernel';
+  const createCall = hintStyle === 'phase1'
+    ? 'openmotion_design_project(action="create", ...)'
+    : 'opendesign_project_write(studio="design", action="create", ...)';
+  const hint =
+    `Pass templateId="${detail.id}" to ${createCall} `
+    + `to copy all template files server-side without reading raw HTML. `
+    + `Pass referencePath="<file>" only when you need to inspect a specific file.`;
+  if (referencePath !== undefined) {
+    const cleanRef = referencePath.trim().replace(/^\.\//, '');
+    const referenceContent = catalog.templateReference(id, cleanRef);
+    if (referenceContent === null) {
+      return { kind: 'reference_not_found', referencePath: cleanRef || referencePath };
+    }
+    return {
+      kind: 'ok',
+      payload: {
+        template: safeTemplate,
+        entry: detail.entry,
+        files,
+        hint,
+        referencePath: cleanRef,
+        referenceContent,
+      },
+    };
+  }
+  return {
+    kind: 'ok',
+    payload: {
+      template: safeTemplate,
+      entry: detail.entry,
+      files,
+      hint,
+    },
+  };
+}
+
+export type DesignSystemMcpLookupResult =
+  | { kind: 'not_found' }
+  | { kind: 'reference_not_found'; referencePath: string }
+  | {
+      kind: 'ok';
+      payload: {
+        system: DesignSystemMcpSummary;
+        id?: string;
+        referencePath?: 'DESIGN.md' | 'tokens.css';
+        content?: string;
+      };
+    };
+
+/**
+ * Build a compact MCP response for a Design System lookup.
+ * Omits raw `tokensCss` and full `DESIGN.md` by default; serves `"DESIGN.md"` or `"tokens.css"`
+ * only when `referencePath` is explicitly requested.
+ */
+export function buildDesignSystemMcpDetail(
+  catalog: DesignCatalog,
+  id: string,
+  referencePath?: string,
+  opts?: { hintStyle?: DesignCatalogHintStyle },
+): DesignSystemMcpLookupResult {
+  const detail = catalog.system(id);
+  if (!detail) return { kind: 'not_found' };
+  const system = buildDesignSystemMcpSummary(detail, opts);
+  if (referencePath !== undefined) {
+    const ref = catalog.systemReference(id, referencePath);
+    if (!ref) return { kind: 'reference_not_found', referencePath };
+    return {
+      kind: 'ok',
+      payload: {
+        id: detail.id,
+        referencePath: ref.path,
+        content: ref.content,
+        system,
+      },
+    };
+  }
+  return {
+    kind: 'ok',
+    payload: { system },
+  };
+}
 
 export function designCatalog(root = designLibraryRoot): DesignCatalog {
   const key = path.resolve(root);

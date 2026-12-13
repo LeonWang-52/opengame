@@ -9,14 +9,20 @@
   var memoryStore = null;
 
   function loadSavedState() {
+    var sdkStorage = globalThis.OpenDesignGameSDK?.storage;
+    if (sdkStorage && typeof sdkStorage.getJson === 'function') {
+      Promise.resolve(sdkStorage.getJson(STORAGE_KEY, null)).then(function (saved) {
+        if (saved && typeof saved === 'object') memoryStore = saved;
+      }).catch(function () {});
+    }
     try {
-      if (global.localStorage) {
-        var raw = global.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          var parsed = JSON.parse(raw);
-          memoryStore = parsed;
-          return parsed;
-        }
+      var raw = global.__ogSdkStorage
+        ? global.__ogSdkStorage.getItem(STORAGE_KEY)
+        : (global.localStorage ? global.localStorage.getItem(STORAGE_KEY) : null);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        memoryStore = parsed;
+        return parsed;
       }
     } catch (err) {
       /* Sandboxed iframe without allow-same-origin: use in-memory fallback */
@@ -26,15 +32,25 @@
 
   function saveState(payload) {
     memoryStore = payload;
+    var savedToSdk = false;
+    var sdkStorage = globalThis.OpenDesignGameSDK?.storage;
+    if (sdkStorage && typeof sdkStorage.setJson === 'function') {
+      Promise.resolve(sdkStorage.setJson(STORAGE_KEY, payload)).catch(function () {});
+      savedToSdk = true;
+    }
     try {
+      if (global.__ogSdkStorage) {
+        global.__ogSdkStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        return true;
+      }
       if (global.localStorage) {
         global.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
         return true;
       }
     } catch (err) {
-      return false;
+      return savedToSdk;
     }
-    return false;
+    return savedToSdk;
   }
 
   function vibrateMilestone(strong) {

@@ -57,6 +57,8 @@ export interface StartExportOptions {
   expected?: ExportExpectation;
   workId?: string;
   exportRoute?: 'mcp' | 'studio';
+  /** Internal server-only flag to skip automatic saving to the asset library (e.g., game trailers). */
+  skipArchive?: boolean;
 }
 
 export interface ExportJobRecord {
@@ -517,6 +519,7 @@ export class ExportService {
                 workType: 'motion',
                 traceId,
                 exportRoute,
+                ...(opts.skipArchive ? { skipArchive: true } : {}),
                 ...(opts.settings ? { settings: opts.settings } : {}),
                 ...(validatedExpected ? { expected: validatedExpected } : {}),
                 studioManifests: includedStudioManifests,
@@ -605,6 +608,7 @@ export class ExportService {
             traceId: txOutcome.traceId,
             ...(opts.workId ? { workId: opts.workId } : {}),
             exportRoute,
+            ...(opts.skipArchive ? { skipArchive: true } : {}),
             ...(opts.settings ? { settings: opts.settings } : {}),
             ...(validatedExpected ? { expected: validatedExpected } : {}),
           },

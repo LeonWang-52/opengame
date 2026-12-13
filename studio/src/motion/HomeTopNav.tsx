@@ -1,15 +1,19 @@
 import { Button } from 'open-design-ui/button';
-import { parseLocalizedModelHubPath } from '../../../shared/localized-model-hub';
 import { creativeStudios, type CreativeStudio, type MediaStudio } from '../../../shared/studio-catalog';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
+import { HappyWanMark, NanoBananaMark } from '../../../packages/design-system/react/ExternalProductMarks';
 import { brand } from '../../../packages/design-system/index.js';
+import { RemixIcon } from '../icons/RemixIcons';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
 import { useI18n } from '../i18n/I18n';
 import { DesktopWindowControls, useEffectiveStudioContext, type AppNavigationProps } from './AppSidebar';
 import { useOptionalAgentTasks } from '../super-agent/AgentTasksContext';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { CommunityLink } from './CommunityLink';
 import { mediaEditorDestination, studioScenes, type StudioScene } from './creativeStudios';
+import { reportCreativeClick } from './exploreTracking';
+import { EXTERNAL_PRODUCT_LINKS, externalProductHref } from './externalProductLinks';
 import { send, slugField } from './reporting';
 import { trackV2ElementClicked } from './trackingV2';
 import { normalizeStudio, sanitizeSnakeEnum } from '../../../tracking/v2/contract';
@@ -69,17 +73,15 @@ export function HomeTopNav({
   onOpenDesignProject,
   onOpenMotionProject,
   onOpenGame,
-  onOpenModelHub,
   onOpenBrandKit,
   onOpenMcp,
   onNotify,
 }: AppNavigationProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { openAssets, assetsOpen } = useWorkspaceChrome();
   const agentTasks = useOptionalAgentTasks();
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const isOnCommunity = pathname === HOME_COMMUNITY_PATH;
-  const onNanoBanana = parseLocalizedModelHubPath(pathname)?.slug === 'nano-banana-3';
   const onMcp = currentPage === 'mcp' || pathname.startsWith('/mcp-setup');
   const onPlugins = currentPage === 'plugins' || pathname.startsWith('/plugins');
   const onSkills = pathname.startsWith('/skills');
@@ -121,26 +123,23 @@ export function HomeTopNav({
       ? 'mcp'
       : onPlugins
         ? 'plugins'
-        : onNanoBanana
-          ? 'nano-banana-3'
-          : isOnCommunity
-            ? 'community'
-            : (() => {
-              const matchedStudio = primary.find(rawStudioActive);
-              if (matchedStudio) return `studio:${matchedStudio.id}`;
-              if (assetsOpen) return null;
-              if (Boolean(soundTab) || destination?.scene.modality === 'audio') return 'audio';
-              if (destination?.scene.modality === 'image') return 'image';
-              if (destination?.scene.modality === 'video' || Boolean(cinemaActive)) return 'video';
-              if (currentPage === 'explore') return 'explore';
-              return null;
-            })();
+        : isOnCommunity
+          ? 'community'
+          : (() => {
+            const matchedStudio = primary.find(rawStudioActive);
+            if (matchedStudio) return `studio:${matchedStudio.id}`;
+            if (assetsOpen) return null;
+            if (Boolean(soundTab) || destination?.scene.modality === 'audio') return 'audio';
+            if (destination?.scene.modality === 'image') return 'image';
+            if (destination?.scene.modality === 'video' || Boolean(cinemaActive)) return 'video';
+            if (currentPage === 'explore') return 'explore';
+            return null;
+          })();
   const isStudioActive = (studio: CreativeStudio) => activeNavKey === `studio:${studio.id}`;
   const onAudio = activeNavKey === 'audio';
   const onImage = activeNavKey === 'image';
   const onVideo = activeNavKey === 'video';
   const onExplore = activeNavKey === 'explore';
-  const onNanoBananaActive = activeNavKey === 'nano-banana-3';
   const onCommunityActive = activeNavKey === 'community';
   const onMcpActive = activeNavKey === 'mcp';
   const onPluginsActive = activeNavKey === 'plugins';
@@ -174,12 +173,6 @@ export function HomeTopNav({
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onExplore ? 'page' : undefined} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
           {t('Explore')}
         </Button>
-        {onOpenModelHub && (
-          <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onNanoBananaActive ? 'page' : undefined}
-            onClick={() => { click('nav_more', 'nano-banana-3'); onOpenModelHub('nano-banana-3'); }}>
-            Nano Banana 3
-          </Button>
-        )}
         <span className="om-home-topnav-divider" aria-hidden="true" />
         {primary.map(studio => (
           <Button
@@ -220,6 +213,58 @@ export function HomeTopNav({
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onPluginsActive ? 'page' : undefined} onClick={() => { click('nav_more', 'plugins'); onOpenPage('plugins'); }}>
           {t('Plugins')}
         </Button>
+        {EXTERNAL_PRODUCT_LINKS.map((link, index) => {
+          const href = externalProductHref(link, locale);
+          const hint = t('Open {value0} in a new tab', { value0: link.label });
+          const hintId = `om-home-topnav-external-hint-${link.id}`;
+          const reportExternalClick = () => {
+            reportCreativeClick(
+              trackingPage,
+              'creative_nav',
+              'open_external',
+              { navTarget: link.id, position: index + 1, inOverflow: false },
+              undefined,
+              { v2Only: true },
+            );
+          };
+          return (
+            <a
+              key={link.id}
+              className="om-home-topnav-link om-home-topnav-external"
+              data-external-product={link.id}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={hint}
+              aria-label={link.label}
+              aria-describedby={hintId}
+              onClick={event => {
+                reportExternalClick();
+                if (isDesktopApp()) {
+                  event.preventDefault();
+                  void openExternalUrl(href);
+                }
+              }}
+              onAuxClick={event => {
+                if (event.button !== 1) return;
+                reportExternalClick();
+                if (isDesktopApp()) {
+                  event.preventDefault();
+                  void openExternalUrl(href);
+                }
+              }}
+            >
+              <span className="om-home-topnav-external-mark" aria-hidden="true">
+                {link.id === 'nano3' ? <NanoBananaMark width={16} height={16} /> : <HappyWanMark width={16} height={16} />}
+              </span>
+              <span className="om-home-topnav-external-label" lang="en">{link.label}</span>
+              <span className="om-home-topnav-external-arrow" aria-hidden="true">
+                <RemixIcon name="arrow-right-up-line" size={12} />
+              </span>
+              <span className="sr-only" id={hintId}>{hint}</span>
+            </a>
+          );
+        })}
       </nav>
       <div className="om-home-topnav-actions">
         <WorkspaceSearchTrigger

@@ -2,6 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { ToolInputError, parseDryRunFlag } from '../shared/tool-input-error.ts';
+import { isGameRuntimeKitCatalogId } from '../shared/game-runtime-kit.ts';
 import {
   get3dSpendBudgetStore,
   set3dSpendBudgetStore,
@@ -2815,6 +2816,18 @@ export async function assetManage(
   if (args.action === 'search_models') {
     const { searchModels } = await import('./model-catalog.ts');
     return searchModels(args.query, args.dimension, args.cursor);
+  }
+  if (args.action === 'acquire_model' && isGameRuntimeKitCatalogId(args.id)) {
+    const projectId = typeof args.projectId === 'string' && args.projectId.trim() ? args.projectId.trim() : undefined;
+    if (!projectId) {
+      throw new ToolInputError(
+        'projectId is required when installing a built-in game-kit:* runtime kit.',
+        'projectId',
+        'missing',
+      );
+    }
+    const { gameProjectsFor } = await import('../game-projects.ts');
+    return gameProjectsFor((store.workspaceStore ?? store).directory).installRuntimeKits(projectId, [args.id]);
   }
   if (['present_asset', 'browse_models', 'acquire_model'].includes(args.action)) {
     const { superAgentConversations } = await import('./super-agent.ts');

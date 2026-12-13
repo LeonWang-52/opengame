@@ -12,9 +12,10 @@
   place-items: center;
 }
 
-/* Account for the 44px top campaign banner when visible above the header so the trending shelf still fits above the fold. */
+/* Account for the top campaign banner when visible above the header so the trending shelf still fits above the fold. */
+:global(.om-app-shell:has(> [data-bf-top-banner="true"])) .hero,
 :global(.om-app-stage:has(> [data-bf-top-banner="true"])) .hero {
-  height: clamp(390px, calc(100vh - 364px), 580px);
+  height: clamp(390px, calc(100dvh - 320px - var(--om-campaign-banner-height, 44px)), 580px);
   min-height: 390px;
 }
 

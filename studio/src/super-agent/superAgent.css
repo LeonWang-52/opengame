@@ -6532,11 +6532,13 @@
   padding: var(--motion-space-12) var(--motion-space-24) var(--motion-space-4);
 }
 
-.om-sa-mode-hero-close {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 8;
+.om-sa-mode-breadcrumb {
+  align-self: stretch;
+  text-align: start;
+}
+
+.om-sa-mode-breadcrumb > button {
+  min-height: var(--motion-control-sm);
 }
 
 .om-sa-mode-hero-icon {

@@ -158,7 +158,9 @@ export function isModelRunnableOnProvider(
       return model.id === `opendesign:${NB3_FLAGSHIP_MODEL}` && Boolean(provider.entitledModelIds?.includes(model.id));
     }
   }
-  if (model.provider !== 'account' || provider.mediaEntitlement !== 'not-included') return true;
+  const accountBilled = model.provider === 'account'
+    || (model.provider === 'opendesign' && provider.credentialSource === 'environment');
+  if (!accountBilled || provider.mediaEntitlement !== 'not-included') return true;
   return Boolean(provider.entitledModelIds?.includes(model.id));
 }
 /** Effective adapter input contract, shared by service validation and existing Studio controls. */

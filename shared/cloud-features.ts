@@ -17,6 +17,7 @@ export const CLOUD_P1_FEATURES = {
   reviewComments: false,
   customVoiceId: false,
   soundEffects: false,
+  sharePlayStats: false,
 } as const;
 
 export type CloudFeatureKey = keyof typeof CLOUD_P1_FEATURES;

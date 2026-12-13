@@ -6,6 +6,7 @@
  * latest one, which may already hold someone else's later change (OPEND-6489).
  */
 import { createHash } from 'node:crypto';
+import type { SuperAgentMessage } from '../../../shared/super-agent.ts';
 import { listShelfFilesAt, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
 import { gameMediaFiles, type LibraryIndexer } from '../shelf/library-index.ts';
 
@@ -43,7 +44,90 @@ export type PilotDelivery =
 export const PILOT_DELIVERY_NOTICES = {
   unreadable: "The game files could not be read just now, so this turn's changes are not in the game yet. They will be checked again after your next message.",
   'no-entry': `This turn did not produce a playable game: ${SHELF_GAME_ENTRY} is missing from the game files.`,
+  presentFailed: 'Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.',
 } as const;
+
+type PresentArtifactStudio = 'game' | 'design';
+
+function isPresentToolName(rawName: unknown): boolean {
+  if (typeof rawName !== 'string') return false;
+  const trimmed = rawName.trim();
+  return trimmed === 'opendesign_present' || trimmed.endsWith('__opendesign_present');
+}
+
+function parsePresentArtifactStudio(
+  inputPreview: unknown,
+  fallbackText?: unknown,
+): PresentArtifactStudio | undefined {
+  if (typeof inputPreview === 'string' && inputPreview.trim()) {
+    try {
+      const parsed = JSON.parse(inputPreview) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+        if (parsed.target !== 'artifact') return undefined;
+        return parsed.studio === 'game' || parsed.studio === 'design' ? parsed.studio : undefined;
+      }
+    } catch {
+      // Fall through to output/summary fallback when preview JSON was truncated.
+    }
+  }
+  if (typeof fallbackText === 'string' && fallbackText.trim()) {
+    if (/\bDesign project\b|studio["'=:\s]+design\b/i.test(fallbackText)) return 'design';
+    if (/\bGame\b|studio["'=:\s]+game\b|project_not_mounted/i.test(fallbackText)) return 'game';
+  }
+  return undefined;
+}
+
+/**
+ * Returns true when a completed Pilot turn had a failed `opendesign_present(target="artifact", studio="game"|"design")`
+ * call and produced no playable/previewable artifact card for that studio during this turn (OPEND-6890).
+ */
+export function shouldNotifyPilotPresentFailure(input: {
+  turnMessages: readonly Pick<SuperAgentMessage, 'role' | 'text' | 'toolEvent'>[];
+  deliveredGameCount: number;
+  deliveredDesignCount: number;
+  presentedArtifactIds?: ReadonlySet<string>;
+}): boolean {
+  const existingDeliveryNotices = new Set<string>([
+    PILOT_DELIVERY_NOTICES.presentFailed,
+    PILOT_DELIVERY_NOTICES['no-entry'],
+    PILOT_DELIVERY_NOTICES.unreadable,
+  ]);
+  if (input.turnMessages.some(msg => msg.role === 'assistant' && existingDeliveryNotices.has(msg.text))) {
+    return false;
+  }
+  const failedStudios = new Set<PresentArtifactStudio>();
+  const succeededStudios = new Set<PresentArtifactStudio>();
+  const persistedArtifactIds = new Set<string>(input.presentedArtifactIds ?? []);
+  for (const msg of input.turnMessages) {
+    const ev = msg.role === 'tool' ? msg.toolEvent : undefined;
+    if (!ev) continue;
+    if (ev.status === 'completed' && typeof ev.artifactId === 'string' && ev.artifactId.trim()) {
+      persistedArtifactIds.add(ev.artifactId.trim());
+    }
+    if (!isPresentToolName(ev.tool)) continue;
+    const studio = parsePresentArtifactStudio(ev.inputPreview, ev.summary || ev.outputPreview);
+    if (!studio) continue;
+    if (ev.status === 'failed' || ev.status === 'blocked') {
+      failedStudios.add(studio);
+    } else if (ev.status === 'completed') {
+      succeededStudios.add(studio);
+    }
+  }
+  if (!failedStudios.size) return false;
+  for (const studio of failedStudios) {
+    if (succeededStudios.has(studio)) continue;
+    if (studio === 'game') {
+      const hasGameCard = input.deliveredGameCount > 0
+        || [...persistedArtifactIds].some(id => id.startsWith('game:'));
+      if (!hasGameCard) return true;
+    } else if (studio === 'design') {
+      const hasDesignCard = input.deliveredDesignCount > 0
+        || [...persistedArtifactIds].some(id => id.startsWith('design:'));
+      if (!hasDesignCard) return true;
+    }
+  }
+  return false;
+}
 
 export type ShelfDigestExclusions = {
   cover?: string | null;

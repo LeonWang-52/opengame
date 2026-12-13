@@ -190,9 +190,11 @@ export const shouldShowBlackFridayBanner = () => blackFridayActive() && !bannerD
 export type CampaignEntrySource =
   | 'openmotion_onetap'
   | 'openmotion_bf_banner'
+  | 'openmotion_yearend_modal'
   | 'openmotion_header_pricing'
   | 'opengame_onetap'
   | 'opengame_bf_banner'
+  | 'opengame_yearend_modal'
   | 'opengame_header_pricing'
   | 'opengame_balance_gate'
   | 'opengame_concurrency_gate'
@@ -207,7 +209,7 @@ export type CampaignEntrySource =
   | 'opengame_explore_bf_grid';
 
 /** Product-scoped entry source for shared Studio chrome (One Tap, Black Friday banner, header Pricing). */
-export function productCampaignSource(kind: 'onetap' | 'bf_banner' | 'header_pricing'): CampaignEntrySource {
+export function productCampaignSource(kind: 'onetap' | 'bf_banner' | 'yearend_modal' | 'header_pricing'): CampaignEntrySource {
   return `${currentProductId()}_${kind}`;
 }
 
@@ -215,9 +217,11 @@ export function productCampaignSource(kind: 'onetap' | 'bf_banner' | 'header_pri
 const entrySourceHookId: Record<CampaignEntrySource, EntitlementHookId> = {
   openmotion_onetap: 'onetap',
   openmotion_bf_banner: 'bf_banner',
+  openmotion_yearend_modal: 'yearend_modal',
   openmotion_header_pricing: 'header_pricing',
   opengame_onetap: 'onetap',
   opengame_bf_banner: 'bf_banner',
+  opengame_yearend_modal: 'yearend_modal',
   opengame_header_pricing: 'header_pricing',
   opengame_balance_gate: 'balance_gate_topup',
   opengame_concurrency_gate: 'concurrency_gate_upgrade',
@@ -235,9 +239,11 @@ const entrySourceHookId: Record<CampaignEntrySource, EntitlementHookId> = {
 const defaultStudioForSource: Record<CampaignEntrySource, string> = {
   openmotion_onetap: 'header',
   openmotion_bf_banner: 'header',
+  openmotion_yearend_modal: 'explore',
   openmotion_header_pricing: 'header',
   opengame_onetap: 'header',
   opengame_bf_banner: 'header',
+  opengame_yearend_modal: 'explore',
   opengame_header_pricing: 'header',
   opengame_balance_gate: 'unknown',
   opengame_concurrency_gate: 'unknown',

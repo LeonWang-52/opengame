@@ -88,6 +88,7 @@ import {
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { getPrivateCacheEpoch } from '../motion/swrCache';
+import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { useCloudDisklessMode, useIsKnownCloudGuest, usePrivateCacheEpoch } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown, reportGamePreviewRefresh, type LeaderboardOrigin } from '../motion/game/gameTracking';
@@ -2837,6 +2838,7 @@ export function ArtifactBrowserPane({
 }) {
   const { t, locale } = useI18n();
   const cloud = useCloudDisklessMode();
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
   const fallbackPreviewSessionIdRef = useRef(
     `preview-${Math.random().toString(36).slice(2, 8)}`,
   );
@@ -4131,7 +4133,7 @@ export function ArtifactBrowserPane({
       autoOpen={pendingDeployArtifactId === activeArtifact.id || localShareAutoOpenArtifactId === activeArtifact.id}
       onAutoOpenConsumed={handleConsumeShareAutoOpen}
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
-      triggerPlaysCount={liveSharePlays}
+      triggerPlaysCount={sharePlayStatsEnabled ? liveSharePlays : (liveSharePlays !== undefined ? 0 : undefined)}
       onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
       onOpenChange={open => setSharePanelOpenArtifactId(prev => (open ? activeArtifact.id : prev === activeArtifact.id ? null : prev))}
       onOpenAccount={onOpenAccountSettings}

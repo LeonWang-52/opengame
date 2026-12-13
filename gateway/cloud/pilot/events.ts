@@ -336,6 +336,22 @@ function isStructuredProgressText(text: string): boolean {
   return trimmed.startsWith('{') || trimmed.startsWith('[');
 }
 
+const SHELL_PROGRESS_TOOLS = new Set(['bash', 'shell', 'exec', 'run_command', 'commandexecution', 'command_execution']);
+
+/**
+ * True when Pilot's draft ToolProgress.text is safe to show as a temporary single-line title.
+ * Filters JSON/NDJSON frames, multi-line stdout/stderr chunks, and shell command streams so raw
+ * output never hijacks canonical localized tool labels.
+ */
+function isSafeDraftToolTitle(toolName: string, text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (SHELL_PROGRESS_TOOLS.has(toolName.trim().toLowerCase())) return false;
+  if (isStructuredProgressText(trimmed)) return false;
+  if (trimmed.includes('\n') || trimmed.includes('\r')) return false;
+  return true;
+}
+
 function parseProgressJsonText(text: string): unknown {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
@@ -610,6 +626,7 @@ export function createPilotEventTranslator(
    */
   let replaceNext = false;
   const startedTools = new Set<string>();
+  const startedToolsWithArgs = new Set<string>();
   const finishedTools = new Set<string>();
   /** Each call's arguments from the model's reply, kept until its result arrives. */
   const callArgs = new Map<string, Record<string, unknown>>();
@@ -630,8 +647,23 @@ export function createPilotEventTranslator(
   };
 
   const startTool = async (callId: string, name: string, title?: string, args?: Record<string, unknown>) => {
-    if (!callId || startedTools.has(callId)) return;
+    if (!callId) return;
+    const hasArgs = Boolean(args && Object.keys(args).length > 0);
+    if (startedTools.has(callId)) {
+      // Pilot often reports a running tool in a draft before the settled assistant message delivers its
+      // arguments; re-emit once with args so the live card upgrades its label, category, and input preview.
+      if (!hasArgs || startedToolsWithArgs.has(callId) || finishedTools.has(callId)) return;
+      startedToolsWithArgs.add(callId);
+      await sink({
+        type: 'tool.started',
+        callId,
+        tool: name,
+        args,
+      });
+      return;
+    }
     startedTools.add(callId);
+    if (hasArgs) startedToolsWithArgs.add(callId);
     await sink({
       type: 'tool.started',
       callId,
@@ -671,7 +703,7 @@ export function createPilotEventTranslator(
     }
     const gameId = resolveGameId();
     for (const tool of tools) {
-      const safeTitle = tool.text && !isStructuredProgressText(tool.text) ? clip(tool.text) : undefined;
+      const safeTitle = tool.text && isSafeDraftToolTitle(tool.name, tool.text) ? clip(tool.text) : undefined;
       await startTool(tool.callId, tool.name, safeTitle);
       if (PILOT_MEDIA_TOOLS.has(tool.name)) {
         const updates = extractMediaProgressUpdates(tool, gameId, callArgs.get(tool.callId), context.outputsFileUrl);
@@ -684,7 +716,15 @@ export function createPilotEventTranslator(
 
   const applyAssistant = async (event: SettledOf<'assistant'>) => {
     const text = event.text || draftText;
-    if (text.trim()) await sink({ type: 'message.complete', messageId, text });
+    const phase = event.calls.length > 0 ? 'commentary' : undefined;
+    if (text.trim()) {
+      await sink({
+        type: 'message.complete',
+        messageId,
+        text,
+        ...(phase ? { phase } : {}),
+      });
+    }
     nextMessage();
     for (const call of event.calls) {
       callArgs.set(call.id, call.arguments);
@@ -728,6 +768,8 @@ export function createPilotEventTranslator(
         await context.onMediaJobs(updates, 'finished');
       }
     }
+    const hasStructuredOutput = output !== null && typeof output === 'object';
+    const plainSummary = !hasStructuredOutput && event.text.trim() ? clip(event.text) : undefined;
     await sink({
       type: 'tool.finished',
       callId: event.callId,
@@ -739,7 +781,7 @@ export function createPilotEventTranslator(
       ...(output !== undefined ? { output } : {}),
       ...(blocked
         ? { policyBlocked: true, summary: blocked }
-        : event.text.trim() ? { summary: clip(event.text) } : {}),
+        : plainSummary ? { summary: plainSummary } : {}),
     });
   };
 

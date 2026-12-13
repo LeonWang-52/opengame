@@ -192,73 +192,40 @@ record them in the Design Spec:
 - Fixed headers, bottom bars, and floating controls reserve matching padding
   for the content they cover.
 
-### Handheld device shell
+### Mobile & handheld prototypes
 
 When the target device is a phone — the brief names iPhone / iOS, Android, or
-a mobile / 手机 app without naming a platform — the prototype ships inside the
-bundled handset shell, never a hand-drawn approximation of one. Open Design
-stages the shells at `.od-frames/` in the project directory and, when it
-resolved the platform, names the selected shell in the `device-frame` context
-fact and quotes its source in `device-frame-shell`.
+a mobile / 手机 app without naming a platform — author a clean, self-contained
+mobile-first prototype sized naturally for portrait `390×844` (with desktop
+presentation framing optional and purely CSS-driven, never depending on external
+or unstaged frame files):
 
-| Brief names | Shell |
-|---|---|
-| iPhone, iOS, SwiftUI, UIKit, App Store | `.od-frames/iphone.html` |
-| Android, Material, Pixel, Galaxy, HarmonyOS, APK | `.od-frames/android.html` |
-| A phone / mobile app with no platform named | `.od-frames/neutral.html` |
-| Web app, landing page, responsive site, desktop app, tablet | no shell — the page is the product |
-
-- Use the selected shell's markup and CSS as the document skeleton and put
-  the product inside the `APP CONTENT START` / `APP CONTENT END` slot; the
-  app mounts in `.phone-content` and nowhere else.
-- Keep the shell's `--phone-*` declarations in a separate `:root` block from
-  product tokens. Preserve the bundled `var(--phone-*, fallback)` values in
-  the shell CSS: replacing product tokens must never collapse the handset's
-  width, height, bezel, or safe areas. Do not depend on the preview host to
-  supply these values.
-- Start a new handheld output by copying the entire selected shell file to the
-  requested HTML entry, then replace its APP CONTENT slot and add scoped product
-  styles and behavior. Do not reconstruct the shell from memory or copy only
-  its body: its head styles, safe-area variables, system chrome, and responsive
-  fallback are required together. Keep them intact when adding layout.css.
-- One handset persists across the whole prototype. Screen navigation and hash
-  routes swap the content inside the screen; a new handset per route appears
-  only when the user asks for a side-by-side board.
-- Keep the shell's hardware and system chrome intact: metallic bezel, outer
-  radius deeper than the screen radius, side keys, the platform's camera
-  treatment, SVG status glyphs with a clock, and the home indicator as the
-  last visible system element. A `border: 1px solid` + `border-radius: 24px`
-  card is not a phone.
-- The app scrolls inside `.phone-content` while the handset stays fixed, and
-  content honors `--phone-safe-top` / `--phone-safe-bottom` so nothing sits
-  under the status bar or the home indicator.
-- The shell is presentation, not a design system: it sets no typography,
-  palette, spacing, components, or navigation for the app. Never put an
-  Android app in the iPhone shell or the reverse.
-- Sheets, dialogs, toasts, and scrims mount inside the shell's screen, often
-  outside the app's own wrapper, so the product's design tokens live on
-  `:root` — never on an inner wrapper where an overlay cannot inherit them.
-- Keep the shell's narrow-viewport fallback (below 480px the handset chrome
-  collapses and the screen fills the viewport) so the artifact still meets
-  the 375px rule above.
+- Treat `390×844` as the primary mobile viewport; keep the layout responsive
+  down to `375px` with zero horizontal overflow (`overflow-x: hidden` never used
+  as a crutch to hide clipped controls).
+- On wider desktop viewports, either center a clean mobile frame (with explicit
+  `--phone-safe-top` / `--phone-safe-bottom` variables and a narrow-viewport
+  fallback below `480px` where the app fills the viewport cleanly) or adapt
+  responsively, without copying unstaged shell boilerplate.
+- Keep one persistent viewport across screen navigation and hash routes; show
+  multiple screens side-by-side only when the user explicitly asks for a
+  comparison board.
+- Keep system safe areas clear: honor top status / header clearance and bottom
+  navigation / home-indicator clearance so no interactive control sits under
+  fixed chrome.
+- Place product design tokens on `:root` so overlays, sheets, dialogs, toasts,
+  and scrims inherit them consistently.
 
 ### Variable-length text and stacked information
 
-Open Design stages `.od-frames/layout.css` beside the handset shells and
-quotes it in the `layout-primitives` context fact. It is structure only —
-display, flex/grid, overflow, wrapping, ratio, and opt-in icon geometry — and
-sets no palette, type, spacing scale, or component look. Put the whole block
-into the document's own `<style>` as its first rule set (`@layer od-layout`
-must come first so the product's ordinary layout CSS wins). Its native hidden
-and closed-dialog rules deliberately take precedence over component display
-declarations; keep those rules intact along with the
-`OD-LAYOUT-PRIMITIVES v1` marker comments, and compose the shapes below from it
-instead of re-deriving them per card, row, tile, or chip.
+Author clean, self-contained layout utilities inside your document's `<style>`
+(never rely on unstaged external CSS files). Keep display, flex/grid, overflow,
+wrapping, ratio, and icon geometry explicit and predictable.
 
-Preserve `[hidden]:not([hidden="until-found" i]) { display: none !important; }`
-from the bundled block. Use `hidden` for inactive screens, empty states,
-dialogs, and scrims; remove it only when showing that element. Component
-`display: flex/grid` must not make a hidden element visible. For exit
+Always include `[hidden]:not([hidden="until-found" i]) { display: none !important; }`
+in the base `<style>` so component `display: flex/grid` rules never accidentally
+reveal hidden elements. Use `hidden` for inactive screens, empty states,
+dialogs, and scrims; remove it only when showing that element. For exit
 animations, animate with a state class before setting `hidden`; do not override
 the hidden rule. Keep `hidden="until-found"` available for browser find-in-page.
 
@@ -313,10 +280,11 @@ Treat functional inline SVGs as one component contract before writing markup:
 - Every producer for UI glyphs — an `icon()` helper or direct inline markup —
   emits `<svg class="od-icon" ...>`; never emit a bare `<svg>` that relies on
   `viewBox` alone for layout geometry.
-- Copy the staged `.od-icon` primitive into the artifact. Its default size is
-  `1em`; set `--od-icon-size` on the icon or a semantic modifier when another
-  size is needed. The icon owns this geometry — never scatter sizing across
-  parent selectors such as `.menu-item svg` or `.card-meta svg`.
+- Define a lightweight `.od-icon` utility rule (`width: var(--od-icon-size, 1em); height: var(--od-icon-size, 1em); display: inline-block; flex-shrink: 0;`)
+  in the artifact. Its default size is `1em`; set `--od-icon-size` on the icon
+  or a semantic modifier when another size is needed. The icon owns this
+  geometry — never scatter sizing across parent selectors such as
+  `.menu-item svg` or `.card-meta svg`.
 - Apply this opt-in contract to UI glyphs such as menu checks, location pins,
   arrows, status marks, and control icons. Content SVGs — charts, plans,
   diagrams, logos, maps, and illustrations — keep their own explicit geometry;
@@ -413,11 +381,10 @@ Meet the following in one pass, while writing the source:
   at its producer, takes size from `--od-icon-size`, and never depends on a
   parent-context or global `svg` sizing rule; content SVGs stay outside this
   primitive.
-- Layout mechanics hold through the staged primitives: every stacked-text
-  box, truncation, chip rail, and screen bar is composed from the
-  `layout-primitives` classes per the text treatment table above; sibling
-  content regions never overlap, flow content stays in normal flow, and
-  nothing reuses a chrome height constant as content padding.
+- Layout mechanics hold: every stacked-text box, truncation, chip rail, and
+  screen bar follows the text treatment rules above; sibling content regions
+  never overlap, flow content stays in normal flow, and nothing reuses a chrome
+  height constant as content padding.
 - Every step of the core flow is genuinely implemented; buttons, navigation,
   and key controls are bound to real behavior, not decoration.
 - Responsive breakpoints cover 375px and wide screens; no horizontal
@@ -444,12 +411,12 @@ Spec are frozen. Do not split one interaction loop across Children.
 
 Apply these requirements only to this output. Reuse the complete same-version Skill already in context; read it when absent. Companion deliverables follow their own Skills. Keep the requested output scope and ordinary prose plan; no machine contract is required.
 
-For handheld prototypes, use the appropriate existing shell in .od-frames/ (iphone.html, android.html, neutral.html) and read .od-frames/layout.css for layout primitives. Preserve existing artifacts and user-edited shells.
+For handheld prototypes, target a clean mobile-first `390×844` layout (responsive down to `375px`) with explicit safe-area spacing and self-contained CSS utilities. Preserve existing artifacts and user-edited layouts on iterations.
 
 ## OpenMotion MCP delivery workflow
 
-1. Discover templates, skills, design systems and craft references with `openmotion_design_catalog`.
-2. Create or fetch the project with `openmotion_design_project` (`action="create"` or `"get"`).
+1. Discover templates, skills, design systems and craft references with `openmotion_design_catalog` (template/design-system lookups return concise summaries; pass `referencePath` only when inspecting a specific raw file).
+2. Create or fetch the project with `openmotion_design_project` (`action="create"` with optional `templateId` / `designSystemId`, `action="get"`, or `action="apply_design_system"` to install a catalog Design System server-side onto an existing project without copying raw CSS).
 3. Write complete files with `openmotion_design_edit` (`action="write"`, passing `expectedRevision` and a concise `summary`). Every write creates an immutable version snapshot.
 4. When revising from user annotations, call `openmotion_design_comments` (`action="list"`), apply scoped edits, then mark addressed comments `resolved` with `openmotion_design_comments` (`action="update"`).
 5. Call `openmotion_design_project` (`action="open"`) so the user can review the rendered HTML in Design Studio.

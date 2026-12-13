@@ -19,7 +19,7 @@ describe('Pilot generalized System Prompt (L1 + Cloud L2)', () => {
     const l2 = buildCloudHostEnvironment();
     const full = buildPilotInstructions();
 
-    assert.ok(PILOT_INSTRUCTIONS_VERSION >= 24);
+    assert.ok(PILOT_INSTRUCTIONS_VERSION >= 25);
     assert.equal(l1, buildSharedBusinessInstructions());
     assert.ok(l1.length <= BUSINESS_INSTRUCTIONS_MAX_CHARS, `Expected L1 <= ${BUSINESS_INSTRUCTIONS_MAX_CHARS} chars, got ${l1.length}`);
     assert.ok(l1.startsWith('<business_instructions>\n'));
@@ -178,6 +178,11 @@ describe('Pilot generalized System Prompt (L1 + Cloud L2)', () => {
 
     assert.doesNotMatch(l2, /APK|official localized title|0 hits/i);
 
+    assert.match(l2, /firsthand only for actions you actually performed in this turn/i);
+    assert.match(gameSkillV2, /sourceNotes/);
+    assert.match(gameSkillV2, /remixBrief/);
+    assert.match(gameSkillV2, /unverified.*unknown/i);
+
     assert.match(gameSkillV2, /game template catalog first/i);
     assert.match(gameSkillV2, /APK/i);
     assert.match(gameSkillV2, /0 hits/i);
@@ -192,5 +197,37 @@ describe('Pilot generalized System Prompt (L1 + Cloud L2)', () => {
     ] as const) {
       assert.doesNotMatch(doc, /Little Prince|Beardie Craft|小王子|胡子大叔/i, `${label} must stay general without hardcoded game titles`);
     }
+  });
+
+  it('isolates _outputs from game/design projects and forbids claiming delivery ready after opendesign_present fails (OPEND-6890)', () => {
+    const l2 = buildCloudHostEnvironment();
+    const gameSkillV2 = readFileSync(
+      path.resolve(import.meta.dirname, '../skills-v2/game/SKILL.md'),
+      'utf8',
+    );
+    assert.match(l2, /_outputs.*not a game or design project|never treat `_outputs` or its Shelf ID as a game or design project/i);
+    assert.match(l2, /when no `<active_project>` is mounted.*call `action="create"` first/i);
+    assert.match(l2, /If `opendesign_present` fails and no playable or previewable deliverable card was produced, never tell the user the game or deliverable is ready/i);
+    assert.match(gameSkillV2, /never write game files into a conversation outputs folder \(`_outputs`\)/i);
+  });
+
+  it('aligns opendesign_project_write update_meta/i18n guidance and minimal single-file fast-path cover rules (OPEND-6887)', () => {
+    const l2 = buildCloudHostEnvironment();
+    const gameSkillV2 = readFileSync(
+      path.resolve(import.meta.dirname, '../skills-v2/game/SKILL.md'),
+      'utf8',
+    );
+    const gameFlowV2 = readFileSync(
+      path.resolve(import.meta.dirname, '../skills-v2/game/references/game-flow.md'),
+      'utf8',
+    );
+
+    assert.match(l2, /for game `update_meta`.*`description`\/`controls`.*i18n: \{ "zh-CN"/i);
+    assert.match(l2, /do not pass `description`\/`controls` to `action="create"` or a `"default"` key inside `i18n`/i);
+    assert.match(gameSkillV2, /tiny\/minimal\/single-file\/fast.*execute \*\*zero\*\* paid media discovery or generation calls/i);
+    assert.match(gameSkillV2, /Never run paid image generation solely to produce `assets\/cover\.png`/i);
+    assert.match(gameSkillV2, /BCP-47 locale objects.*zh-CN.*never a `"default"` string key/i);
+    assert.match(gameFlowV2, /never run paid image generation solely for the cover/i);
+    assert.match(gameFlowV2, /BCP-47 locale objects.*zh-CN.*never include a `"default"` string key/i);
   });
 });

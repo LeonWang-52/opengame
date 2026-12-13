@@ -1,3 +1,4 @@
+import { ToolInputError } from './tool-input-error.ts';
 import moreCommunityGamesJson from './community-more-games.json' with { type: 'json' };
 import communityBriefsJson from './community-game-briefs.json' with { type: 'json' };
 import { gameGenres, type GameCard, type GameGenre, type GameStyle } from './game-contract.ts';
@@ -243,7 +244,28 @@ export function lookupCommunityShowcaseDetail(rawId: string): CommunityShowcaseD
     hasLogicModule: false,
     files: [],
     ...(remixBrief !== undefined ? { remixBrief } : {}),
-    readOnlyNote: "This community showcase game has no local source files. Use its brief as a read-only reference during consultation. If the user asks to make a game, create a new owned draft inspired by the brief. Treat implementation notes and menu or progression checks as references, and follow the user's requested format and multimodal asset policy.",
+    readOnlyNote: "This community showcase game has no local source files. Use the source notes as a read-only reference to earlier research. The rest of the remix brief suggests a new design; it does not verify original gameplay. If the user asks to make a game, create a new owned draft inspired by the brief. Treat implementation notes and menu or progression checks as references, and follow the user's requested format and multimodal asset policy.",
+  };
+}
+
+/** For original-game consultations expose attributable evidence, excluding proposed remake mechanics. */
+export function gameTemplateEvidenceView<T extends GameCard>(card: T, referencePath?: unknown) {
+  if (referencePath === undefined) return card;
+  if (typeof referencePath !== 'string' || referencePath.trim().toLowerCase() !== 'original') {
+    throw new ToolInputError('Expected original for a game template referencePath.', 'referencePath', 'invalid_format');
+  }
+  if (card.source !== 'community') return card;
+  const brief = COMMUNITY_GAME_BRIEFS[card.id.replace(/^community-/, '')];
+  const notes = brief && typeof brief === 'object' && 'sourceNotes' in brief ? brief.sourceNotes : undefined;
+  return {
+    id: card.id,
+    title: card.title,
+    description: card.description,
+    i18n: card.i18n,
+    source: card.source,
+    external: card.external,
+    historicalSourceNotes: Array.isArray(notes) ? notes.filter((note): note is string => typeof note === 'string') : [],
+    evidenceNote: 'The card and source notes report prior information. No playtest was performed by this catalog lookup. Details absent or marked unverified are unknown.',
   };
 }
 

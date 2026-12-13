@@ -169,6 +169,7 @@ export function cloudTrailerRunner(options: {
       outputName: 'trailer.mp4',
       format: 'mp4',
       phase1: true,
+      skipArchive: true,
       expected: { width: composition.width, height: composition.height, fps: composition.fps, duration: composition.duration, audio: recording.hasAudio ? 'optional' : 'silent' },
     });
     return { status: 'rendering', progress: 0.7, projectId, exportJobId: exportJob.id };

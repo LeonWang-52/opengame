@@ -10,7 +10,7 @@ LLMs routinely blur signature UX/layout details of named hit games and overestim
 
 When a read-only discussion or reference request names a specific title, template, or genre, inspect the OpenGame template/showcase index first via `opendesign_catalog(kind="templates", action="search", studio="game", query=...)` without creating a project:
 
-- **Verify against the brief:** Call `action="get"` on matched items and base technical, visual, and remixability assessments strictly on the returned metadata and brief. Never guess unverified engines or advise reverse-engineering / APK extraction.
+- **Verify original-game claims:** Read each match with `action="get", referencePath="original"`. Attribute historical observations to the source that made them. Leave unverified controls and goals unknown. Use the full remix brief when the user asks for a new design. Never guess unverified engines or advise reverse-engineering / APK extraction.
 - **Resilient retrieval:** On zero matches, make one follow-up query with split or bilingual (EN/ZH) synonyms before concluding nothing matches. Follow pagination cursors until all relevant candidates are loaded instead of summarizing a partial page.
 - **Clean presentation:** Quote the catalog's official localized name for the user's language, and omit internal single-player or credit/spend caveats unless multiplayer or paid generation is actually requested.
 

@@ -25,11 +25,11 @@ import { normalizePlanTier } from './yearEndFlagships';
 import { YearEndExposure, interactionMethod, reportYearEndClick, reportYearEndClickV2, reportYearEndView, reportYearEndViewV2, yearEndExposureKey, yearEndFields } from './yearEndTracking';
 import { ModelAvatar, ProviderAvatar } from './settingsPrimitives';
 import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, openDesignImageModelTier, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
-import videoVfxBullet from './scene-art/video-vfx-bullet.jpg';
+import videoVfxBullet from './scene-art/video-vfx-bullet.webp';
 import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
-import videoVfxLiquid from './scene-art/video-vfx-liquid.jpg';
+import videoVfxLiquid from './scene-art/video-vfx-liquid.webp';
 import videoVfxLiquidClip from './scene-art/video-vfx-liquid.mp4?url';
-import videoVfxFpv from './scene-art/video-vfx-fpv.jpg';
+import videoVfxFpv from './scene-art/video-vfx-fpv.webp';
 import videoVfxFpvClip from './scene-art/video-vfx-fpv.mp4?url';
 
 interface HeroVisualSpec {
@@ -190,7 +190,10 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
   }, [models, providers, accountPrompt]);
   const currentProvider = selected?.provider ?? providerIds[0];
   const signedInAccount = Boolean(
-    account?.state === 'signed-in' || accountPrompt === 'upgrade' || providers.some(provider => provider.id === 'account' && provider.available),
+    account?.state === 'signed-in'
+    || accountPrompt === 'upgrade'
+    || providers.some(provider => provider.id === 'account' && provider.available)
+    || (isUnifiedCloudGateway(providers) && providers.some(provider => provider.available && Boolean(provider.plan))),
   );
   const accountProviderPlan = providers.find(provider => isOpenDesignProvider(provider.id) && provider.plan)?.plan;
   const normalizedTier = normalizePlanTier(account?.plan ?? accountProviderPlan);
@@ -208,6 +211,14 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
     | { kind: 'none'; locked: false };
 
   const lockedLabel = accountPrompt ? t(accountPrompt === 'sign-in' ? 'Plus and above' : 'Requires upgrade to Plus') : undefined;
+  const isModelFreeEntitled = (model: Model): boolean => {
+    if (!isModelRunnableOnProvider(model, providers)) return false;
+    const provider = providers.find(item => item.id === model.provider);
+    if (!provider) return false;
+    if (provider.mediaEntitlement === 'included') return true;
+    return Boolean(provider.entitledModelIds?.includes(model.id));
+  };
+
   const modelTierState = (model?: Model): TierBadgeState => {
     if (!model) return { kind: 'none', locked: false };
     const accountBilled = model.provider === 'account' || (model.provider === 'opendesign' && isUnifiedCloudGateway(providers));
@@ -219,7 +230,9 @@ export function CreationModelPicker({ models, providers, selected, providerHeadi
         return { kind: 'none', locked: false };
       }
       if (isFreePlanUser) {
-        if (imageTier === 'free' && freeTrialActive) return { kind: 'free', label: 'Free', locked: false };
+        const freeEntitled = isModelFreeEntitled(model);
+        if (imageTier === 'free' && freeTrialActive && freeEntitled) return { kind: 'free', label: 'Free', locked: false };
+        if (freeEntitled) return { kind: 'none', locked: false };
         if (imageTier === 'pro') return { kind: 'pro', label: 'Pro / Max', locked: true };
         return { kind: 'plus', label: 'Plus', locked: true };
       }

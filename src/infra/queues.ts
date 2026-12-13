@@ -206,6 +206,16 @@ export const LIBRARY_COPY_JOB_OPTIONS = {
   backoff: { type: 'exponential', delay: 30_000 },
 } as const satisfies JobsOptions;
 
+/**
+ * Retries of an `export_archive` job: about an hour in all (30s -> 32m exponential backoff), so transient storage or
+ * Shelf hiccups heal automatically without exposing retry actions to Agents. Permanent failures throw
+ * `UnrecoverableError` to stop immediately.
+ */
+export const EXPORT_ARCHIVE_JOB_OPTIONS = {
+  attempts: 8,
+  backoff: { type: 'exponential', delay: 30_000 },
+} as const satisfies JobsOptions;
+
 export function buildVideoSpriteJobId(workspaceId: string, sha256: string): string {
   return `sprite__${workspaceId}__${sha256}`;
 }
@@ -373,6 +383,7 @@ export class QueueService {
     return this.mediaIngest.add(name, attachTraceCarrier(validated, this.getTraceCarrier?.()), {
       priority: defaultPriority,
       ...(name === 'library_copy' ? LIBRARY_COPY_JOB_OPTIONS : {}),
+      ...(name === 'export_archive' ? EXPORT_ARCHIVE_JOB_OPTIONS : {}),
       ...options,
       ...(jobId ? { jobId } : {}),
     });

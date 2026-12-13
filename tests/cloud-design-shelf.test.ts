@@ -344,3 +344,39 @@ test('a comment thumbnail page scrolls itself to where the comment was made', ()
     assert.doesNotMatch(body(query), /data-om-thumb-scroll/, query);
   }
 });
+
+test('cloud design applyDesignSystem commits DESIGN.md + tokens.css + linked entry to Shelf with optimistic concurrency', async () => {
+  const { dir, shelf, service } = await cloudDesigns();
+  try {
+    const created = await service.create({ requestId: 'ds-shelf-create', scenario: 'prototype', title: 'Cloud Shelf App' });
+    assert.equal(created.designSystemId, null);
+
+    const applied = await service.applyDesignSystem(created.id, 'stripe', {
+      requestId: 'ds-shelf-apply-1',
+      expectedRevision: created.revision,
+    });
+    assert.equal(applied.designSystemId, 'stripe');
+    assert.equal(applied.project.designSystemId, 'stripe');
+    assert.equal(applied.linkedEntry, 'index.html');
+    assert.deepEqual(applied.files.sort(), ['DESIGN.md', 'index.html', 'tokens.css']);
+    assert.notEqual(applied.revision, created.revision);
+
+    // Check Shelf commit directly
+    assert.ok(shelf.commits.some(c => c.puts.includes('DESIGN.md') && c.puts.includes('tokens.css') && c.puts.includes('index.html')));
+    const html = (await service.readFile(created.id, 'index.html')).content;
+    assert.match(html, /href="\.\/tokens\.css"/);
+
+    // Stale expectedRevision fails with 409 VERSION_CONFLICT without mutating Shelf.
+    const commitCountBefore = shelf.commits.length;
+    await assert.rejects(
+      () => service.applyDesignSystem(created.id, 'apple', {
+        requestId: 'ds-shelf-apply-stale',
+        expectedRevision: created.revision,
+      }),
+      (error: unknown) => error instanceof DesignError && error.code === 'VERSION_CONFLICT',
+    );
+    assert.equal(shelf.commits.length, commitCountBefore);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

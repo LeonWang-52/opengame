@@ -57,9 +57,7 @@ export function semanticOperationKeyForLegacyTool(name: string, args?: Record<st
     case 'motion_import_assets':
       return 'motion.file.import_asset';
     case 'motion_export_request':
-      return args?.action === 'record_review' ? 'motion.export.record_review'
-        : args?.action === 'save_to_library' ? 'motion.export.save_to_library'
-          : 'motion.export.request';
+      return args?.action === 'record_review' ? 'motion.export.record_review' : 'motion.export.request';
     case 'motion_export_cancel':
       return 'motion.export.cancel';
     case 'motion_open_preview':

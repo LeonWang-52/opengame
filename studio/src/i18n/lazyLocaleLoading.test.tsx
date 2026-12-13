@@ -5,7 +5,7 @@ import ts from 'typescript';
 import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EDITOR_I18N_NAMESPACES, LAZY_PAGE_I18N_MANIFEST } from '../router/lazyPages';
+import { EDITOR_I18N_NAMESPACES, LAZY_PAGE_I18N_MANIFEST, resolveInitialI18nNamespaces } from '../router/lazyPages';
 import { ConversationRowContent, TASK_STATUS_LABELS } from '../super-agent/ConversationSidebar';
 import { repositorySupportLinks } from '../motion/githubRepository';
 import { gameGenreLabels } from '../../../shared/game-contract';
@@ -275,6 +275,19 @@ describe('per-locale lazy i18n loading', () => {
     }
   });
 
+  it('localizes Nano Banana 3 controls and feedback on a cold model hub route', async () => {
+    const routeNamespaces = resolveInitialI18nNamespaces('/model-hub/nano-banana-3', '');
+    const copyError = 'Could not copy. Select and copy the text manually.';
+
+    await ensureLocaleNamespaces('de', ['core', ...routeNamespaces]);
+    expect(translate('de', 'Architecture', {}, 'visual template category')).toBe('Architektur');
+    expect(translate('de', 'Compare')).toBe('Vergleichen');
+    expect(translate('de', copyError)).toBe('Kopieren fehlgeschlagen. Markieren und kopieren Sie den Text manuell.');
+
+    await ensureLocaleNamespaces('ja', ['core', ...routeNamespaces]);
+    expect(translate('ja', 'Zoom')).toBe('ズーム');
+  });
+
   it('localizes the game asset description and copyable instructions using only the MCP route namespaces', async () => {
     const { mcpScenarios } = await import('../motion/mcpCapabilities');
     const scenario = mcpScenarios.find(item => item.id === 'browse-game-models')!;
@@ -290,6 +303,23 @@ describe('per-locale lazy i18n loading', () => {
         expect(prompt, locale).toContain(identifier);
       }
     }
+  });
+
+  it('localizes creation breadcrumbs with only Agent route namespaces loaded', async () => {
+    const agentNamespaces = LAZY_PAGE_I18N_MANIFEST['super-agent/SuperAgentWorkspace.tsx'];
+    for (const locale of NON_ENGLISH_LOCALES) {
+      await ensureLocaleNamespaces(locale, ['core', ...agentNamespaces]);
+      expect(isLocaleNamespaceLoaded(locale, 'scenario')).toBe(false);
+      expect(isLocaleNamespaceLoaded(locale, 'design')).toBe(false);
+      expect(translate(locale, 'Create audio'), locale).not.toBe('Create audio');
+    }
+    expect(translate('zh-CN', 'New task')).toBe('新任务');
+    expect(translate('zh-CN', 'Image design')).toBe('图像设计');
+    expect(translate('zh-CN', 'Prototype')).toBe('交互原型');
+    expect(translate('zh-CN', 'Mobile App')).toBe('移动应用');
+    expect(translate('zh-CN', 'Website clone')).toBe('网页复刻');
+    expect(translate('zh-CN', 'Live artifact')).toBe('动态数据看板');
+    expect(translate('zh-CN', 'WebGL')).toBe('WebGL 交互');
   });
 
   it('localizes poster scenario copy in Design and Super Agent routes across all non-English locales', async () => {

@@ -213,7 +213,7 @@ complete ordered chapter, not disconnected individual pages.
 
 Apply these requirements only to this output. Reuse the complete same-version Skill already in context; read it when absent. Companion deliverables follow their own Skills. Keep the requested output scope and ordinary prose plan; no machine contract is required.
 
-Before building an HTML deck, use the host deck protocol if it is already in context; otherwise read .od-frames/deck-framework.md. Preserve an existing deck or selected template scaffold using its compatibility guidance; use the canonical scaffold only for a new deck. These rules apply only to the PPT output.
+Before building an HTML deck, follow the OpenMotion Design Studio deck protocol below. Preserve an existing deck or selected template scaffold when iterating; author a clean single-file 1920×1080 deck for a new presentation. These rules apply only to the PPT output.
 
 ## OpenMotion Design Studio deck protocol
 
@@ -229,8 +229,8 @@ To integrate with the OpenMotion Design editor (thumbnail rail, slide counter, k
 
 ## OpenMotion MCP delivery workflow
 
-1. Discover templates, skills, design systems and craft references with `openmotion_design_catalog`.
-2. Create or fetch the project with `openmotion_design_project` (`action="create"` or `"get"`).
+1. Discover templates, skills, design systems and craft references with `openmotion_design_catalog` (template/design-system lookups return concise summaries; pass `referencePath` only when inspecting a specific raw file).
+2. Create or fetch the project with `openmotion_design_project` (`action="create"` with optional `templateId` / `designSystemId`, `action="get"`, or `action="apply_design_system"` to install a catalog Design System server-side onto an existing project without copying raw CSS).
 3. Write complete files with `openmotion_design_edit` (`action="write"`, passing `expectedRevision` and a concise `summary`). Every write creates an immutable version snapshot.
 4. When revising from user annotations, call `openmotion_design_comments` (`action="list"`), apply scoped edits, then mark addressed comments `resolved` with `openmotion_design_comments` (`action="update"`).
 5. Call `openmotion_design_project` (`action="open"`) so the user can review the rendered HTML in Design Studio.

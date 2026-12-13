@@ -34,6 +34,7 @@ Create high-craft, executive-ready 16:9 interactive HTML slide decks with struct
 ## 2. Conditional style catalog lookup
 
 - When the user explicitly requests a named visual style or publication aesthetic (e.g., Swiss editorial, magazine deck, dark executive, Xiaohongshu tutorial deck), query the read-only **design style catalog** by keyword first and load **only the single best-matching style recipe** to guide palette and typography. Do not browse unrelated catalog items.
+- To apply or switch a catalog design system on a deck, pass its ID when creating a new deck, or install `design-system:<id>` server-side directly onto an existing deck project so `DESIGN.md`, `tokens.css`, and the stylesheet link are written in place without copy-pasting raw CSS.
 
 ## 3. Hard pre-read triggers for Tier-3 references (20% specialized branches)
 

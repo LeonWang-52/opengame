@@ -26,7 +26,7 @@ import {
 import { setPendingAttribution, useCheckoutReturnRefresh } from './entitlementAttribution';
 import { reportHubClick } from './exploreTracking';
 import { GameMasonry } from './game/GameMasonry';
-import { coverUrl, isTopEarningGame } from './game/gameCatalog';
+import { coverUrl, isTopEarningGame } from './game/gameCatalogRuntime';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
 import './fableSpotlight.css';
 import './game/gameStudio.css';

@@ -34,6 +34,7 @@ import { creationModels } from './creationModels';
 import { mediaEditorDestination } from './creativeStudios';
 import { gptImageStory, storyModels } from './exploreModelStories';
 import { I18nProvider } from '../i18n/I18n';
+import { ensureLocaleNamespaces } from '../i18n/messages';
 import modelHubUi from '../i18n/model-hub-ui.json';
 
 declare const __MODEL_HUB_PREVIEW_URLS__: Record<string, string>;
@@ -516,12 +517,57 @@ it('carries and preselects the hub model on remix and hero CTA only when returne
   expect(guestCinemaResolved.preferred?.id).toBe('opendesign:doubao-seedance-2-5-260628');
 });
 
-it('renders Nano Banana 3 and Happywan showcase hubs first with lightbox remix handoff and empty-state fallback', async () => {
+it('localizes the Nano Banana 3 workbench and template controls in German', async () => {
+  await ensureLocaleNamespaces('de', ['model-hub', 'game']);
+  container = document.createElement('div'); document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="de">
+      <ModelHub id="nano-banana-3" onExplore={() => {}} onProvider={() => {}} onModel={() => {}} onUse={() => {}} onSettings={() => {}} />
+    </I18nProvider>,
+  ));
+
+  expect(container.querySelector('.om-nb3-core-title')?.textContent).toBe('Kernfunktionen');
+  expect(container.querySelector<HTMLInputElement>('input[type="search"]')?.placeholder).toBe('Bildvorlagen suchen …');
+  expect(container.querySelector('.om-nb3-more-btn')?.textContent).toBe('Mehr laden (noch 243)');
+  const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs.some(button => button.textContent === 'Architektur')).toBe(true);
+  const inpaint = tabs.find(button => button.textContent === 'Lokale Bildkorrektur');
+  expect(inpaint).toBeDefined();
+  await act(async () => inpaint!.click());
+  expect(container.querySelector('.om-nb3-slider-meta > span')?.textContent).toBe('Vergleichen');
+  expect(container.querySelector('[aria-label="Vergleichsregler für die lokale Bildkorrektur"]')).not.toBeNull();
+
+  const upscale = tabs.find(button => button.textContent === '8K-Hochskalierung');
+  expect(upscale).toBeDefined();
+  await act(async () => upscale!.click());
+  expect(container.querySelector('.om-nb3-slider-meta > span')?.textContent).toBe('Zoom');
+  expect(container.querySelector('[aria-label="Zoomstufe beim Hochskalieren"]')).not.toBeNull();
+});
+
+it('renders Nano Banana 3 and Happywan hubs first with remix handoff and empty-state fallback', async () => {
   const { modelHubs } = await import('./modelHubs');
   expect(modelHubs[0].id).toBe('nano-banana-3');
   expect(modelHubs[1].id).toBe('happywan');
 
-  for (const hubId of ['nano-banana-3', 'happywan'] as const) {
+  // Nano Banana 3 uses the dedicated interactive NanoBananaModelHubView.
+  container = document.createElement('div'); document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="zh-CN">
+      <ModelHub id="nano-banana-3" onExplore={() => {}} onProvider={() => {}} onModel={() => {}} onUse={() => {}} onScene={vi.fn()} onSettings={() => {}} />
+    </I18nProvider>,
+  ));
+  expect(container.querySelector('h1')?.textContent).toContain('Nano Banana 3');
+  expect(container.querySelector('.om-nb3-hero-banner')).toBeNull();
+  expect(container.textContent).not.toMatch(/注册即赠送|100 Free Generations/i);
+  expect(container.querySelector('.om-nb3-core')).not.toBeNull();
+  act(() => root!.unmount());
+  root = undefined;
+  container.remove();
+
+  // Happywan uses the showcase masonry hub with lightbox duration remix handoff and empty-state fallback.
+  for (const hubId of ['happywan'] as const) {
     const hub = findModelHub(hubId)!;
     expect(hub.cases!.length).toBeGreaterThan(0);
     container = document.createElement('div'); document.body.append(container);

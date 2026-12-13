@@ -17,6 +17,7 @@ import {
   PILOT_MODEL_SWITCH_MESSAGES,
   pilotModelSwitchRequestId,
 } from '../gateway/cloud/pilot/settings.ts';
+import { PILOT_DELIVERY_NOTICES } from '../gateway/cloud/pilot/delivery.ts';
 import { chatProjectStoreFor } from '../gateway/chat-project-bindings.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { gameProjectsFor } from '../game-projects.ts';
@@ -660,6 +661,7 @@ test('every message a cloud turn can end with is translated in every language', 
     PILOT_MODEL_SWITCH_MESSAGES.unavailable,
     PILOT_MODEL_SWITCH_MESSAGES.switchUnavailable, PILOT_MODEL_SWITCH_MESSAGES.sessionNotFound,
     PILOT_MODEL_SWITCH_MESSAGES.switchConflict, PILOT_MODEL_SWITCH_MESSAGES.sessionRequired,
+    PILOT_DELIVERY_NOTICES.presentFailed,
     'Could not reach the running conversation right now. Try again in a moment.',
     'Cloud models are temporarily unavailable. Try again in a moment.',
   ];

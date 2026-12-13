@@ -10,7 +10,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}button{fo
 .toast{position:fixed;top:18%;left:50%;transform:translate(-50%,-50%);z-index:4;font:700 22px system-ui;letter-spacing:.24em;color:#ffcf6a;opacity:0;transition:opacity .15s;pointer-events:none}.toast.show{opacity:1}
 .pads{position:fixed;z-index:3;bottom:60px;left:0;right:0;display:none;justify-content:center;gap:10px}.pads button{width:78px;height:56px;border:1px solid #7ff2c866;background:#06121ad0;border-radius:8px;font-size:13px}
 @media(pointer:coarse){.pads{display:flex}}
-</style></head><body>
+</style><script src="./sdk.js"></script></head><body>
 <canvas id="c"></canvas>
 <div class="bar"><div><span id="lScore">Score</span> <b id="score">0</b><span id="lTorp">Torpedoes</span> <b id="torps">6</b><span id="lHull">Hull</span> <b id="hull">3</b></div><button class="tool" id="pauseBtn">Pause</button></div>
 <div class="noise" id="noiseBox"><span id="noiseLabel">Detection</span><div class="tr"><div class="fl" id="noise"></div></div></div>

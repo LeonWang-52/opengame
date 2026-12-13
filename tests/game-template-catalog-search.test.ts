@@ -102,6 +102,14 @@ test('G-01: game template catalog merges community showcase games in list, searc
     assert.equal(autoDetail.template.source, 'community');
     assert.ok(autoDetail.template.remixBrief);
 
+    const originalQuery = { kind: 'templates', action: 'get', studio: 'game', id: 'community-little-prince' } as const;
+    const original = await dispatchCatalogQuery(store, { ...originalQuery, referencePath: ' ORIGINAL ' }) as {
+      template: { historicalSourceNotes: string[]; remixBrief?: unknown };
+    };
+    assert.equal(original.template.remixBrief, undefined);
+    assert.match(original.template.historicalSourceNotes.join(' '), /gameplay not reached/i);
+    await assert.rejects(dispatchCatalogQuery(store, { ...originalQuery, referencePath: 'orignal' }), /INVALID_ARGUMENT/);
+
     // Built-in template get still returns full template detail.
     const beardieDetail = await dispatchCatalogQuery(
       store,

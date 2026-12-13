@@ -13,6 +13,7 @@ import { createSinglePlayerGame, dispatchGameTool, gameProjectsFor } from './gam
 import { DEGRADED_VISUAL_VERIFICATION_INSTRUCTION } from './shared/visual-verification.ts';
 import { GAME_CHANNEL_EXPORT_FORMATS } from './gateway/playable-exporter.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
+import { isDesignCatalogId } from './shared/design-catalog.ts';
 import { DesignDeployService } from './gateway/design-deploy.ts';
 import {
   assetManage,
@@ -42,8 +43,9 @@ import { projectArchive } from './project-archive.ts';
 import { explorePreview, providerSettingsPreview, templateLibraryPreview } from './shared/workspace-url.ts';
 import { describeStudio, getStudioSpec, summarizeStudioSpecs } from './shared/registries/studio-registry.ts';
 import { dispatchCatalogQuery } from './catalog-service.ts';
-import { getKernelTool, inferGameTuneSubAction, normalizeGameKernelArgs } from './shared/opendesign-kernel-tools.ts';
-import { normalizePlaytestScripts } from './shared/game-tools.ts';
+import { assertProjectWriteMetaFieldScope, getKernelTool, inferGameTuneSubAction, normalizeGameKernelArgs } from './shared/opendesign-kernel-tools.ts';
+import { resolveAcquireGameKitRequest } from './shared/game-runtime-kit.ts';
+import { gameTools, normalizePlaytestScripts } from './shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { ToolInputError, parseDryRunFlag } from './shared/tool-input-error.ts';
 
@@ -113,7 +115,7 @@ function requireExplicitStudio(studio: unknown, toolName: string): StudioId {
 }
 
 const FLAT_CREATE_FIELDS_BY_STUDIO: Readonly<Record<StudioId, readonly string[]>> = {
-  game: ['prompt', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'multiplayer'],
+  game: ['prompt', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'multiplayer', 'runtimeKits'],
   design: ['scenario', 'title', 'templateId', 'designSystemId'],
   motion: ['projectType', 'title', 'requirements', 'namingLanguage', 'sessionId', 'templateId', 'referenceVideoId', 'referenceUrl'],
 };
@@ -692,6 +694,7 @@ export async function dispatchKernelTool(
       if (action === 'delete') {
         throw schemaRecoveryError('Hard delete is disallowed via MCP; use reversible action="archive" instead.', 'DESTRUCTIVE_DELETE_NOT_ALLOWED');
       }
+      assertProjectWriteMetaFieldScope(args);
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
 
       if (action === 'create') {
@@ -778,7 +781,8 @@ export async function dispatchKernelTool(
       if (action === 'update_meta') {
         if (studio === 'game') {
           const safeParams = rejectControlParams(params, 'opendesign_project_write(action=update_meta, studio=game)');
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', {
+          const gameUpdateMetaSchema = gameTools.find(tool => tool.name === 'openmotion_game_update_meta')!.inputSchema;
+          const mergedMeta = normalizeToolInput(gameUpdateMetaSchema, {
             ...safeParams,
             id: args.projectId,
             ...(args.title !== undefined ? { title: args.title } : {}),
@@ -787,7 +791,8 @@ export async function dispatchKernelTool(
             ...(args.setting !== undefined ? { setting: args.setting } : {}),
             ...(args.orientation !== undefined ? { orientation: args.orientation } : {}),
             ...(args.playableAd !== undefined ? { playableAd: args.playableAd } : {}),
-          }, store.directory, phase1.runtimeRoot));
+          });
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', mergedMeta, store.directory, phase1.runtimeRoot));
         }
         if (studio === 'design') {
           return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { action: 'rename', projectId: args.projectId, requestId: args.requestId, title: args.title ?? params.title, expectedTitle: params.expectedTitle }, store.directory, origin));
@@ -1022,6 +1027,71 @@ export async function dispatchKernelTool(
       if (args.action === 'acquire_catalog') {
         const safeParams = rejectControlParams(params, 'opendesign_asset_write(action=acquire_catalog)');
         const catalogId = args.catalogId ?? params.catalogId ?? safeParams.id;
+        const gameKitRequest = resolveAcquireGameKitRequest(catalogId, safeParams);
+        if (gameKitRequest) {
+          const gameId =
+            typeof safeParams.projectId === 'string' && safeParams.projectId.trim()
+              ? safeParams.projectId.trim()
+              : typeof safeParams.gameId === 'string' && safeParams.gameId.trim()
+                ? safeParams.gameId.trim()
+                : undefined;
+          if (!gameId) {
+            throw new ToolInputError(
+              'Pass the target game project as params.projectId to install a built-in game-kit runtime kit.',
+              'params',
+              'missing',
+            );
+          }
+          return phase1.runSerialized(() =>
+            gameProjectsFor(store.directory, phase1.runtimeRoot).installRuntimeKits(gameId, gameKitRequest.kitIds),
+          );
+        }
+        if (typeof catalogId === 'string' && catalogId.trim().startsWith('design-system:')) {
+          const trimmed = catalogId.trim();
+          const designSystemId = trimmed.slice('design-system:'.length).trim();
+          if (!isDesignCatalogId(designSystemId)) {
+            throw new ToolInputError(
+              `Invalid design system catalogId "${trimmed}". Use "design-system:<id>".`,
+              'catalogId',
+              'invalid_format',
+            );
+          }
+          const projectId =
+            typeof safeParams.projectId === 'string' && safeParams.projectId.trim()
+              ? safeParams.projectId.trim()
+              : undefined;
+          if (!projectId) {
+            throw new ToolInputError(
+              'Pass the target Design project as params.projectId to apply a design system.',
+              'params',
+              'missing',
+            );
+          }
+          const expectedRevision =
+            typeof safeParams.expectedRevision === 'string' && safeParams.expectedRevision.trim()
+              ? safeParams.expectedRevision.trim()
+              : undefined;
+          return phase1.runSerialized(async () => {
+            const applied = await designProjectsFor(store.directory).applyDesignSystem(
+              projectId,
+              designSystemId,
+              {
+                ...(args.requestId ? { requestId: args.requestId } : {}),
+                ...(expectedRevision ? { expectedRevision } : {}),
+                source: 'agent',
+              },
+              origin,
+            );
+            return {
+              catalogId: `design-system:${applied.designSystemId}`,
+              projectId: applied.project.id,
+              designSystemId: applied.designSystemId,
+              files: applied.files,
+              linkedEntry: applied.linkedEntry,
+              revision: applied.revision,
+            };
+          });
+        }
         return phase1.runSerialized(() => assetManage(
           store,
           {

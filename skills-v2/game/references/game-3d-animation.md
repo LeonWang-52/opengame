@@ -4,9 +4,9 @@
 
 **Scope:** Mandatory on `realtime-3d` before asset planning. Self-contained 3D owner — do not bulk-read other reference sections. Author modular 3D ESM directly in the mounted project directory (skip starter `logic.js` and rule-only sweeps), expose `{ selfId: 'player-1', players: { 'player-1': { connected: true, x, y, z } }, phase }` in `window.__omGame.getState()`, and verify controls, motion keyframes, kinematics telemetry, and win/loss/restart in **one consolidated sandbox headless Chromium pass** paired with `validate` (`params.selfTestReport`).
 
-## 1. Vendored 3D Runtime Kits (Zero-CDN, Scaffolded on `style: "3d"` — Use First)
+## 1. Vendored 3D Runtime Kits (Zero-CDN, Opt-In via `three-3d` — Use First)
 
-**Default to these bundled ESM helpers in `./vendor/` instead of hand-writing sky/water shaders, PBR defaults, particle pools, triangle collision, or camera shake** (unused modules are excluded when unimported). **Avoid reading large vendored files (`./vendor/VisualKit.js` is ~98 KB and `./vendor/VfxKit.js` is ~65 KB; only inspect a specific helper if debugging an unusual export); copy the exact exports and wiring below directly:**
+**Opt in at create via `style: "3d"` + `runtimeKits: ["three-3d"]` (or install `game-kit:three-3d` onto an existing project via catalog acquisition with `params.projectId`)** so the server copies `./vendor/*` directly into the project with zero source copy-pasting. **Default to these bundled ESM helpers in `./vendor/` instead of hand-writing sky/water shaders, PBR defaults, particle pools, triangle collision, or camera shake** (unused modules are excluded when unimported). **Avoid reading large vendored files (`./vendor/VisualKit.js` is ~98 KB and `./vendor/VfxKit.js` is ~65 KB; only inspect a specific helper if debugging an unusual export); copy the exact exports and wiring below directly:**
 
 - **Scene, PBR materials, water, sky & GLB normalization (`./vendor/VisualKit.js`) — use on every 3D scene:**
   ```js
@@ -69,7 +69,7 @@
 
 ## 2. Non-Negotiable 3D Humanoid & Kinematics Contract
 
-Passing `style: "3d"` scaffolds `./vendor/HumanoidRigController.js` alongside Three.js (`GLTFLoader.js`, `SkeletonUtils.js`, `BufferGeometryUtils.js`). **Use it for every rigged humanoid actor** instead of hand-writing bone resets, raw `Math.hypot` walk toggles, or ad-hoc arm IK:
+Installing runtime kit `three-3d` (`runtimeKits: ["three-3d"]` at create or `game-kit:three-3d` via catalog acquisition) places `./vendor/HumanoidRigController.js` alongside Three.js (`GLTFLoader.js`, `SkeletonUtils.js`, `BufferGeometryUtils.js`). **Use it for every rigged humanoid actor** instead of hand-writing bone resets, raw `Math.hypot` walk toggles, or ad-hoc arm IK:
 
 ```js
 import { createHumanoidRig, sampleActionCurve } from './vendor/HumanoidRigController.js';
@@ -110,7 +110,7 @@ Check live capability discovery on `3d-asset` first to inspect each active 3D mo
 | **2** | **Static PBR GLB** (`3d-asset` `image_to_model` / `text_to_model`, `rigPreset:"none"`) | Rigid objects: vehicles, weapons, instanced props/landmarks | Prefer `image_to_model` from 1 isolated concept. Never pass `quad:true` (returns FBX). Never use for articulated humanoids |
 | **3** | **Built-in semantic white-box GLB kits** (search the built-in 3D catalog / game props for `opengame-kits` or prop keywords, follow pagination for more results, then acquire or import the selected `opengame-kits:*` ID into the target project) | 42 offline-ready props across vehicles, towers, weapons, environment, mechanisms, nature, obstacles, pickups, and characters | Acquiring or importing copies the `.glb` into the mounted project and returns a project-relative `./assets/...` path along with `semanticSlots` and `movableNodes`. Load that `./assets/...` path directly, restyle to match the game's theme via `prepareModel(gltf.scene, { palette: { primary, secondary, trim, accent, emissive, glass } })`, and animate named sub-nodes (`turret_head`, `chest_lid`, `rotor_1`–`rotor_4`, etc.) |
 | **4** | **Procedural PBR Three.js + 2D textures/skybox** | Arenas, terrain, water, skyboxes, colliders, VFX | Note: `3d-world` (`worldlabs-atlas`) is a multi-step pipeline (`atlasTextToImage` → `atlasGenerate` → `splats2Mesh` `.glb`; no runtime `.spz` renderer) — do not rely on a single `3d-world` call alone |
-| **5** | **Bundled CC0 fallback** (project-local `characters/` `.glb` files if already present in the project, e.g., `characters/Mage.glb`, `characters/Knight.glb`) | Stylized fantasy humanoids when live `3d-asset` is unavailable | Keep `LICENSE-KayKit.txt`; retint materials and attach props via `HumanoidRigController.js` |
+| **5** | **Bundled CC0 fallback** (opt in via `runtimeKits: ["characters-cc0"]` or install `game-kit:characters-cc0` via catalog acquisition to copy `characters/Mage.glb`, `characters/Knight.glb`, and `characters/LICENSE-KayKit.txt` server-side) | Stylized fantasy humanoids when live `3d-asset` is unavailable | Keep `LICENSE-KayKit.txt`; retint materials and attach props via `HumanoidRigController.js` |
 
 **Async job recovery & paths:** Await `3d-asset` / `3d-world` jobs in batch (`wait_all`) and inspect or recover long-running jobs with `status` / `resume` / `retry_save` without creating duplicate paid jobs; reuse the exact `requestId` only on an identical retry. Save completed or imported `.glb` files under `assets/` and load them via relative `./assets/...` paths (never base64).
 

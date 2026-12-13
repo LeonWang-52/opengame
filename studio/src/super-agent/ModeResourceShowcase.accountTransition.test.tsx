@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { designRoutes } from '../../../shared/design-project';
 import type { SuperAgentResourceCatalog } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
 import { clearSuperAgentCache } from './superAgentClient';
@@ -273,6 +274,11 @@ it('loads paginated public design catalog and official brand kits in Cloud Desig
   await act(async () => filterButton('Design Skills')!.click());
   await flush();
   expect(container.textContent).toContain('Guest Design Skill');
+  const expectedCoverUrl = designRoutes.catalogSkillCover('skill-ui-1');
+  const skillCoverImg = container.querySelector<HTMLImageElement>(
+    `.om-sa-showcase-thumb img[src="${expectedCoverUrl}"]`,
+  );
+  expect(skillCoverImg).toBeTruthy();
   expect(resourceRequests).toEqual([]);
 });
 

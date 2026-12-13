@@ -12,6 +12,7 @@ import type {
 } from '../../../shared/web-publish';
 import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { buildLoginUrl, useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -194,7 +195,8 @@ export function WebPublishPopover({
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
-  const showPlayStats = targetKind !== 'motion';
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
+  const showPlayStats = targetKind !== 'motion' && sharePlayStatsEnabled;
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;

@@ -300,6 +300,7 @@ export const V2_ELEMENTS = [
   'prompt',
   'gate',
   'banner',
+  'modal',
   'cta_primary',
   'cta_secondary',
   'sign_in',
@@ -451,12 +452,15 @@ export const V2_ELEMENTS = [
   'manage_api_tokens',
   'cursor_deeplink',
   'card',
+  'open_external',
 ] as const;
 export type V2Element = string;
 
 export const V2_NAV_TARGETS = [
   ...V2_PAGES,
   'external',
+  'nano3',
+  'happywan',
   'none',
 ] as const;
 export type V2NavTarget = string;
@@ -487,6 +491,7 @@ export const V2_OPTION_VALUES = [
   'favorite_remove',
   'close_button',
   'backdrop',
+  'esc',
   'escape_key',
   'manual',
   'other',

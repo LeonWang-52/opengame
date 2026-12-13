@@ -17,7 +17,7 @@ import { isClientCacheEnabled } from '../../utils/clientCacheMode';
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { initializeWorkspaceHistory, workspaceHistoryIndex, writeWorkspaceHistory } from '../../utils/workspaceHistory';
 import { workspacePageHref } from '../workspacePageRouting';
-import { coverUrl, gameApi, genreCovers, genreLabels } from './gameCatalog';
+import { coverUrl, gameApi, genreCovers, genreLabels } from './gameCatalogRuntime';
 import { reportGameAssetClick } from './gameTracking';
 
 /**
@@ -92,7 +92,7 @@ export function useMyGames(active: boolean): MyGames {
 }
 
 // Titles follow Game Studio: the game's own translation, 做同款 drafts and option-only drafts are shown readably.
-import { useGameTitle } from './GameStudio';
+import { useGameTitle } from './useGameTitle';
 
 const statusLabels: Record<GameCard['status'], string> = { draft: 'Waiting for your Agent', building: 'Agent is running', ready: 'Ready to publish', failed: 'Not finished', published: 'Published' };
 

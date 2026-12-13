@@ -9,8 +9,13 @@ A game is an HTML/ESM project mounted read-write in its workspace project direct
 Create a new game project with a concise `prompt`, a supported `genre`, an optional `style`, and a unique `requestId` (reusing the exact `requestId` only on an identical retry):
 
 - Supported `genre` values: `shooter`, `platformer`, `story` (visual novel), `casual`, `racing`, `horror` (defaults to `casual`). Preserve the exact sub-genre and concept in `prompt`.
-- Leave `style` omitted or `null` unless the user requested one of `pixel`, `minimal`, `ascii`, `voxel`, `anime`, `3d`. **Always pass `style: "3d"` on 3D briefs** so vendored Three.js and the five shared 3D runtime kits (`vendor/HumanoidRigController.js`, `vendor/VisualKit.js`, `vendor/VfxKit.js`, `vendor/CollisionProbe.js`, `vendor/GameFeel.js`) are scaffolded.
-- A new single-player project starts with a blank `index.html`. Implement the requested rules, controls, and presentation in this project.
+- Leave `style` omitted or `null` unless the user requested one of `pixel`, `minimal`, `ascii`, `voxel`, `anime`, `3d`. Pass `style: "3d"` on 3D briefs for 3D metadata and kinematics checks.
+- Every new single-player project starts with **only a blank `index.html`** (zero preloaded sample code or libraries). Opt into built-in runtime kits explicitly at project creation via `runtimeKits` — or install them directly onto an existing project on the server via catalog acquisition (`catalogId: "game-kit:<id>"` with `params.projectId`; never fetch or copy-paste kit source code):
+  - `one-hand-input` (`kits/OneHandInput.js`): floating thumb joystick, swipe, tap, and keyboard/mouse fallback.
+  - `safe-audio` (`kits/SafeAudioKit.js`): first-gesture Web Audio unlock, anti-clipping compressor, and hide/blur pause.
+  - `playable-shell` (`kits/PlayableShell.js`): single-master config hydration, MRAID dual-gate lifecycle, and multi-network store CTA.
+  - `three-3d` (`vendor/*`): offline Three.js (`three.module.min.js`, `GLTFLoader.js`, `SkeletonUtils.js`, `BufferGeometryUtils.js`) and 5 shared 3D kits (`VisualKit.js`, `VfxKit.js`, `GameFeel.js`, `CollisionProbe.js`, `HumanoidRigController.js`) with licenses.
+  - `characters-cc0` (`characters/*`): offline CC0 rigged fantasy humanoids (`Knight.glb`, `Mage.glb`) with `LICENSE-KayKit.txt`.
 
 | Path | Responsibility | Editable directly in mounted workspace? |
 |---|---|---|
@@ -18,7 +23,7 @@ Create a new game project with a concise `prompt`, a supported `genre`, an optio
 | `logic.js` | Optional deterministic 6-export rule module (`meta`, `setup`, `validateAction`, `applyAction`, `isGameOver`, `viewFor`, plus optional `referenceRoute`, `summarize`) | Yes |
 | `design/plan.md`, `design/assets.csv` (optional `design/*.md`) | Compact Full Track brief/manifest (skipped on Fast Track; excluded from publish/export) | Yes |
 | `assets/` | Generated or imported project media (images, audio, `.glb`, `assets/cover.png`) | Yes (real files on disk; never base64 binaries) |
-| `vendor/`, `characters/` | Scaffolded runtime libraries & bundled characters (preserve licenses) | Read/reuse (preserve licenses) |
+| `kits/`, `vendor/`, `characters/` | Explicitly installed built-in runtime kits & bundled characters (preserve licenses) | Read/reuse (install server-side via `runtimeKits` or `game-kit:<id>`) |
 | `assets-raw/` | Optional 4K raw masters/working files (excluded from publish/export) | Yes |
 | `game.json`, `trailer/` | Service-owned metadata & trailer outputs | Never edit directly (managed via project metadata and trailer studio actions) |
 
@@ -50,7 +55,7 @@ window.__omGame = {
 - When `phase === 'loading'` (or `#start` is disabled during async GLB/media loading), wait for ready state before interacting or capturing frames; `capture_cover` likewise waits for the playable stage to settle before capturing.
 - **Consolidated sandbox headless Chromium verification:** Drive real keyboard, pointer, or touch inputs matching the game's actual controls (or `window.__omGame.sendAction` to reach key gameplay states), check zero `console.error` / `pageerror` / HTTP 404 responses, verify zero horizontal overflow at `390×844` portrait under peak HUD density, inspect `getStats()` (including `kinematics` on rigged 3D humanoids), and capture at most 3 diagnostic JPEGs (`<= 800 px` wide) covering entry, active gameplay, and end/peak states.
 - **Self-test binding via `validate`:** Await `window.__omGame.runSelfTests()` in headless Chromium and submit the named results to the `validate` verifier via `params.selfTestReport` (`{ outcome: "verified", checks: [{ name, pass, detail? }] }`) so the server binds the playable-source fingerprint. Fix every missing, empty, malformed, throwing, or failing check and rerun before marking the game `"ready"`. If the sandbox browser is genuinely unavailable, report degraded status (`unverified_env`) with the real reason — never claim unrun checks passed.
-- **Cover capture & metadata:** Capture a clean gameplay cover (`1280×720` landscape or `720×1280` portrait) into `assets/cover.png` and register it with the `capture_cover` studio action. Metadata updates enforce `>= 960×540` (16:9 ±5%) covers for landscape games and `>= 540×960` (9:16 ±5%) or `>= 960×540` (16:9 ±5%) covers for portrait games, plus concise `title`, `description`, `controls`, and `zh-CN` `i18n`.
+- **Cover capture & metadata:** Capture a clean gameplay cover (`1280×720` landscape or `720×1280` portrait) into `assets/cover.png` directly from the live rendered game (never run paid image generation solely for the cover) and register it with the `capture_cover` studio action. Metadata updates enforce `>= 960×540` (16:9 ±5%) covers for landscape games and `>= 540×960` (9:16 ±5%) or `>= 960×540` (16:9 ±5%) covers for portrait games, plus concise `title`, `description`, `controls`, and optional `i18n` keyed by BCP-47 locale objects such as `{"zh-CN": {"title": "...", "description": "...", "controls": "..."}}` (never include a `"default"` string key).
 
 ## 4. Workspace Publish, Public Share Status & Bundled Exclusions
 

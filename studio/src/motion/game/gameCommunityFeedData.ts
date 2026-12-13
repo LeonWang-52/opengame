@@ -12,6 +12,30 @@ import type { GameCard } from '../../../../shared/game-contract';
 import { isValidCommunityItem, sanitizeCommunityItem } from '../../../../shared/game-community-contract';
 import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
 import feedData from '../../../../shared/game-community-feed.json';
+import {
+  COMMUNITY_ENTRY_EVENT,
+  clearCommunityEntryTarget,
+  clearCommunityTabRequest,
+  consumeCommunityTabRequest,
+  consumePendingCommunityEntryTarget,
+  requestCommunityFeed,
+  requestCommunityPost,
+  requestCommunityTab,
+  requestCommunityTopic,
+  type CommunityEntryTarget,
+} from './gameCommunityNavigation';
+
+export {
+  COMMUNITY_ENTRY_EVENT,
+  clearCommunityEntryTarget,
+  clearCommunityTabRequest,
+  consumeCommunityTabRequest,
+  requestCommunityFeed,
+  requestCommunityPost,
+  requestCommunityTab,
+  requestCommunityTopic,
+  type CommunityEntryTarget,
+};
 
 import * as shared from '../../../../shared/game-community-feed';
 import type { CommunityFeedFilters, CommunityFeedGamePlatform, CommunityFeedItem, CommunityFeedType, CommunityHotTopic } from '../../../../shared/game-community-feed';
@@ -241,33 +265,8 @@ export function writeLikedCommunityItems(ids: ReadonlySet<string>): void {
   try { setMark(LIKE_KEY, JSON.stringify([...ids])); } catch { /* Private mode: likes last for this page only. */ }
 }
 
-const PENDING_TAB_KEY = 'openmotion.game.community.openTab';
-
-/** Ask the game page to open on the Community tab the next time it shows its templates (used by entries elsewhere). */
-export function requestCommunityTab(): void {
-  try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
-}
-
-let communityTabRequestedAt = Number.NEGATIVE_INFINITY;
-
-/**
- * Whether an entry asked for the Community tab. The request is taken out of storage at once, and the answer stays
- * true for a few seconds: the game page's effect runs more than once while it settles, and every run must agree.
- */
-export function consumeCommunityTabRequest(now = Date.now()): boolean {
-  try {
-    if (globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1') {
-      globalThis.sessionStorage.removeItem(PENDING_TAB_KEY);
-      communityTabRequestedAt = now;
-    }
-  } catch { /* Without storage there is no request to honour. */ }
-  return now - communityTabRequestedAt < 8000;
-}
-
-/** Forget an answered request once the game page is put away, so a later plain visit opens on its default tab. */
-export function clearCommunityTabRequest(): void {
-  communityTabRequestedAt = Number.NEGATIVE_INFINITY;
-}
+// Tab navigation helpers (`requestCommunityTab`, `consumeCommunityTabRequest`, `clearCommunityTabRequest`)
+// are implemented in `./gameCommunityNavigation` and re-exported above so light callers do not pull the JSON feed.
 
 /** Posts to read next: the same topic first, then the same game platform, newest first within each. */
 export function relatedCommunityPosts(item: CommunityFeedItem, items: CommunityFeedItem[] = allItems, limit = 5): CommunityFeedItem[] {
@@ -354,70 +353,19 @@ export function communitySourceIcon(item: CommunityFeedItem): string | null {
   }
 }
 
-const PENDING_ENTRY_KEY = 'openmotion.game.community.openTarget';
-
-/** What an entry elsewhere asked the Community tab to show first: one post's detail, or the feed filtered to one topic. */
-export type CommunityEntryTarget = { postId: string } | { topicId: string };
-
-/** Fired whenever an entry asks for the Community tab, so a feed that stays mounted can follow the new request. */
-export const COMMUNITY_ENTRY_EVENT = 'openmotion:community-entry';
-
-function announceCommunityEntry(): void {
-  try { globalThis.dispatchEvent?.(new Event(COMMUNITY_ENTRY_EVENT)); } catch { /* No window outside the browser. */ }
-}
-
-function requestCommunityEntry(target: CommunityEntryTarget): void {
-  requestCommunityTab();
-  try { globalThis.sessionStorage?.setItem(PENDING_ENTRY_KEY, JSON.stringify(target)); } catch { /* Without storage the entry opens the tab on its feed. */ }
-  announceCommunityEntry();
-}
-
-/** Ask the game page to open on the Community tab with this post's detail showing. */
-export function requestCommunityPost(postId: string): void {
-  requestCommunityEntry({ postId });
-}
-
-/** Ask the game page to open on the Community tab filtered to this hot topic. */
-export function requestCommunityTopic(topicId: string): void {
-  requestCommunityEntry({ topicId });
-}
-
-let communityEntryTarget: CommunityEntryTarget | null = null;
-let communityEntryRequestedAt = 0;
-
 /**
  * The post or topic an entry asked for, or null. Like the tab request, it is taken out of storage at once and the
  * answer stays the same for a few seconds, so a feed that mounts more than once while the page settles agrees with
  * itself. Ids that are not in the feed are dropped.
  */
 export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFeedItem[] = allItems): CommunityEntryTarget | null {
-  try {
-    const raw = globalThis.sessionStorage?.getItem(PENDING_ENTRY_KEY);
-    if (raw) {
-      globalThis.sessionStorage.removeItem(PENDING_ENTRY_KEY);
-      const parsed = JSON.parse(raw) as { postId?: unknown; topicId?: unknown } | null;
-      const postId = typeof parsed?.postId === 'string' ? parsed.postId : null;
-      const topicId = typeof parsed?.topicId === 'string' ? parsed.topicId : null;
-      if (postId && items.some(item => item.id === postId && isDisplayableCommunityItem(item))) communityEntryTarget = { postId };
-      else if (topicId && topicId in communityTopics) communityEntryTarget = { topicId };
-      else communityEntryTarget = null;
-      communityEntryRequestedAt = now;
-    }
-  } catch { /* Without storage, or with a damaged value, there is no target to honour. */ }
-  return communityEntryTarget && now - communityEntryRequestedAt < 4000 ? communityEntryTarget : null;
-}
-
-/** Forget any post or topic an earlier entry asked for, so a plain entry opens the tab on its feed. */
-export function clearCommunityEntryTarget(): void {
-  communityEntryTarget = null;
-  try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
-}
-
-/** A plain entry to the tab (View all): drop any earlier post or topic and tell a mounted feed to show its list. */
-export function requestCommunityFeed(): void {
-  clearCommunityEntryTarget();
-  requestCommunityTab();
-  announceCommunityEntry();
+  return consumePendingCommunityEntryTarget(now, parsed => {
+    const postId = typeof parsed?.postId === 'string' ? parsed.postId : null;
+    const topicId = typeof parsed?.topicId === 'string' ? parsed.topicId : null;
+    if (postId && items.some(item => item.id === postId && isDisplayableCommunityItem(item))) return { postId };
+    if (topicId && topicId in communityTopics) return { topicId };
+    return null;
+  });
 }
 
 /**

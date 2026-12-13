@@ -561,10 +561,15 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
         : null;
     const initialWorkerActive = resolveRenderWorkerActive(job, aliveWorkers);
 
+    const initialArchives =
+      job.state === 'completed'
+        ? await loadExportArchives(deps.db, auth.workspaceId, [job.id])
+        : undefined;
+
     return streamSSE(c, async (stream) => {
       await stream.writeSSE({
         event: 'progress',
-        data: JSON.stringify(formatRenderAttempt(job, aliveWorkers)),
+        data: JSON.stringify(formatRenderAttempt(job, aliveWorkers, initialArchives)),
       });
 
       if (isTerminalState(job.state) || !deps.eventBus || initialWorkerActive === false) {
@@ -614,6 +619,7 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
           ...(sizeBytes !== undefined ? { bytes: sizeBytes, sizeBytes } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(typeof result.sha256 === 'string' ? { sha256: result.sha256 } : {}),
+          ...(evt.state === 'completed' && 'archive' in result ? { archive: result.archive ?? null } : {}),
         };
         const writePromise = stream.writeSSE({ event: 'progress', data: JSON.stringify(mapped) }).catch(() => {});
         if (evt.state && isTerminalState(evt.state)) {
@@ -651,9 +657,13 @@ export function createStudioRenderRoutes(deps: DisklessStudioDeps): Hono<{ Varia
           return true;
         }
         if (isTerminalState(latestJob.state)) {
+          const latestArchives =
+            latestJob.state === 'completed'
+              ? await loadExportArchives(deps.db, auth.workspaceId, [latestJob.id])
+              : undefined;
           await stream.writeSSE({
             event: 'progress',
-            data: JSON.stringify(formatRenderAttempt(latestJob, null)),
+            data: JSON.stringify(formatRenderAttempt(latestJob, null, latestArchives)),
           });
           finishStream();
           return true;

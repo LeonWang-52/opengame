@@ -619,13 +619,22 @@ test('a playable ad may name store pages, other games may not; threshold 0 skips
   const blind=movement(0,{after:{}});assert.equal(blind.passed,false);assert.match(blind.reason,/Missing authoritative/);
 }));
 
-test('single-player 3D racing creates and reuses a blank draft with vendor libraries',()=>fixture(async(_,workspace)=>{
+test('single-player 3D racing stays blank unless runtimeKits opts into three-3d',()=>fixture(async(_,workspace)=>{
   const {service} = await fakeKits(workspace);
   const racing = {...brief, genre: 'racing' as const, style: '3d' as const, prompt: 'Make a 3D racing game'};
-  const {game} = await service.create(racing);
+  const {game: blank3d} = await service.create(racing);
   const {game: flat} = await service.create(brief);
   assert.equal((await service.reuseDraft(flat.id, racing))?.game.id, flat.id);
-  const clean = await service.remix(game.id, { cleanScaffold: true });
+  const cleanBlank = await service.remix(blank3d.id, { cleanScaffold: true });
+  for (const id of [blank3d.id, flat.id, cleanBlank.game.id]) {
+    const detail = await service.detail(id);
+    assert.deepEqual(detail.files.map(file => file.path).filter(file => file !== 'game.json').sort(), ['index.html']);
+    assert.doesNotMatch((await service.read(id,'index.html')).content, /<script|<canvas/i);
+  }
+  const racingWithKit = {...racing, runtimeKits: ['three-3d'] as const};
+  const {game} = await service.create(racingWithKit);
+  assert.equal((await service.reuseDraft(flat.id, racingWithKit))?.game.id, flat.id);
+  const clean = await service.remix(game.id, { cleanScaffold: true, runtimeKits: ['three-3d'] });
   for (const id of [game.id, flat.id, clean.game.id]) {
     const detail = await service.detail(id);
     assert.deepEqual(detail.files.map(file => file.path).filter(file => file !== 'game.json').sort(), ['index.html', 'vendor/three.module.min.js']);
@@ -634,6 +643,99 @@ test('single-player 3D racing creates and reuses a blank draft with vendor libra
   assert.equal(await service.isUntouchedDraft(game.id), true);
   await service.write(game.id, [{ path: 'vendor/three.module.min.js', content: '// edited' }]);
   assert.equal(await service.isUntouchedDraft(game.id), false);
+}));
+
+test('explicit runtimeKits at create, post-create installRuntimeKits, and missing-kit validate hints work without echoing source code',()=>fixture(async(_,workspace)=>{
+  const {service} = await fakeKits(workspace);
+  // Create with explicit portrait runtime kit: files copied on disk, starterKits stays private, untouched until edited.
+  const {game: createdWithKit} = await service.create({
+    ...brief,
+    orientation: 'portrait',
+    runtimeKits: ['one-hand-input'],
+  });
+  assert.equal('starterKits' in createdWithKit, false);
+  assert.equal((await service.read(createdWithKit.id, 'kits/OneHandInput.js')).content, '// touch controls');
+  assert.equal(await service.isUntouchedDraft(createdWithKit.id), true);
+
+  // Blank game referencing missing kits/*, vendor/*, and characters/* gets exact actionable game-kit:* diagnostics.
+  const {game} = await service.create(brief);
+  await service.write(game.id, [
+    { path: 'index.html', content: '<!doctype html><script type="module" src="./kits/PlayableShell.js"></script><script type="module" src="./client.js"></script>' },
+    { path: 'client.js', content: 'import "./kits/OneHandInput.js";\nimport "./vendor/three.module.min.js";\nconst HERO_MODEL = "./characters/Knight.glb";\nconsole.log(HERO_MODEL);' },
+  ]);
+  const missingVal = await service.validate(game.id);
+  assert.equal(missingVal.passed, false);
+  const messages = missingVal.diagnostics.map(d => d.message).join('\n');
+  assert.match(messages, /game-kit:one-hand-input/);
+  assert.match(messages, /game-kit:playable-shell/);
+  assert.match(messages, /game-kit:three-3d/);
+  assert.match(messages, /game-kit:characters-cc0/);
+
+  // Install kits directly on disk: returns metadata only (zero raw source code), bumps visualRevision atomically,
+  // idempotent on retry, and 409 on conflict.
+  const metaBeforeInstall = await service.readMetadata(game.id);
+  const installed = await service.installRuntimeKits(game.id, ['game-kit:one-hand-input', 'three-3d', 'characters-cc0']);
+  assert.equal(installed.projectId, game.id);
+  assert.equal(installed.catalogId, 'game-kit:one-hand-input');
+  assert.deepEqual(installed.kitIds, ['one-hand-input', 'three-3d', 'characters-cc0']);
+  assert.ok(installed.installed.includes('kits/OneHandInput.js'));
+  assert.ok(installed.installed.includes('vendor/three.module.min.js'));
+  assert.ok(installed.installed.includes('characters/marker.txt'));
+  assert.doesNotMatch(JSON.stringify(installed), /touch controls|local three|coop character/);
+  const metaAfterInstall = await service.readMetadata(game.id);
+  assert.notEqual(metaAfterInstall.visualRevision, metaBeforeInstall.visualRevision);
+
+  const repeated = await service.installRuntimeKits(game.id, ['one-hand-input']);
+  assert.deepEqual(repeated.installed, []);
+  assert.deepEqual(repeated.skipped, ['kits/OneHandInput.js']);
+  assert.equal((await service.readMetadata(game.id)).visualRevision, metaAfterInstall.visualRevision);
+
+  // Atomic rollback on local install failure: a metadata commit error rolls back every staged kit file so retry self-heals.
+  const { game: rollbackGame } = await service.create(brief);
+  const storeRef = (service as unknown as { games: { save: (...args: any[]) => Promise<void> } }).games;
+  const origSave = storeRef.save.bind(storeRef);
+  let failNextSave = true;
+  storeRef.save = async (...args: any[]) => {
+    if (failNextSave) {
+      failNextSave = false;
+      throw new Error('simulated metadata commit failure');
+    }
+    return origSave(...args);
+  };
+  try {
+    await assert.rejects(
+      service.installRuntimeKits(rollbackGame.id, ['one-hand-input', 'three-3d']),
+      /simulated metadata commit failure/,
+    );
+    await assert.rejects(service.read(rollbackGame.id, 'kits/OneHandInput.js'), /ENOENT/);
+    await assert.rejects(service.read(rollbackGame.id, 'vendor/three.module.min.js'), /ENOENT/);
+    const healed = await service.installRuntimeKits(rollbackGame.id, ['one-hand-input', 'three-3d']);
+    assert.ok(healed.installed.includes('kits/OneHandInput.js'));
+    assert.ok(healed.installed.includes('vendor/three.module.min.js'));
+
+    // Atomic rollback on reuseDraft with runtimeKits: a metadata commit failure leaves no partial kit files on disk.
+    const { game: reuseRollback } = await service.create(brief);
+    failNextSave = true;
+    await assert.rejects(
+      service.reuseDraft(reuseRollback.id, { ...brief, runtimeKits: ['three-3d', 'one-hand-input'] }),
+      /simulated metadata commit failure/,
+    );
+    await assert.rejects(service.read(reuseRollback.id, 'vendor/three.module.min.js'), /ENOENT/);
+    await assert.rejects(service.read(reuseRollback.id, 'kits/OneHandInput.js'), /ENOENT/);
+    const reused = await service.reuseDraft(reuseRollback.id, { ...brief, runtimeKits: ['three-3d', 'one-hand-input'] });
+    assert.equal(reused?.game.id, reuseRollback.id);
+    assert.equal((await service.read(reuseRollback.id, 'vendor/three.module.min.js')).content, '// local three');
+    assert.equal((await service.read(reuseRollback.id, 'kits/OneHandInput.js')).content, '// touch controls');
+  } finally {
+    storeRef.save = origSave;
+  }
+
+  // Editing an installed kit file prevents silent overwrite on reinstall.
+  await service.write(game.id, [{ path: 'kits/OneHandInput.js', content: '// author customized' }]);
+  await assert.rejects(
+    service.installRuntimeKits(game.id, ['one-hand-input']),
+    (err: any) => err?.status === 409 && err?.code === 'RUNTIME_KIT_CONFLICT',
+  );
 }));
 
 test('portrait drafts stay blank on reuse until the author adds a helper',()=>fixture(async(_,workspace)=>{
@@ -1822,7 +1924,7 @@ test('catalog reports an unreadable game folder instead of failing, and a failed
     await writeFile(path.join(kits,'vendor','source.js'),'export const value = 1;');
     await symlink(path.join(kits,'vendor','source.js'),path.join(kits,'vendor','linked.js'));
     const broken=new GameProjects(workspace,service.templates,kits);
-    await assert.rejects(broken.create({...brief,style:'3d'}));
+    await assert.rejects(broken.create({...brief,style:'3d',runtimeKits:['three-3d']}));
     assert.deepEqual((await service.catalog()).games.map(card=>card.id),[game.id]);
     assert.equal((await service.catalog()).issues?.length,2);
   } finally { await rm(kits,{recursive:true,force:true}); }
@@ -2063,13 +2165,16 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   assert.match(ownRemix.agentInstruction,/Use the OpenDesign Game Studio workflow to remix game/);
 }));
 
-test('3D briefs auto-infer style "3d" and scaffold vendored Three.js unless negated or overridden',()=>fixture(async(_,workspace)=>{
+test('3D briefs auto-infer style "3d" metadata without implicit vendor scaffolding unless runtimeKits opts in',()=>fixture(async(_,workspace)=>{
   const {service}=await fakeKits(workspace);
   for (const prompt of ['雨夜古刹 3D 第三人称武侠 Boss 战', '三维机甲格斗竞技场', 'Three.js desert rally racer', 'Volcano 3D survival runner', 'Piano 3D rhythm stage', 'no 3ds Max, use Three.js']) {
     const {game}=await service.create({prompt,genre:'casual',style:null,setting:null,multiplayer:false});
     assert.equal(game.style,'3d',prompt);
-    assert.equal((await service.read(game.id,'vendor/three.module.min.js')).content,'// local three',prompt);
+    await assert.rejects(service.read(game.id,'vendor/three.module.min.js'),/ENOENT/,prompt);
   }
+  const optedIn=await service.create({prompt:'Three.js desert rally racer',genre:'racing',style:'3d',setting:null,multiplayer:false,runtimeKits:['three-3d']});
+  assert.equal(optedIn.game.style,'3d');
+  assert.equal((await service.read(optedIn.game.id,'vendor/three.module.min.js')).content,'// local three');
   for (const negatedPrompt of [
     '不要3D，做2D像素横版闯关',
     '不要用3D，做一个2D平台跳跃游戏',

@@ -142,6 +142,11 @@ export const mcpScenarios = [animeOpeningScenario, {
   tools: ['openmotion_design_catalog', 'openmotion_design_project', 'openmotion_design_edit'],
   prompt: designBriefPrompt({ scenario: 'deck', brief: 'Design a 10-slide product launch deck with speaker notes and clear metrics.' }),
 }, {
+  id: 'design-apply-system', icon: 'palette-line', title: 'Apply a catalog design system to a project',
+  description: 'Install a catalog design system (DESIGN.md and tokens.css) onto an existing Design Studio project server-side without copying raw CSS, then continue editing from the returned revision.',
+  tools: ['openmotion_design_catalog', 'openmotion_design_project', 'openmotion_design_edit'],
+  prompt: 'Browse catalog design systems with openmotion_design_catalog action=list_design_systems and inspect a chosen system with action=get_design_system. Create or read the target Design project with openmotion_design_project (action=create or action=get), then apply the design system server-side with openmotion_design_project action=apply_design_system passing projectId, designSystemId and expectedRevision (or on Kernel v2, opendesign_asset_write action=acquire_catalog with catalogId="design-system:<id>" and params={projectId, expectedRevision}). Continue editing HTML with openmotion_design_edit action=write using the returned revision.',
+}, {
   id: 'design-iterate', icon: 'chat-1-line', title: 'Iterate a design from element annotations',
   description: 'Mark elements, regions or pen strokes on Desktop, Tablet or Mobile preview in Design Studio, then copy open annotations to your Agent. The Agent edits only the marked scope, saves a new vN version and resolves the comments.',
   tools: ['openmotion_design_comments', 'openmotion_design_edit', 'openmotion_design_project'],

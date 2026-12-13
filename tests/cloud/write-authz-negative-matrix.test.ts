@@ -640,7 +640,7 @@ describe('Write authz negative matrix and /share/game header contract', () => {
       headers: { Cookie: ownerA.cookie },
     });
     assert.equal(shareRes.status, 200);
-    assert.equal(shareRes.headers.get('cache-control'), 'public, max-age=30, stale-while-revalidate=60');
+    assert.equal(shareRes.headers.get('cache-control'), 'public, max-age=30, stale-while-revalidate=60, no-transform');
     assert.equal(shareRes.headers.get('cdn-cache-control'), 'public, max-age=60, stale-while-revalidate=120');
     assert.match(shareRes.headers.get('etag') ?? '', /^"sha256:[a-f0-9]{64}"$/);
     assert.equal(shareRes.headers.get('set-cookie'), null);

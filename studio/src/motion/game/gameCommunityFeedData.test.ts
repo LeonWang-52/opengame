@@ -265,6 +265,10 @@ describe('Community tab request', () => {
       expect(consumeCommunityTabRequest(3_000)).toBe(true);
       clearCommunityTabRequest();
       expect(consumeCommunityTabRequest(4_000)).toBe(false);
+      // Clearing before consumption also removes the pending flag from sessionStorage.
+      requestCommunityTab();
+      clearCommunityTabRequest();
+      expect(consumeCommunityTabRequest(5_000)).toBe(false);
     } finally {
       if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
       else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;

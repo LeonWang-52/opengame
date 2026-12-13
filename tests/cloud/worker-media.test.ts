@@ -4524,6 +4524,7 @@ describe('worker-media: export_archive (OPEND-6767)', () => {
     exportRow?: Record<string, unknown> | null;
     bytes?: Buffer;
     streamError?: Error;
+    isFinalAttempt?: boolean;
   }) {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-archive-'));
     const storage = new InMemoryStorage();
@@ -4568,6 +4569,7 @@ describe('worker-media: export_archive (OPEND-6767)', () => {
         eventBus: { publish: async () => 1 },
         logger: SILENT_LOGGER,
         workerId: 'media-test-archive',
+        isFinalAttempt: options.isFinalAttempt,
         tmpBaseDir: tmpRoot,
         probeMedia: async () => ({
           modality: 'video',
@@ -4643,7 +4645,9 @@ describe('worker-media: export_archive (OPEND-6767)', () => {
       outputName: 'launch-film.mp4',
     } } });
     try {
-      await assert.rejects(() => ctx.run(), { code: 'ASSET_TOO_LARGE', status: 413 });
+      await assert.rejects(() => ctx.run(), (err: unknown) => (
+        err instanceof Error && err.name === 'UnrecoverableError' && (err as { code?: string; status?: number }).code === 'ASSET_TOO_LARGE' && (err as { status?: number }).status === 413
+      ));
       assert.deepEqual(
         ctx.updates.map((values) => [values.state, values.errorCode, values.failureStage]),
         [['failed', 'ASSET_TOO_LARGE', 'export_archive']],
@@ -4660,7 +4664,9 @@ describe('worker-media: export_archive (OPEND-6767)', () => {
       streamError: new CloudError('INVALID_ARGUMENT', 'Object exceeds maximum size', { status: 413 }),
     });
     try {
-      await assert.rejects(() => ctx.run(), { code: 'ASSET_TOO_LARGE', status: 413 });
+      await assert.rejects(() => ctx.run(), (err: unknown) => (
+        err instanceof Error && err.name === 'UnrecoverableError' && (err as { code?: string; status?: number }).code === 'ASSET_TOO_LARGE' && (err as { status?: number }).status === 413
+      ));
       const failed = ctx.updates.at(-1);
       assert.deepEqual([failed?.state, failed?.errorCode, failed?.failureStage], ['failed', 'ASSET_TOO_LARGE', 'export_archive']);
       assert.equal(ctx.inserts.length, 0);
@@ -4671,14 +4677,34 @@ describe('worker-media: export_archive (OPEND-6767)', () => {
 
   it('refuses an export that is not completed or was deleted', async () => {
     for (const exportRow of [{ state: 'running' }, { deletedAt: new Date() }, null]) {
-      const ctx = await runArchive({ exportRow });
+      const ctx = await runArchive({ exportRow, isFinalAttempt: false });
       try {
-        await assert.rejects(() => ctx.run(), { code: 'EXPORT_NOT_FOUND' });
+        await assert.rejects(() => ctx.run(), (err: unknown) => (
+          err instanceof Error && err.name === 'UnrecoverableError' && (err as { code?: string }).code === 'EXPORT_NOT_FOUND'
+        ));
         assert.equal(ctx.updates.at(-1)?.state, 'failed');
         assert.equal(ctx.inserts.length, 0);
       } finally {
         await rm(ctx.tmpRoot, { recursive: true, force: true });
       }
+    }
+  });
+
+  it('keeps the archive job queued on transient errors while BullMQ retries remain', async () => {
+    const ctx = await runArchive({
+      streamError: new CloudError('STORAGE_ERROR', 'transient S3 timeout', { status: 503 }),
+      isFinalAttempt: false,
+    });
+    try {
+      await assert.rejects(() => ctx.run(), (err: unknown) => (
+        err instanceof Error && err.name !== 'UnrecoverableError'
+      ));
+      const lastUpdate = ctx.updates.at(-1);
+      assert.equal(lastUpdate?.state, 'queued');
+      assert.equal(lastUpdate?.terminalAt, undefined);
+      assert.equal(ctx.inserts.length, 0);
+    } finally {
+      await rm(ctx.tmpRoot, { recursive: true, force: true });
     }
   });
 });

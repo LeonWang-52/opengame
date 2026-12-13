@@ -1,6 +1,6 @@
 import type { StudioDestination, StudioScene } from './creativeStudios';
 import { archivedSkillPoster, motionSkills } from './skillCatalog';
-import lunar from './scene-art/apollo-11.jpg';
+import lunar from './scene-art/apollo-11.webp';
 import speakerRoom from './scene-art/speaker-room.webp';
 import speakerStudio from './scene-art/speaker-studio.webp';
 import soundtrackCover from './scene-art/ambient-piano.webp';

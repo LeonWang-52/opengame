@@ -78,4 +78,10 @@ describe('Studio UI layout regressions', () => {
     expect(narrowDockBlock?.[1]).toContain('.om-dock-actions');
     expect(narrowDockBlock?.[1]).toContain('width: 100%;');
   });
+
+  it('compensates the Explore arcade hero height when the campaign banner is mounted inside .om-app-shell (#986)', () => {
+    const heroCss = readStudioCss('./ExploreYearEndArcadeHero.module.css');
+    expect(heroCss).toContain(':global(.om-app-shell:has(> [data-bf-top-banner="true"])) .hero');
+    expect(heroCss).toContain('min-height: 390px;');
+  });
 });

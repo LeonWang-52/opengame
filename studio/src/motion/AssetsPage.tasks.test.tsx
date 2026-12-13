@@ -14,8 +14,8 @@ vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string, values?: { 
 vi.mock('./ResizablePane', () => ({ ResizablePane: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('./assetClient', () => ({ assetRequest: vi.fn(), uploadLibraryAsset: vi.fn() }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: vi.fn() }));
-vi.mock('./game/gameCatalog', async importOriginal => {
-  const actual = await importOriginal<typeof import('./game/gameCatalog')>();
+vi.mock('./game/gameCatalogRuntime', async importOriginal => {
+  const actual = await importOriginal<typeof import('./game/gameCatalogRuntime')>();
   return { ...actual, gameApi: { ...actual.gameApi, catalog: async () => ({ games: [] }) } };
 });
 vi.mock('./AssetComposer', () => ({ AssetComposer: (props: ComponentProps<typeof AssetComposer>) => {

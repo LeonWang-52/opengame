@@ -4,7 +4,10 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 import type { Database } from '../../src/db/client.ts';
-import { buildExportArchiveJobId } from '../../src/infra/queues.ts';
+import {
+  EXPORT_ARCHIVE_JOB_OPTIONS,
+  buildExportArchiveJobId,
+} from '../../src/infra/queues.ts';
 import { createExportRoutes } from '../../src/routes/exports.ts';
 import type { ExportService } from '../../src/services/export-service.ts';
 import {
@@ -100,6 +103,7 @@ describe('export archive: requestExportArchive', () => {
     assert.notEqual(exportArchiveJobId(EXPORT_V1), EXPORT_V1);
     assert.notEqual(exportArchiveJobId(EXPORT_V1), exportArchiveJobId(EXPORT_V2));
     assert.equal(buildExportArchiveJobId('abc'), 'exportarchive__abc');
+    assert.deepEqual(EXPORT_ARCHIVE_JOB_OPTIONS, { attempts: 8, backoff: { type: 'exponential', delay: 30_000 } });
   });
 
   it('records a queued archive job and queues the media worker under the derived job ID', async () => {
@@ -171,6 +175,18 @@ describe('export archive: requestExportArchive', () => {
     const { queues } = recordingQueue();
     const status = await requestExportArchive({ db, queues }, { workspaceId: WID, exportJobId: EXPORT_V1 });
     assert.equal(status.state, 'running');
+  });
+
+  it('reports the stored state without re-queueing a permanent ASSET_TOO_LARGE failure', async () => {
+    const oversized = archiveRow('failed', { errorCode: 'ASSET_TOO_LARGE', errorMessage: 'exceeds 500 MB' });
+    const { db, updates } = fakeDb([[oversized]]);
+    const { queues, enqueued } = recordingQueue();
+    const status = await requestExportArchive({ db, queues }, { workspaceId: WID, exportJobId: EXPORT_V1 });
+
+    assert.equal(status.state, 'failed');
+    assert.equal(status.errorCode, 'ASSET_TOO_LARGE');
+    assert.equal(updates.length, 0);
+    assert.equal(enqueued.length, 0);
   });
 
   it('resets a failed save to queued, clears the error and queues it again', async () => {

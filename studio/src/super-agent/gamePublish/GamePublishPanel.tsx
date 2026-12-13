@@ -1,4 +1,5 @@
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { useCloudFeatureEnabled } from '../../utils/cloudFeatures';
 import { downloadPackage } from './gamePackage';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -59,17 +60,19 @@ export function GamePublishPanel({
 }) {
   const { t, locale, localeExplicit } = useI18n();
   const { account, error: accountError } = useAccountSummary();
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
   const session = useGamePublishSession(artifactId);
   const [localShareStatus, setLocalShareStatus] = useState<WebPublishStatusResponse | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const [showChinaPlatforms, setShowChinaPlatforms] = useState(false);
+  const initialShareFetchKeyRef = useRef<string | null>(null);
 
   const effectiveShareStatus = shareStatus !== undefined ? shareStatus : localShareStatus;
   const cardNeedsSignIn = effectiveShareStatus
     ? !effectiveShareStatus.accountSignedIn
     : Boolean(account && account.state !== 'signed-in');
   const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(
-    artifactId, onNotify, 'game_publish_panel_signin', Boolean(session?.link && !onOpenShare && cardNeedsSignIn &&
+    artifactId, onNotify, 'game_publish_panel_signin', Boolean(sharePlayStatsEnabled && session?.link && !onOpenShare && cardNeedsSignIn &&
       (effectiveShareStatus?.active?.status !== 'published' || !effectiveShareStatus.active.url)),
   );
   const onShareStatusChangeRef = useRef(onShareStatusChange);
@@ -84,7 +87,12 @@ export function GamePublishPanel({
 
   useEffect(() => {
     setLocalShareStatus(null);
+    initialShareFetchKeyRef.current = null;
   }, [session?.gameId]);
+
+  useEffect(() => {
+    if (!session?.open) initialShareFetchKeyRef.current = null;
+  }, [session?.open]);
 
   useEffect(() => {
     if (!session?.link || !session.linkUrl || effectiveShareStatus?.active?.status === 'published') return;
@@ -102,6 +110,29 @@ export function GamePublishPanel({
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [effectiveShareStatus?.active?.status, session?.gameId, session?.gameTitle, session?.link, session?.linkUrl, session?.revision]);
+
+  // When GameShareStatsCard is hidden (e.g. Cloud mode), hydrate cached share status once
+  // on panel open so OpenDesignChoice still reflects already-published or stopped links.
+  const hasShareStatus = effectiveShareStatus !== null;
+  useEffect(() => {
+    if (sharePlayStatsEnabled || !session?.open || !session?.link || session.linkUrl || hasShareStatus) return;
+    if (typeof webPublishClient.getStatus !== 'function') return;
+    const fetchKey = `${session.gameId}:${session.revision ?? ''}`;
+    if (initialShareFetchKeyRef.current === fetchKey) return;
+    initialShareFetchKeyRef.current = fetchKey;
+    let cancelled = false;
+    void webPublishClient.getStatus('game', session.gameId, {
+      title: session.gameTitle,
+      ...(session.revision ? { revision: session.revision } : {}),
+      refresh: false,
+    }).then(next => {
+      if (!cancelled) {
+        if (onShareStatusChangeRef.current) onShareStatusChangeRef.current(next);
+        else setLocalShareStatus(next);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [hasShareStatus, session?.gameId, session?.gameTitle, session?.link, session?.linkUrl, session?.open, session?.revision, sharePlayStatsEnabled]);
 
   useEffect(() => {
     setCoverFailed(false);
@@ -248,7 +279,7 @@ export function GamePublishPanel({
           </div>
         </div>
         <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} onNotify={onNotify} revision={session.revision} />
-        {session.link && (
+        {sharePlayStatsEnabled && session.link && (
           <GameShareStatsCard
             gameId={session.gameId}
             gameTitle={session.gameTitle}

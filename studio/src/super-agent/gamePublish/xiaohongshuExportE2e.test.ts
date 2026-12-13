@@ -127,6 +127,7 @@ describe('Xiaohongshu Mini Tool /export?bundle=es2017 end-to-end packaging', () 
         prompt: '3D Three.js Cube',
         genre: 'casual',
         multiplayer: false,
+        runtimeKits: ['three-3d'],
       });
       await games.write(game3d.id, [
         {

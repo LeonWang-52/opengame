@@ -22,7 +22,7 @@ import {
   styleLabels,
 } from './game/gameCatalog';
 import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
-import { clearCommunityTabRequest } from './game/gameCommunityFeedData';
+import { clearCommunityTabRequest } from './game/gameCommunityNavigation';
 import leaderboardTrophy from './game/art/leaderboard-trophy.webp';
 import { bundledMarketTrendsSnapshot, detectDefaultTrendRegion, type MarketTrendRegion } from './game/gameMarketTrends';
 import { gamePreviewUrl } from './game/gamePreviewUrl';

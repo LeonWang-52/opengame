@@ -602,3 +602,160 @@ test('SuperAgentConversations normalizes create/update intents and guards proces
     await service.close();
   }
 }));
+
+test('Cloud Pilot remote event stream resets thinking phase, upgrades draft tool metadata, strips JSON summaries, and avoids coding downgrade (OPEND-6920)', () => fixture(async store => {
+  const phase1 = new Phase1Service(store);
+  const service = new SuperAgentConversations(store);
+  const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => phase1 };
+
+  const chat = await service.create({ engine: 'pilot', runtimeId: 'service:pilot', intent: 'chat' });
+  chat.messages.push({ id: 'u1', role: 'user', text: 'Build an interactive tile-matching experience', createdAt: Date.now() - 2000 });
+  const active: any = {
+    chat,
+    stopped: false,
+    stage: 'turn',
+    runtimeId: 'service:pilot',
+    inFlightTools: new Set(),
+    approvals: new Map(),
+    done: Promise.resolve(),
+    finish: () => {},
+    timer: setTimeout(() => {}, 60_000),
+    writes: Promise.resolve(),
+    turnStartedAt: Date.now() - 2000,
+    turnIndex: 1,
+    isResume: false,
+    runtime,
+    attachedDesignComments: [],
+  };
+  clearTimeout(active.timer);
+
+  try {
+    const { handle } = (service as any).runEventHandler(active, runtime);
+
+    // 1. Streaming commentary settles back to thinking when no tool is running yet
+    await handle({ type: 'message.delta', messageId: 'p:0', delta: 'Planning the build.' });
+    assert.equal(active.chat.turnActivity?.phase, 'streaming');
+    await handle({ type: 'message.complete', messageId: 'p:0', text: 'Planning the build.', phase: 'commentary' });
+    assert.equal(active.chat.turnActivity?.phase, 'thinking');
+    assert.equal(active.chat.messages.find((m: any) => m.id === 'p:0')?.phase, 'commentary');
+
+    // 2. Empty-args draft tool.started upgrades label, category, and inputPreview once args hydrate and finish
+    await handle({ type: 'tool.started', callId: 'c-create', tool: 'opendesign_project_write' });
+    const draftCard = active.chat.messages.find((m: any) => m.id === 'tool:c-create')?.toolEvent;
+    assert.equal(draftCard?.label, 'Updated project');
+    assert.equal(active.chat.turnActivity?.phase, 'tool');
+
+    await handle({
+      type: 'tool.started',
+      callId: 'c-create',
+      tool: 'opendesign_project_write',
+      args: { studio: 'game', action: 'create', prompt: 'Tile match' },
+    });
+    const hydratedCard = active.chat.messages.find((m: any) => m.id === 'tool:c-create')?.toolEvent;
+    assert.equal(hydratedCard?.label, 'Created interactive game project');
+    assert.equal(hydratedCard?.startedAt, draftCard?.startedAt, 'hydrating args preserves original startedAt');
+    assert.equal(active.chat.turnActivity?.label, 'Created interactive game project');
+
+    await handle({
+      type: 'tool.finished',
+      callId: 'c-create',
+      tool: 'opendesign_project_write',
+      args: { studio: 'game', action: 'create', prompt: 'Tile match' },
+      ok: true,
+      output: { ok: true, game: { id: 'g-tile', title: 'Tile Match' } },
+      summary: '{"ok":true,"game":{"id":"g-tile","title":"Tile Match"}}',
+    });
+    const finishedCreate = active.chat.messages.find((m: any) => m.id === 'tool:c-create')?.toolEvent;
+    assert.equal(finishedCreate?.label, 'Created interactive game project');
+    assert.equal(finishedCreate?.summary, 'Tile Match', 'human summary beats raw JSON summary');
+    assert.equal(active.chat.turnActivity?.phase, 'thinking', 'last finished tool resets activity phase to thinking');
+    assert.equal(active.chat.turnActivity?.activeToolName, undefined);
+    assert.equal(active.chat.turnActivity?.label, undefined);
+
+    // 3. Concurrent tools keep phase='tool' until the last running tool finishes, and capture_cover upgrades category
+    await handle({ type: 'tool.started', callId: 'c-cover', tool: 'opendesign_studio_action' });
+    await handle({ type: 'tool.started', callId: 'c-bash', tool: 'bash' });
+    await handle({
+      type: 'tool.finished',
+      callId: 'c-cover',
+      tool: 'opendesign_studio_action',
+      args: { studio: 'game', action: 'capture_cover', projectId: 'g-tile' },
+      ok: true,
+      output: { ok: true },
+    });
+    assert.equal(active.chat.messages.find((m: any) => m.id === 'tool:c-cover')?.toolEvent?.label, 'Captured game cover');
+    assert.equal(active.chat.messages.find((m: any) => m.id === 'tool:c-cover')?.toolEvent?.category, 'file_write');
+    assert.equal(active.chat.turnActivity?.phase, 'tool', 'sibling running tool keeps phase=tool');
+
+    await handle({
+      type: 'tool.finished',
+      callId: 'c-bash',
+      tool: 'bash',
+      args: { command: 'node verify.mjs' },
+      ok: true,
+      output: 'All checks passed',
+      summary: 'All checks passed',
+    });
+    assert.equal(active.chat.messages.find((m: any) => m.id === 'tool:c-bash')?.toolEvent?.command, 'node verify.mjs');
+    assert.equal(active.chat.turnActivity?.phase, 'thinking');
+
+    // Bracketed error prefixes must not be mistaken for raw JSON arrays
+    await handle({
+      type: 'tool.finished',
+      callId: 'c-media-err',
+      tool: 'generate_media',
+      ok: false,
+      output: '[media_error:quota] Out of credit',
+      summary: '[media_error:quota] Out of credit',
+    });
+    assert.equal(
+      active.chat.messages.find((m: any) => m.id === 'tool:c-media-err')?.toolEvent?.summary,
+      '[media_error:quota] Out of credit',
+    );
+
+    // 4. Cloud Pilot sandbox bash/edit_file must never downgrade a neutral cloud chat into 'coding'
+    const neutralPilotChat = await service.create({ engine: 'pilot', runtimeId: 'service:pilot', intent: 'chat' });
+    neutralPilotChat.messages.push({ id: 'u-n1', role: 'user', text: 'Create something interactive', createdAt: Date.now() - 1000 });
+    const neutralActive: any = { ...active, chat: neutralPilotChat, writes: Promise.resolve(), persistTimer: undefined };
+    const { handle: handleNeutral } = (service as any).runEventHandler(neutralActive, runtime);
+    await handleNeutral({ type: 'tool.started', callId: 'n-bash', tool: 'bash' });
+    await handleNeutral({
+      type: 'tool.finished',
+      callId: 'n-bash',
+      tool: 'bash',
+      args: { command: 'ls /workspace/projects' },
+      ok: true,
+      output: 'index.html',
+      summary: 'index.html',
+    });
+    await handleNeutral({
+      type: 'tool.finished',
+      callId: 'n-edit',
+      tool: 'edit_file',
+      args: { path: 'index.html', old_string: 'a', new_string: 'b' },
+      ok: true,
+      output: 'ok',
+    });
+    assert.equal(neutralActive.chat.intent, 'chat');
+    assert.equal(inferSuperAgentIntent(neutralActive.chat), 'chat');
+
+    // Explicit coding mode on Pilot still stays coding
+    assert.equal(
+      inferSuperAgentIntent({
+        intent: 'coding',
+        engine: 'pilot',
+        runtimeId: 'service:pilot',
+        artifacts: [],
+        messages: [{ id: 'u-code', role: 'user', text: 'Debug parser', mode: 'coding', createdAt: 1 }],
+      }),
+      'coding',
+    );
+
+    if (active.persistTimer) clearTimeout(active.persistTimer);
+    if (neutralActive.persistTimer) clearTimeout(neutralActive.persistTimer);
+    await active.writes.catch(() => {});
+    await neutralActive.writes.catch(() => {});
+  } finally {
+    await service.close();
+  }
+}));

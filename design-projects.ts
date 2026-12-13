@@ -24,7 +24,11 @@ import { runtimeEnv } from './shared/runtime-env.ts';
 import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
-import { designCatalog } from './shared/design-catalog.ts';
+import {
+  buildDesignSystemMcpDetail,
+  buildDesignTemplateMcpDetail,
+  designCatalog,
+} from './shared/design-catalog.ts';
 import { designMimeFor, designPreviewHeaders, injectThumbPerfGuard, serveDesignCatalog, thumbScrollY } from './shared/design-catalog-http.ts';
 import {
   analyzeChangePreservation,
@@ -2234,6 +2238,113 @@ export class DesignProjects {
         ...(preservationWarnings.length > 0 ? { preservationWarnings } : {}),
       };
     }));
+  }
+
+  /**
+   * Apply a catalog Design System (`DESIGN.md` + `tokens.css`) directly to an existing Design project
+   * (on local disk or Cloud Shelf) without passing raw CSS/markdown bytes through LLM context.
+   * Preserves existing user-authored entry HTML content while idempotently ensuring `./tokens.css` is linked.
+   */
+  async applyDesignSystem(
+    id: string,
+    designSystemId: string,
+    opts: {
+      requestId?: string;
+      expectedRevision?: string;
+      source?: 'agent' | 'manual';
+    } = {},
+    origin = '',
+  ): Promise<{
+    project: DesignProjectDetail;
+    version: DesignVersion;
+    designSystemId: string;
+    files: string[];
+    linkedEntry: string | null;
+    revision: string;
+  }> {
+    const pid = validateId(id);
+    const sysId = typeof designSystemId === 'string' ? designSystemId.trim() : '';
+    const system = sysId ? designCatalog().system(sysId) : null;
+    if (!system) throw new DesignError('NOT_FOUND', `Design system ${designSystemId} not found`);
+
+    const execute = async () => {
+      const stored = await this.stored(pid, { trashed: false });
+      const current = opts.expectedRevision !== undefined
+        ? await this.expectRevision(stored, opts.expectedRevision)
+        : await this.files.snapshot(stored);
+
+      const puts = new Map<string, Buffer>();
+      puts.set('DESIGN.md', Buffer.from(system.designMd, 'utf8'));
+
+      let linkedEntry: string | null = null;
+      if (system.tokensCss !== null) {
+        puts.set('tokens.css', Buffer.from(system.tokensCss, 'utf8'));
+        const entry = this.resolveEntryPath(stored.entry, current.files.map(f => f.path)) ?? stored.entry;
+        const entryFile = entry ? cleanDesignPath(entry) : null;
+        if (entryFile && fileKind(entryFile) === 'html' && current.files.some(f => f.path === entryFile)) {
+          const rawEntry = await this.files.read(stored, entryFile);
+          if (rawEntry !== null) {
+            const rawHtml = rawEntry.toString('utf8');
+            const cssFiles = new Map<string, string>();
+            for (const file of current.files) {
+              if (fileKind(file.path) !== 'css' || file.size > 512 * 1024) continue;
+              const cssBytes = await this.files.read(stored, file.path).catch(() => null);
+              if (cssBytes) cssFiles.set(file.path, cssBytes.toString('utf8'));
+            }
+            const tokensHref = tokensCssHrefForEntry(entryFile, 'tokens.css');
+            const linkedHtml = injectTokensStylesheetLink(rawHtml, tokensHref, entryFile, 'tokens.css', cssFiles);
+            linkedEntry = entryFile;
+            if (linkedHtml !== rawHtml) {
+              puts.set(entryFile, Buffer.from(linkedHtml, 'utf8'));
+            }
+          }
+        }
+      }
+
+      const existingPaths = new Set(current.files.map(f => f.path));
+      let addedCount = 0;
+      for (const rel of puts.keys()) {
+        if (!existingPaths.has(rel)) addedCount += 1;
+      }
+      if (current.files.length + addedCount > MAX_FILES) {
+        throw new DesignError('INVALID_ARGUMENT', 'Project exceeds file count limit');
+      }
+
+      const commitKey = `apply-ds:${pid}:${opts.requestId ?? randomUUID()}`;
+      const next = await this.files.commit(stored, {
+        basis: current.revision,
+        puts,
+        deletes: [],
+        requestKey: commitKey,
+      });
+      stored.designSystemId = system.id;
+      stored.updatedAt = Date.now();
+      await this.records.save(stored);
+      const version = await this.appendVersion(stored, next, {
+        source: opts.source ?? 'agent',
+        summary: `Applied design system ${system.id}`,
+        entry: stored.entry,
+      });
+      return {
+        project: await this.hydrate(stored, origin, next),
+        version,
+        designSystemId: system.id,
+        files: [...puts.keys()],
+        linkedEntry,
+        revision: next.revision,
+      };
+    };
+
+    return this.lock(() => (
+      opts.requestId
+        ? this.idempotent(
+            `apply-ds:${pid}`,
+            opts.requestId,
+            { designSystemId: system.id, expectedRevision: opts.expectedRevision },
+            execute,
+          )
+        : execute()
+    ));
   }
 
   async importBinaryFile(id: string, input: {
@@ -4643,10 +4754,15 @@ export async function dispatchDesignTool(
       case 'list_templates': return catalog.templates({ scenario: normalizeDesignScenario(args.scenario) ?? args.scenario, q: args.q, limit: args.limit, cursor: args.cursor });
       case 'get_template': {
         if (!args.id) throw new DesignError('INVALID_ARGUMENT', 'id is required');
-        const detail = catalog.template(args.id);
-        if (!detail) throw new DesignError('NOT_FOUND', `Design template ${args.id} not found`);
-        const entryContent = await readFile(path.join(detail.dir, detail.entry), 'utf8').catch(() => null);
-        return { template: detail, entryContent };
+        const referencePath = typeof args.referencePath === 'string' && args.referencePath.trim()
+          ? args.referencePath.trim()
+          : undefined;
+        const lookup = buildDesignTemplateMcpDetail(catalog, args.id, referencePath, { hintStyle: 'phase1' });
+        if (lookup.kind === 'not_found') throw new DesignError('NOT_FOUND', `Design template ${args.id} not found`);
+        if (lookup.kind === 'reference_not_found') {
+          throw new DesignError('NOT_FOUND', `Design template file ${args.id}/${lookup.referencePath} not found`);
+        }
+        return lookup.payload;
       }
       case 'list_skills': return { skills: catalog.skills({ scenario: normalizeDesignScenario(args.scenario) ?? args.scenario, q: args.q }) };
       case 'get_skill': {
@@ -4663,9 +4779,15 @@ export async function dispatchDesignTool(
       case 'list_design_systems': return { systems: catalog.systems({ q: args.q, category: args.category }) };
       case 'get_design_system': {
         if (!args.id) throw new DesignError('INVALID_ARGUMENT', 'id is required');
-        const detail = catalog.system(args.id);
-        if (!detail) throw new DesignError('NOT_FOUND', `Design system ${args.id} not found`);
-        return { system: detail };
+        const referencePath = typeof args.referencePath === 'string' && args.referencePath.trim()
+          ? args.referencePath.trim()
+          : undefined;
+        const lookup = buildDesignSystemMcpDetail(catalog, args.id, referencePath, { hintStyle: 'phase1' });
+        if (lookup.kind === 'not_found') throw new DesignError('NOT_FOUND', `Design system ${args.id} not found`);
+        if (lookup.kind === 'reference_not_found') {
+          throw new DesignError('NOT_FOUND', `Design system file ${args.id}/${lookup.referencePath} not found`);
+        }
+        return lookup.payload;
       }
       case 'get_craft': {
         if (!args.id) return { craft: catalog.craft() };
@@ -4690,6 +4812,31 @@ export async function dispatchDesignTool(
       case 'get': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         return { project: await service.get(args.projectId, origin) };
+      }
+      case 'apply_design_system': {
+        if (!args.projectId || !args.designSystemId) {
+          throw new DesignError('INVALID_ARGUMENT', 'projectId and designSystemId are required');
+        }
+        const applied = await service.applyDesignSystem(
+          args.projectId,
+          args.designSystemId,
+          {
+            requestId: args.requestId || randomUUID(),
+            ...(typeof args.expectedRevision === 'string' && args.expectedRevision.trim()
+              ? { expectedRevision: args.expectedRevision.trim() }
+              : {}),
+            source: 'agent',
+          },
+          origin,
+        );
+        return {
+          projectId: applied.project.id,
+          designSystemId: applied.designSystemId,
+          files: applied.files,
+          linkedEntry: applied.linkedEntry,
+          revision: applied.revision,
+          versionLabel: applied.version.label,
+        };
       }
       case 'rename': {
         if (!args.projectId || !args.title) throw new DesignError('INVALID_ARGUMENT', 'projectId and title are required');

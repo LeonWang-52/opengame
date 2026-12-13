@@ -15,6 +15,7 @@ import {
   loudnessMeasureArgs,
   parseEbur128Summary,
 } from '@hyperframes/studio-server/loudness';
+import { UnrecoverableError } from 'bullmq';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import sharp, { type OverlayOptions } from 'sharp';
 import { resolveBrandAddresses } from '../../gateway/brand-network.ts';
@@ -448,6 +449,8 @@ export interface MediaIngestDeps {
   /** Library files in Shelf (OPEND-6234); required for library uploads, thumbnails of them and `shelf_index`. */
   readonly library?: LibraryFileStore | null;
   readonly allowDohFakeIpFallback?: boolean;
+  /** False while BullMQ still has retries left for this job; transient failures keep the job queued instead of failed. */
+  readonly isFinalAttempt?: boolean;
   readonly tmpBaseDir?: string;
   readonly probeMedia?: (filePath: string) => Promise<ProbedMediaInfo>;
   readonly fetchPublicUrlToFile?: (
@@ -1264,14 +1267,26 @@ async function promoteFileToLibraryOrProject(
         status: 400,
       });
     }
-    libraryLocation = await requireLibrary(deps).put({
-      workspaceId: params.workspaceId,
-      assetId: libraryAssetId!,
-      versionId: libraryVersionId!,
-      filename: `media.${probed.extension}`,
-      body: await readFile(params.filePath),
-      contentType: mimeType,
-    });
+    const library = requireLibrary(deps);
+    libraryLocation = library.putFile
+      ? await library.putFile({
+          workspaceId: params.workspaceId,
+          assetId: libraryAssetId!,
+          versionId: libraryVersionId!,
+          filename: `media.${probed.extension}`,
+          filePath: params.filePath,
+          sha256,
+          sizeBytes,
+          contentType: mimeType,
+        })
+      : await library.put({
+          workspaceId: params.workspaceId,
+          assetId: libraryAssetId!,
+          versionId: libraryVersionId!,
+          filename: `media.${probed.extension}`,
+          body: await readFile(params.filePath),
+          contentType: mimeType,
+        });
   } else {
     await uploadCasBlobs();
   }
@@ -2109,20 +2124,34 @@ export async function handleExportArchiveJob(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Saving the export to the library failed';
     const errorCode = isCloudError(error) ? error.code : 'EXPORT_ARCHIVE_FAILED';
+    const isPermanent = errorCode === 'ASSET_TOO_LARGE' || errorCode === 'EXPORT_NOT_FOUND' || errorCode === 'NOT_FOUND';
+    const willRetry = !isPermanent && deps.isFinalAttempt === false;
     const now = new Date();
     try {
       await deps.db
         .update(jobs)
         .set(
-          asUpdate(jobs, {
-            state: 'failed',
-            stage: 'failed',
-            failureStage: 'export_archive',
-            errorCode,
-            errorMessage: message,
-            terminalAt: now,
-            updatedAt: now,
-          }),
+          asUpdate(
+            jobs,
+            willRetry
+              ? {
+                  // Keep the job queued while BullMQ backs off so Studio keeps showing "Saving to Assets…" and polling.
+                  state: 'queued',
+                  stage: 'export_archive',
+                  errorCode,
+                  errorMessage: message,
+                  updatedAt: now,
+                }
+              : {
+                  state: 'failed',
+                  stage: 'failed',
+                  failureStage: 'export_archive',
+                  errorCode,
+                  errorMessage: message,
+                  terminalAt: now,
+                  updatedAt: now,
+                },
+          ),
         )
         .where(
           and(
@@ -2133,6 +2162,13 @@ export async function handleExportArchiveJob(
         );
     } catch {
       // Keep the original error; the queue retry or a later save request records the failure again.
+    }
+    // Permanent failures cannot succeed on retry; stop BullMQ from burning the ~1h retry window.
+    if (isPermanent) {
+      throw Object.assign(new UnrecoverableError(message), {
+        code: errorCode,
+        ...(isCloudError(error) ? { status: error.status } : {}),
+      });
     }
     throw error;
   } finally {
@@ -3944,15 +3980,25 @@ export async function handleLibraryCopyJob(
 
     const assetId = deterministicUuid(`library-copy:${payload.sourceId}:asset`);
     const versionId = deterministicUuid(`library-copy:${payload.sourceId}:version`);
-    // Like a library upload, Shelf takes the whole file in one request.
-    const location = await library.put({
-      workspaceId: payload.workspaceId,
-      assetId,
-      versionId,
-      filename: `media.${probed.extension}`,
-      body: await readFile(localFile),
-      contentType: probed.mimeType,
-    });
+    const location = library.putFile
+      ? await library.putFile({
+          workspaceId: payload.workspaceId,
+          assetId,
+          versionId,
+          filename: `media.${probed.extension}`,
+          filePath: localFile,
+          sha256: payload.sha256,
+          sizeBytes: streamed.bytes,
+          contentType: probed.mimeType,
+        })
+      : await library.put({
+          workspaceId: payload.workspaceId,
+          assetId,
+          versionId,
+          filename: `media.${probed.extension}`,
+          body: await readFile(localFile),
+          contentType: probed.mimeType,
+        });
     // A failed transaction keeps the file: the retry writes the same version and records it. Removing it first would
     // let Shelf replay the original write for the retry's identical request, recording a file no longer current.
     const outcome = await deps.db.transaction(async (tx) => {

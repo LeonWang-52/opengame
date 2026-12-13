@@ -8379,6 +8379,7 @@ it('drives AI Video SSOT engine switch, choice constraints, advanced parameters,
 
   const topBar = container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBar.textContent).toContain('AI Video');
+  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
 
   // Switch Engine -> Motion graphics and back -> AI Video
   const engineTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('AI Video')) as HTMLButtonElement;
@@ -8388,6 +8389,7 @@ it('drives AI Video SSOT engine switch, choice constraints, advanced parameters,
   await act(async () => motionChoice.click());
   await flushMore();
   expect(topBar.textContent).toContain('Motion graphics');
+  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Motion Video');
 
   const motionEngineTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Motion graphics')) as HTMLButtonElement;
   await act(async () => motionEngineTrigger.click());
@@ -8397,6 +8399,7 @@ it('drives AI Video SSOT engine switch, choice constraints, advanced parameters,
   await flushMore();
 
   expect(topBar.textContent).toContain('Seedance 2.0');
+  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
   expect(topBar.textContent).toContain('First frame');
 
   // Open Seedance Parameters popover: select 4k resolution (enforces ratio='16:9') + Advanced Bitrate='high'
@@ -10041,6 +10044,7 @@ it('keeps Motion graphics inside video creation and separates its templates from
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Motion graphics');
   expect(container.textContent).toContain('Direct an editable Motion film');
+  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Motion Video');
   const motionTabsText = container.querySelector('.om-sa-showcase-tabs')?.textContent ?? '';
   expect(motionTabsText).toContain('TOP 100 brands');
   expect(motionTabsText).not.toContain('AI Video & Seedance');
@@ -10068,8 +10072,8 @@ it('keeps Motion graphics inside video creation and separates its templates from
   expect(videoTabsText).not.toContain('TOP 100 brands');
   expect(videoTabsText).not.toContain('Motion graphics');
 
-  // 4) Motion Studio hides the standalone hero close button; clearing the active mode returns home
-  expect(container.querySelector('.om-sa-mode-hero-close')).toBeNull();
+  // 4) The breadcrumb follows the active engine; clearing the active mode still returns home
+  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
   const clearModeBtn = container.querySelector('button[aria-label="Clear mode"]') as HTMLButtonElement;
   await act(async () => clearModeBtn.click());
   await flush();

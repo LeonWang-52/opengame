@@ -357,6 +357,7 @@ export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]>
               logger: logger.child({ queue: QUEUE_NAMES.mediaIngest, bullJobId: job.id, jobName: name }),
               workerId,
               allowDohFakeIpFallback: config.ALLOW_DOH_FAKEIP_FALLBACK,
+              isFinalAttempt: (job.attemptsMade + 1) >= (job.opts?.attempts ?? 1),
             },
             name,
             validated,

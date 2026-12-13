@@ -215,6 +215,7 @@ test('Home and Game Studio use one full-page sign-in round trip and restore the 
         origin = 'http://127.0.0.1:' + product.address().port;
         idp = 'http://127.0.0.1:' + identity.address().port;
         await context.route('**/*', route => [origin, idp].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+        await context.addCookies([{ name: 'od_bf_yearend_modal_seen_cloud', value: '1', url: origin }]);
         await context.addInitScript(preference => {
           window.__documentMarker = crypto.randomUUID();
           localStorage.setItem('hf-studio-ui-preferences', JSON.stringify({ theme: preference }));

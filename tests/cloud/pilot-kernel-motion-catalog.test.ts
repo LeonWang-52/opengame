@@ -148,7 +148,29 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
     const templateDetail = await callCatalog({ studio: 'design', kind: 'templates', action: 'get', id: templateId });
     assert.equal(templateDetail.template.id, templateId);
     assert.equal('dir' in templateDetail.template, false, 'server OS path dir must never leak in cloud catalog responses');
-    assert.ok(typeof templateDetail.entryContent === 'string' && templateDetail.entryContent.length > 20);
+    assert.equal('entryContent' in templateDetail, false, 'templates get must omit raw entryContent by default');
+    assert.equal(templateDetail.entry, templateDetail.template.entry);
+    assert.ok(Array.isArray(templateDetail.files) && templateDetail.files.length > 0);
+    assert.ok(templateDetail.files.some((f: any) => f.path === templateDetail.entry && typeof f.size === 'number' && f.size > 0));
+    assert.match(String(templateDetail.hint), /templateId=/);
+
+    const templateEntryRef = await callCatalog({
+      studio: 'design',
+      kind: 'templates',
+      action: 'get',
+      id: templateId,
+      referencePath: templateDetail.entry,
+    });
+    assert.equal('entryContent' in templateEntryRef, false);
+    assert.equal(templateEntryRef.referencePath, templateDetail.entry);
+    assert.ok(typeof templateEntryRef.referenceContent === 'string' && templateEntryRef.referenceContent.length > 20);
+    const badTemplateRef = await dispatcher.dispatch(
+      'opendesign_catalog',
+      { studio: 'design', kind: 'templates', action: 'get', id: templateId, referencePath: '../catalog.json' },
+      { auth, supportsMcpAppsUi: false },
+    );
+    assert.equal(badTemplateRef.isError, true);
+    assert.equal((badTemplateRef.structuredContent as any).error.status, 404);
 
     // 3. Curated vertical design skills/styles discovery, pagination, Chinese title search, and referencePath read
     const allSkills = localCatalog.skills();
@@ -191,9 +213,42 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
     // 4. Design systems & craft references
     const systems = await callCatalog({ kind: 'design_systems', action: 'list', limit: 5 });
     assert.ok(systems.systems.length > 0);
-    const sysDetail = await callCatalog({ kind: 'design_systems', action: 'get', id: systems.systems[0].id });
-    assert.equal(sysDetail.system.id, systems.systems[0].id);
-    assert.ok(typeof sysDetail.system.designMd === 'string' && sysDetail.system.designMd.length > 50);
+    const firstSystemId = systems.systems[0].id as string;
+    const sysDetail = await callCatalog({ kind: 'design_systems', action: 'get', id: firstSystemId });
+    assert.equal(sysDetail.system.id, firstSystemId);
+    assert.equal('tokensCss' in sysDetail.system, false, 'design_systems get must omit raw tokensCss by default');
+    assert.equal('designMd' in sysDetail.system, false, 'design_systems get must omit full designMd by default');
+    assert.deepEqual(sysDetail.system.files, ['DESIGN.md', 'tokens.css']);
+    assert.ok(typeof sysDetail.system.guideExcerpt === 'string' && sysDetail.system.guideExcerpt.length > 40 && sysDetail.system.guideExcerpt.length <= 1400);
+    assert.ok(sysDetail.system.tokenSummary && sysDetail.system.tokenSummary.totalTokens > 0);
+    assert.match(String(sysDetail.system.installHint), new RegExp(`design-system:${firstSystemId}`));
+
+    const sysTokensRef = await callCatalog({
+      kind: 'design_systems',
+      action: 'get',
+      id: firstSystemId,
+      referencePath: 'tokens.css',
+    });
+    assert.equal(sysTokensRef.referencePath, 'tokens.css');
+    assert.equal(sysTokensRef.content, localCatalog.system(firstSystemId)!.tokensCss);
+    assert.equal('tokensCss' in sysTokensRef.system, false);
+
+    const sysGuideRef = await callCatalog({
+      kind: 'design_systems',
+      action: 'get',
+      id: firstSystemId,
+      referencePath: 'DESIGN.md',
+    });
+    assert.equal(sysGuideRef.referencePath, 'DESIGN.md');
+    assert.equal(sysGuideRef.content, localCatalog.system(firstSystemId)!.designMd);
+
+    const badSysRef = await dispatcher.dispatch(
+      'opendesign_catalog',
+      { kind: 'design_systems', action: 'get', id: firstSystemId, referencePath: '../catalog.json' },
+      { auth, supportsMcpAppsUi: false },
+    );
+    assert.equal(badSysRef.isError, true);
+    assert.equal((badSysRef.structuredContent as any).error.status, 404);
 
     const craftList = await callCatalog({ kind: 'craft', action: 'list' });
     assert.ok(craftList.craft.length > 0);
@@ -229,9 +284,18 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
       const referencePath = `kits/${name}.js`;
       const result = await catalog({ action: 'get', id: 'game', referencePath });
       assert.notEqual(result.isError, true);
-      assert.equal(result.structuredContent?.content,
-        readFileSync(new URL(`../../templates/game-kits/arcade-2d/${referencePath}`, import.meta.url), 'utf8'));
+      const body = result.structuredContent as Record<string, any>;
+      assert.equal(body.content, undefined, `Catalog must not dump raw JS source for ${referencePath}`);
+      assert.equal(body.runtimeKit?.files?.[0], referencePath);
+      assert.match(String(body.installHint ?? ''), /acquire_catalog/);
+      assert.ok(JSON.stringify(body).length < 1500, `Expected compact kit metadata for ${referencePath}`);
     }
+    const kitList = await catalog({ action: 'get', id: 'game', referencePath: 'kits' });
+    assert.notEqual(kitList.isError, true);
+    assert.deepEqual(
+      ((kitList.structuredContent as any)?.runtimeKits ?? []).map((k: any) => k.id),
+      ['one-hand-input', 'safe-audio', 'playable-shell', 'three-3d', 'characters-cc0'],
+    );
     for (const referencePath of ['../media/SKILL.md', 'references/missing.md', 'kits/unknown.js']) {
       const result = await catalog({ action: 'get', id: 'game', referencePath });
       assert.equal(result.isError, true);
@@ -248,7 +312,11 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
 
     const scenarios = await callLegacy({ action: 'list_scenarios' });
     assert.equal(scenarios.isError, undefined);
-    assert.equal((scenarios.structuredContent as any).scenarios.length, 8);
+    const scenarioList = (scenarios.structuredContent as any).scenarios as Array<{ id: string; guide: string }>;
+    assert.equal(scenarioList.length, 8);
+    for (const s of scenarioList) {
+      assert.doesNotMatch(s.guide, /\.od-frames\//, `scenario guide "${s.id}" must not reference unstaged .od-frames/ files`);
+    }
 
     const templates = await callLegacy({ action: 'list_templates', scenario: 'deck', limit: 5 });
     assert.equal(templates.isError, undefined);
@@ -257,8 +325,16 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
 
     const tplDetail = await callLegacy({ action: 'get_template', id: templateItems[0].id });
     assert.equal(tplDetail.isError, undefined);
-    assert.equal('dir' in (tplDetail.structuredContent as any).template, false);
-    assert.ok(typeof (tplDetail.structuredContent as any).entryContent === 'string');
+    const tplPayload = tplDetail.structuredContent as any;
+    assert.equal('dir' in tplPayload.template, false);
+    assert.equal('entryContent' in tplPayload, false, 'legacy get_template must omit raw entryContent by default');
+    assert.ok(Array.isArray(tplPayload.files) && tplPayload.files.length > 0);
+    assert.match(tplPayload.hint, /openmotion_design_project/);
+    assert.doesNotMatch(tplPayload.hint, /opendesign_/);
+
+    const tplRef = await callLegacy({ action: 'get_template', id: templateItems[0].id, referencePath: tplPayload.entry });
+    assert.equal(tplRef.isError, undefined);
+    assert.ok(typeof (tplRef.structuredContent as any).referenceContent === 'string' && (tplRef.structuredContent as any).referenceContent.length > 20);
 
     const skills = await callLegacy({ action: 'list_skills', limit: 5 });
     assert.equal(skills.isError, undefined);
@@ -277,7 +353,17 @@ describe('Cloud Kernel v2 Motion Consolidation & Stateless Design Catalog', () =
 
     const systemDetail = await callLegacy({ action: 'get_design_system', id: systemItems[0].id });
     assert.equal(systemDetail.isError, undefined);
-    assert.ok((systemDetail.structuredContent as any).system.designMd.length > 20);
+    const legacySysPayload = systemDetail.structuredContent as any;
+    assert.equal('tokensCss' in legacySysPayload.system, false, 'legacy get_design_system must omit raw tokensCss by default');
+    assert.equal('designMd' in legacySysPayload.system, false, 'legacy get_design_system must omit full designMd by default');
+    assert.ok(typeof legacySysPayload.system.guideExcerpt === 'string' && legacySysPayload.system.guideExcerpt.length > 20);
+    assert.match(legacySysPayload.system.installHint, /openmotion_design_project\(action="apply_design_system"/);
+    assert.doesNotMatch(legacySysPayload.system.installHint, /opendesign_/);
+
+    const legacySysTokens = await callLegacy({ action: 'get_design_system', id: systemItems[0].id, referencePath: 'tokens.css' });
+    assert.equal(legacySysTokens.isError, undefined);
+    assert.equal((legacySysTokens.structuredContent as any).referencePath, 'tokens.css');
+    assert.ok(typeof (legacySysTokens.structuredContent as any).content === 'string' && (legacySysTokens.structuredContent as any).content.includes('--'));
 
     const missing = await callLegacy({ action: 'get_skill', id: 'nonexistent-design-style-999' });
     assert.equal(missing.isError, true);

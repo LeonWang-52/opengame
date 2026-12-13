@@ -8,7 +8,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { formatDuration } from '../components/sidebar/assetHelpers';
-import { formatTime } from '../player/lib/time';
+import { formatTime } from '../utils/formatTime';
 
 export interface SoundPlayableTrack {
   id: string;

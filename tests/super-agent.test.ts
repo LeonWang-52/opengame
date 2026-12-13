@@ -8541,3 +8541,232 @@ test('SuperAgentConversations keeps neutral turns regex-free, persists unified c
     await service.close();
   }
 }));
+
+test('SuperAgentConversations forwards runtimeKits on Kernel v2 draft reuse and bypasses acquireModel for game-kit acquire_catalog', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const games = gameProjectsFor(store.directory);
+  const scaffolded = await games.create({
+    prompt: 'Blank portrait draft',
+    genre: 'casual',
+    style: null,
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+  });
+  const draftId = scaffolded.game.id;
+  const toolReplies: Record<number, any> = {};
+
+  class RuntimeKitCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    async send(payload: any) {
+      toolReplies[payload?.id] = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+      if (payload?.id === 981) {
+        this.onMessage({
+          id: 982,
+          method: 'item/tool/call',
+          params: {
+            callId: 'rk-acquire',
+            tool: 'opendesign_asset_write',
+            arguments: {
+              action: 'acquire_catalog',
+              catalogId: 'game-kit:one-hand-input',
+              params: { projectId: draftId },
+            },
+          },
+        });
+      } else if (payload?.id === 982) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a-rk', type: 'agentMessage', text: 'Installed kits.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-rk', status: 'completed' } } });
+      }
+    }
+    async request(method: string) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'rk-codex-thread' }, model: 'gpt-5.3-codex' };
+      if (method === 'turn/start') {
+        setTimeout(() => {
+          this.onMessage({
+            id: 981,
+            method: 'item/tool/call',
+            params: {
+              callId: 'rk-create',
+              tool: 'opendesign_project_write',
+              arguments: {
+                studio: 'game',
+                action: 'create',
+                prompt: 'Portrait runner with audio and thumb controls',
+                orientation: 'portrait',
+                runtimeKits: ['safe-audio'],
+              },
+            },
+          });
+        }, 5);
+        return { turn: { id: 't-rk' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => `/usr/local/bin/${bin}`,
+    rpc: RuntimeKitCodexRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+    await service.start(
+      chat.id,
+      {
+        requestId: 'rk-1',
+        mode: 'game',
+        text: 'Build a portrait runner with thumb controls and audio',
+        attachments: [{ kind: 'game-project', id: draftId, title: 'Blank portrait draft' }],
+      },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    assert.equal(toolReplies[981]?.reusedExistingDraft, true);
+    assert.equal(toolReplies[981]?.game?.id, draftId);
+    assert.equal(toolReplies[982]?.catalogId, 'game-kit:one-hand-input');
+    assert.equal(toolReplies[982]?.projectId, draftId);
+    assert.deepEqual(toolReplies[982]?.files, ['kits/OneHandInput.js']);
+    assert.doesNotMatch(JSON.stringify(toolReplies[982]), /createOneHandInput|export function/);
+
+    const files = (await games.detail(draftId)).files.map(f => f.path);
+    assert.ok(files.includes('kits/SafeAudioKit.js'), 'reuseDraft must install runtimeKits from Kernel v2 create');
+    assert.ok(files.includes('kits/OneHandInput.js'), 'acquire_catalog must install game-kit directly onto the project');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('SuperAgentConversations tracks Shelf revision returned by game-kit acquire_catalog for presented game artifacts', () => fixture(async store => {
+  const games = gameProjectsFor(store.directory);
+  const shelfFiles = new Map<string, Map<string, Buffer>>();
+  let currentRev = 'r1';
+  const fakeShelf = {
+    async createProject(input: { files?: Array<{ path: string; body: Uint8Array | string }> }) {
+      const id = 'shelf-rk-1';
+      currentRev = 'r1';
+      shelfFiles.set(id, new Map((input.files ?? []).map(f => [f.path, Buffer.from(f.body)])));
+      return { projectId: id, revision: currentRev };
+    },
+    async getRevision() {
+      return { revision: currentRev };
+    },
+    async list(input: { projectId: string; revision?: string }) {
+      const files = shelfFiles.get(input.projectId) ?? new Map();
+      return {
+        revision: input.revision ?? currentRev,
+        entries: [...files.entries()].map(([p, b]) => ({ kind: 'file' as const, path: p, size: b.length, etag: `e:${currentRev}:${p}` })),
+      };
+    },
+    async read(input: { projectId: string; path: string; revision?: string }) {
+      const body = shelfFiles.get(input.projectId)?.get(input.path);
+      if (!body) throw Object.assign(new Error('not found'), { code: 'not_found', status: 404 });
+      return { status: 'ok' as const, body: new Uint8Array(body), revision: input.revision ?? currentRev, etag: `e:${currentRev}:${input.path}` };
+    },
+    async commit(input: { projectId: string; puts?: Array<{ path: string; body: Uint8Array | string }> }) {
+      const files = shelfFiles.get(input.projectId) ?? new Map();
+      for (const put of input.puts ?? []) files.set(put.path, Buffer.from(put.body));
+      shelfFiles.set(input.projectId, files);
+      currentRev = 'r2';
+      return { revision: currentRev };
+    },
+  };
+  games.setShelfClient(fakeShelf as any);
+  try {
+    const { game } = await games.create({
+      prompt: 'Shelf runtime kit pin test',
+      genre: 'casual',
+      style: null,
+      setting: null,
+      multiplayer: false,
+    });
+    await games.status(game.id, 'ready');
+    const phase1 = new Phase1Service(store, pluginRoot, {
+      origin: () => 'http://127.0.0.1:4173',
+      nativeUrl: () => undefined,
+      openProject: async () => {},
+      mutation: async fn => fn(),
+      cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+    });
+    class ShelfKitRpc {
+      private onMessage: (m: any) => void;
+      constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+        this.onMessage = onMessage;
+      }
+      async send(payload: any) {
+        if (payload?.id === 991) {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a-rk-shelf', type: 'agentMessage', text: 'Installed kit at r2.' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-rk-shelf', status: 'completed' } } });
+        }
+      }
+      async request(method: string) {
+        if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+        if (method === 'model/list') return { data: [] };
+        if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'rk-shelf-thread' }, model: 'gpt-5.3-codex' };
+        if (method === 'turn/start') {
+          setTimeout(() => {
+            this.onMessage({
+              id: 991,
+              method: 'item/tool/call',
+              params: {
+                callId: 'rk-shelf-acquire',
+                tool: 'opendesign_asset_write',
+                arguments: {
+                  action: 'acquire_catalog',
+                  catalogId: 'game-kit:one-hand-input',
+                  params: { projectId: game.id },
+                },
+              },
+            });
+          }, 5);
+          return { turn: { id: 't-rk-shelf' } };
+        }
+        return {};
+      }
+      close() {}
+    }
+    const service = new SuperAgentConversations(store, {
+      resolve: async bin => `/usr/local/bin/${bin}`,
+      rpc: ShelfKitRpc as unknown as typeof AssetAgentRpc,
+    });
+    try {
+      const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+      await service.start(
+        chat.id,
+        {
+          requestId: 'rk-shelf-1',
+          mode: 'game',
+          text: 'Add one-hand input kit',
+          attachments: [{ kind: 'game-project', id: game.id, title: game.title }],
+        },
+        { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+      );
+      const done = await service.waitForChat(chat.id);
+      assert.equal(done.state, 'idle');
+      const card = await games.get(game.id);
+      assert.equal(card.deliveredShelfRevision, 'r2');
+      assert.ok(
+        done.artifacts.some(a => a.kind === 'game-project' && a.id === `game:${game.id}@r2` && a.url?.includes('revision=r2')),
+        `Expected presented game card pinned to r2, got ${JSON.stringify(done.artifacts)}`,
+      );
+    } finally {
+      await service.close();
+    }
+  } finally {
+    games.setShelfClient(null);
+  }
+}));

@@ -7,7 +7,7 @@ import type { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { uploadLibraryAsset } from '../motion/assetClient';
-import { coverUrl as resolveGameCoverUrl, gameApi, genreCovers } from '../motion/game/gameCatalog';
+import { coverUrl as resolveGameCoverUrl, gameApi, genreCovers } from '../motion/game/gameCatalogRuntime';
 import type { GameCard, GameGenre } from '../../../shared/game-contract';
 import type { PoolExportOptions } from './AssetPoolPanel';
 import { assetMediaUrl } from '../../../shared/asset-library';

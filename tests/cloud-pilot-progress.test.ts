@@ -8,7 +8,7 @@ import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import { createPilotEventTranslator, type PilotMediaJobUpdate } from '../gateway/cloud/pilot/events.ts';
 import { previewJson } from '../gateway/super-agent.ts';
 import { followPilotTurn, type PilotInputClient } from '../gateway/cloud/pilot/run.ts';
-import { checkPilotDelivery, shelfFilesDigest } from '../gateway/cloud/pilot/delivery.ts';
+import { checkPilotDelivery, PILOT_DELIVERY_NOTICES, shelfFilesDigest, shouldNotifyPilotPresentFailure } from '../gateway/cloud/pilot/delivery.ts';
 import { SHELF_ATTACHMENTS_DIR } from '../gateway/cloud/shelf/client.ts';
 
 const usage = { input: 10, output: 5, total: 15, cost: 0 };
@@ -33,14 +33,21 @@ test('pilot progress: drafts stream into one message, tools get cards, settled e
   ];
   for (const update of updates) await translator.apply(update);
   assert.deepEqual(events.map(event => event.type), [
-    'message.delta', 'message.delta', 'tool.started', 'message.complete', 'usage.update',
+    'message.delta', 'message.delta', 'tool.started', 'message.complete', 'tool.started', 'usage.update',
     'tool.finished', 'message.delta', 'message.complete', 'usage.update',
   ]);
   const deltas = events.filter(event => event.type === 'message.delta') as Extract<AgentRunEvent, { type: 'message.delta' }>[];
   assert.deepEqual(deltas.slice(0, 2).map(event => [event.messageId, event.delta]), [['pilot:turn-1:0', 'Buil'], ['pilot:turn-1:0', 'ding']]);
   const completes = events.filter(event => event.type === 'message.complete') as Extract<AgentRunEvent, { type: 'message.complete' }>[];
-  assert.deepEqual(completes.map(event => [event.messageId, event.text]), [['pilot:turn-1:0', 'Building the game.'], ['pilot:turn-1:1', 'Done. Try it.']]);
-  assert.deepEqual(events.find(event => event.type === 'tool.started'), { type: 'tool.started', callId: 'c1', tool: 'edit_file', title: 'Editing index.html' });
+  assert.deepEqual(completes.map(event => [event.messageId, event.text, event.phase]), [
+    ['pilot:turn-1:0', 'Building the game.', 'commentary'],
+    ['pilot:turn-1:1', 'Done. Try it.', undefined],
+  ]);
+  const started = events.filter(event => event.type === 'tool.started') as Extract<AgentRunEvent, { type: 'tool.started' }>[];
+  assert.deepEqual(started, [
+    { type: 'tool.started', callId: 'c1', tool: 'edit_file', title: 'Editing index.html' },
+    { type: 'tool.started', callId: 'c1', tool: 'edit_file', args: { path: 'index.html' } },
+  ]);
   assert.deepEqual(events.find(event => event.type === 'tool.finished'), {
     type: 'tool.finished', callId: 'c1', tool: 'edit_file', args: { path: 'index.html' }, ok: true, output: 'edited c1', summary: 'edited c1',
   });
@@ -76,7 +83,43 @@ test('pilot progress: a JSON result reaches the card as data, other text stays t
   ] as StreamUpdate[]) await translator.apply(update);
   const finished = events.filter(event => event.type === 'tool.finished') as Extract<AgentRunEvent, { type: 'tool.finished' }>[];
   assert.deepEqual(finished[0].output, presented);
+  assert.equal(finished[0].summary, undefined, 'structured JSON results omit raw JSON summary strings');
   assert.equal(finished[1].output, '{not json} yet');
+  assert.equal(finished[1].summary, '{not json} yet');
+});
+
+test('pilot progress: filters shell and multi-line draft stdout from tool titles and hydrates args once settled (OPEND-6920)', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-titles');
+  await translator.apply({
+    kind: 'draft',
+    text: 'Starting setup',
+    tools: [
+      { callId: 'c-bash', name: 'bash', status: 'running', text: 'Listening on http://127.0.0.1:4173' },
+      { callId: 'c-multi', name: 'edit_file', status: 'running', text: 'line 1\nline 2' },
+      { callId: 'c-create', name: 'opendesign_project_write', status: 'running', text: '' },
+    ],
+    reset: false,
+  });
+  await translator.apply({
+    kind: 'settled',
+    event: assistant('1', 'Starting setup', [
+      { id: 'c-bash', name: 'bash', arguments: { command: 'node check.mjs' } },
+      { id: 'c-multi', name: 'edit_file', arguments: { path: 'index.html' } },
+      { id: 'c-create', name: 'opendesign_project_write', arguments: { studio: 'game', action: 'create', prompt: 'Tile match' } },
+    ]),
+  });
+
+  const started = events.filter(event => event.type === 'tool.started') as Extract<AgentRunEvent, { type: 'tool.started' }>[];
+  assert.equal(started.find(ev => ev.callId === 'c-bash' && !ev.args)?.title, undefined);
+  assert.equal(started.find(ev => ev.callId === 'c-multi' && !ev.args)?.title, undefined);
+  assert.deepEqual(started.find(ev => ev.callId === 'c-create' && ev.args)?.args, {
+    studio: 'game',
+    action: 'create',
+    prompt: 'Tile match',
+  });
+  const complete = events.find(event => event.type === 'message.complete') as Extract<AgentRunEvent, { type: 'message.complete' }>;
+  assert.equal(complete.phase, 'commentary');
 });
 
 test('pilot progress: media the Agent generated into the game is listed as a created file with a picture preview', async () => {
@@ -765,4 +808,163 @@ test('pilot progress: maps Pilot 3D rigging, retargeting, and 3d-world phases on
       ['j-mesh', '3d', 'base'],
     ],
   );
+});
+
+test('pilot delivery: notifies once when opendesign_present(artifact) fails with no delivered card (OPEND-6890)', () => {
+  const presentTool = (status: 'failed' | 'completed', args: Record<string, unknown>, tool = 'opendesign_present') => ({
+    role: 'tool' as const,
+    text: `${tool}: ${status}`,
+    toolEvent: {
+      callId: `c-${status}`,
+      tool,
+      label: tool,
+      status,
+      inputPreview: JSON.stringify(args),
+      startedAt: 1,
+    },
+  });
+
+  // Failed game present with 0 delivered cards -> notify
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }),
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), true);
+
+  // MCP-prefixed tool name also triggers
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }, 'mcp__opendesign__opendesign_present'),
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), true);
+
+  // Multiple failed present calls in one turn still return true once; once notice is already present, returns false
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }),
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: 'shelf-out-1' }),
+      { role: 'assistant', text: PILOT_DELIVERY_NOTICES.presentFailed },
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), false);
+
+  // Failed then self-healed (succeeded later in the same turn) -> do not notify
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }),
+      presentTool('completed', { target: 'artifact', studio: 'game', projectId: 'game-1' }),
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), false);
+
+  // Failed present but deliverPilotGame delivered a game card -> do not notify
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }),
+    ],
+    deliveredGameCount: 1,
+    deliveredDesignCount: 0,
+  }), false);
+
+  // Failed workspace_surface present (not an artifact) -> do not notify
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'workspace_surface', surface: 'providers' }),
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), false);
+
+  // Do not stack presentFailed on top of an existing no-entry or unreadable delivery notice
+  for (const existing of [PILOT_DELIVERY_NOTICES['no-entry'], PILOT_DELIVERY_NOTICES.unreadable]) {
+    assert.equal(shouldNotifyPilotPresentFailure({
+      turnMessages: [
+        presentTool('failed', { target: 'artifact', studio: 'game', projectId: '_outputs' }),
+        { role: 'assistant', text: existing },
+      ],
+      deliveredGameCount: 0,
+      deliveredDesignCount: 0,
+    }), false);
+  }
+
+  // Persisted artifactId on a completed tool message suppresses presentFailed even after process restart
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      presentTool('failed', { target: 'artifact', studio: 'design', projectId: '_outputs' }),
+      {
+        role: 'tool',
+        text: 'opendesign_project_write: completed',
+        toolEvent: {
+          callId: 'c-create-design',
+          tool: 'opendesign_project_write',
+          label: 'opendesign_project_write',
+          status: 'completed',
+          artifactId: 'design:d-1',
+          startedAt: 2,
+        },
+      },
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), false);
+});
+
+test('pilot delivery: falls back to error summary when resumed tool lost inputPreview args (OPEND-6890)', () => {
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [{
+      role: 'tool',
+      text: 'opendesign_present: failed',
+      toolEvent: {
+        callId: 'c-resumed',
+        tool: 'opendesign_present',
+        label: 'opendesign_present',
+        status: 'failed',
+        inputPreview: '{}',
+        summary: 'Game _outputs is not mounted in this conversation.',
+        startedAt: 1,
+      },
+    }],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+  }), true);
+});
+
+test('pilot delivery: export-only workspace-file artifact does not suppress failed design present notice (OPEND-6890)', () => {
+  assert.equal(shouldNotifyPilotPresentFailure({
+    turnMessages: [
+      {
+        role: 'tool',
+        text: 'opendesign_studio_action: completed',
+        toolEvent: {
+          callId: 'c-export',
+          tool: 'opendesign_studio_action',
+          label: 'Export design',
+          status: 'completed',
+          artifactId: 'workspace-file:export-1',
+          startedAt: 1,
+        },
+      },
+      {
+        role: 'tool',
+        text: 'opendesign_present: failed',
+        toolEvent: {
+          callId: 'c-present-design',
+          tool: 'opendesign_present',
+          label: 'opendesign_present',
+          status: 'failed',
+          inputPreview: JSON.stringify({ target: 'artifact', studio: 'design', projectId: '_outputs' }),
+          startedAt: 2,
+        },
+      },
+    ],
+    deliveredGameCount: 0,
+    deliveredDesignCount: 0,
+    presentedArtifactIds: new Set(['workspace-file:export-1']),
+  }), true);
 });

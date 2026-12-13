@@ -1,4 +1,5 @@
 import { hasOriginalRemakeIntent } from '../shared/game-contract.ts';
+import { isGameRuntimeKitCatalogId, resolveAcquireGameKitRequest } from '../shared/game-runtime-kit.ts';
 import {
   describeExternalMcpOrigin,
   sanitizeExternalHandoff,
@@ -189,6 +190,7 @@ import {
   type SuperAgentPromptSegment,
   type SuperAgentQueuedMessage,
   isHostedPackageTarget,
+  isRawJsonToolSummary,
   type SuperAgentResourceAttachment,
   type SuperAgentToolEvent,
   type SuperAgentTurnActivity,
@@ -262,7 +264,7 @@ import {
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
-import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
+import { checkPilotDelivery, PILOT_DELIVERY_NOTICES, shouldNotifyPilotPresentFailure } from './cloud/pilot/delivery.ts';
 import { extractPilotMediaGenerationEvents, isPilotBuiltinMediaTool, type PilotMediaBoundProject } from './cloud/pilot/media-tracking.ts';
 import { chatProjectStoreFor } from './chat-project-bindings.ts';
 import { gameShelf, listShelfFilesAt } from './cloud/shelf/client.ts';
@@ -759,7 +761,7 @@ const wechatPublishInstructions = 'For WeChat Mini Game publishing, read opendes
 
 const gameSdkAndPlaygamaInstructions = 'For in-game ads/SDK read id="game/sdk"; Playgama publish: id="game/playgama".';
 
-const gameIntentPrecedenceInstructions = 'Prioritize explicit user intent: (a) for read-only questions, template/game comparisons, feasibility checks, or local inspection, respond without building or editing game files—on named games or template/genre references, search opendesign_catalog(kind="templates", action="search", studio="game") and inspect matches via action="get" first (grounding answers in the record/brief; retry 0 hits once with split/alternate EN/ZH terms; fetch paged results; use official localized titles; never invent stacks or suggest APK unpacking; cite single-player/paid limits only if multiplayer or paid media is asked); (b) distinguish commercial/ad-monetized mini-games (persistent saves, progression, optional in-game ads) from buy-side playable ads (30–60s ad creatives with no save storage and a store CTA); (c) apply references/game-playable-ad.md only for short interactive ad creatives, and fix mismatched playableAd/orientation defaults with opendesign_project_write(action="update_meta", studio="game", ...) before building.';
+const gameIntentPrecedenceInstructions = 'Prioritize explicit user intent: for questions, comparisons, feasibility or inspection, do not build or edit. For named games or genre references, search opendesign_catalog(kind="templates", action="search", studio="game"), then action="get", referencePath="original". Attribute past observations; only current-turn tests are firsthand. Remix plans do not verify original mechanics. Retry 0 hits once with alternate EN/ZH terms, page through results, use official localized titles, never invent stacks or suggest APK unpacking. Mention single-player/paid limits only if asked about multiplayer or paid media. Distinguish ad-monetized mini-games (saves, progression, optional ads) from buy-side playable ads (30–60s, no saves, store CTA). Use references/game-playable-ad.md only for short interactive ads. Fix mismatched playableAd/orientation via opendesign_project_write(action="update_meta", studio="game", ...) before building.';
 
 export const SUPER_AGENT_INSTRUCTIONS = `You are OpenDesign Super Agent — the unified Agent-first creative workspace powered by the 15-tool OpenDesign Kernel (opendesign_*). Always pass explicit studio ("game"|"design"|"motion") on project/file/verify/studio_action/present calls.
 1. Interactive HTML Websites, Prototypes, Slide Decks, Documents, Dashboards & WebGL (Design Studio — embedded live in Super Agent's Artifact Viewer):
@@ -2112,13 +2114,46 @@ export function collectChatGameAttachments(
   return ordered;
 }
 
-function hasRunningTurnTool(chat: SuperAgentChat): boolean {
+function hasRunningTurnTool(chat: SuperAgentChat, excludeMessageId?: string): boolean {
   for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
     const msg = chat.messages[i];
     if (msg.role === 'user') break;
+    if (excludeMessageId && msg.id === excludeMessageId) continue;
     if (msg.role === 'tool' && msg.toolEvent?.status === 'running') return true;
   }
   return false;
+}
+
+/**
+ * Reconciles tool classification metadata when arguments arrive after an initial empty-args draft start
+ * (common on Cloud Pilot where ToolProgress precedes the settled assistant tool call).
+ */
+function mergeRemoteToolClassification(
+  tool: string,
+  toolArgs: Record<string, unknown>,
+  ev: {
+    title?: string;
+    category?: SuperAgentToolEvent['category'];
+    fileOp?: SuperAgentFileOperation;
+    files?: SuperAgentFileOperation[];
+    command?: string;
+  },
+  prevEvent?: SuperAgentToolEvent,
+) {
+  const hasToolArgs = Object.keys(toolArgs).length > 0;
+  const classified = classifySuperAgentTool(tool, toolArgs, { title: ev.title });
+  const emptyDefaultLabel = hasToolArgs && prevEvent ? classifySuperAgentTool(tool, {}).label : undefined;
+  const prevWasEmptyDefault = Boolean(prevEvent && emptyDefaultLabel !== undefined && prevEvent.label === emptyDefaultLabel);
+  const label = ev.title
+    ?? (prevEvent && !prevWasEmptyDefault ? prevEvent.label : undefined)
+    ?? classified.label;
+  const category = ev.category ?? (hasToolArgs ? classified.category : prevEvent?.category) ?? classified.category;
+  const fileOp = ev.fileOp ?? (hasToolArgs && classified.fileOp ? classified.fileOp : prevEvent?.fileOp) ?? classified.fileOp;
+  const files = ev.files ?? (hasToolArgs && classified.files ? classified.files : prevEvent?.files) ?? classified.files;
+  const command = ev.command
+    ?? (hasToolArgs && classified.command && classified.command !== tool ? classified.command : prevEvent?.command)
+    ?? classified.command;
+  return { hasToolArgs, classified, label, category, fileOp, files, command };
 }
 
 const MAX_CODEX_TURN_IMAGES = 8;
@@ -2191,7 +2226,11 @@ function isAssetReadTool(toolName: string, args: Record<string, unknown>): boole
 }
 
 function summarizeToolResult(tool: string, value: any, ok: boolean): string | undefined {
-  if (!ok) return typeof value?.error === 'string' ? value.error : value?.error?.message || 'Tool failed';
+  if (!ok) {
+    return typeof value?.error === 'string'
+      ? value.error
+      : value?.error?.message || (typeof value?.message === 'string' ? value.message : undefined) || 'Tool failed';
+  }
   const name = normalizeOpenMotionToolName(tool);
   if (name === 'openmotion_workspace_resources') {
     if (Array.isArray(value?.groups) && value.groups.length > 0 && (!Array.isArray(value?.items) || value.items.length === 0)) {
@@ -6713,11 +6752,19 @@ export class SuperAgentConversations {
     if (active.stopped || active.deleted) return;
     const now = Date.now();
     const prev = active.chat.turnActivity;
+    const nextPhase = patch.phase ?? prev?.phase ?? 'thinking';
+    const leavingToolPhase = prev?.phase === 'tool' && nextPhase !== 'tool';
     active.chat.turnActivity = {
       startedAt: prev?.startedAt ?? active.turnStartedAt,
-      phase: patch.phase ?? prev?.phase ?? 'thinking',
+      phase: nextPhase,
       updatedAt: now,
-      ...(patch.label !== undefined ? { label: patch.label } : prev?.label !== undefined ? { label: prev.label } : {}),
+      ...(patch.label !== undefined
+        ? { label: patch.label }
+        : leavingToolPhase
+          ? {}
+          : prev?.label !== undefined
+            ? { label: prev.label }
+            : {}),
       ...(patch.activeToolName !== undefined
         ? { activeToolName: patch.activeToolName }
         : patch.phase && patch.phase !== 'tool'
@@ -7097,8 +7144,13 @@ export class SuperAgentConversations {
       return;
     }
     const clean = normalizeOpenMotionToolName(ev.tool);
+    const isCloudPilot = active.runtimeId === PILOT_RUNTIME_ID
+      || active.chat.runtimeId === PILOT_RUNTIME_ID
+      || active.chat.engine === PILOT_AGENT_ID
+      || Boolean(active.pilotGrant);
     if (
-      !clean.startsWith('openmotion_')
+      !isCloudPilot
+      && !clean.startsWith('openmotion_')
       && !clean.startsWith('opendesign_')
       && !clean.startsWith('motion_')
       && !active.chat.artifacts.length
@@ -8706,6 +8758,12 @@ export class SuperAgentConversations {
         const msgId = ev.messageId || fallbackMsgId;
         const existing = active.chat.messages.find(m => m.id === msgId);
         const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
+        const streamingSettled = !active.stopped
+          && !active.deleted
+          && active.chat.turnActivity?.phase === 'streaming';
+        const nextPhaseAfterMessage = streamingSettled
+          ? (hasRunningTurnTool(active.chat) ? 'tool' : 'thinking')
+          : undefined;
         this.pushMessage(active, {
           id: msgId,
           role: 'assistant',
@@ -8713,7 +8771,10 @@ export class SuperAgentConversations {
           createdAt: existing?.createdAt ?? Date.now(),
           status: 'completed',
           ...(phase ? { phase } : {}),
-        }, true);
+        }, !nextPhaseAfterMessage);
+        if (nextPhaseAfterMessage) {
+          this.updateActivity(active, { phase: nextPhaseAfterMessage }, true);
+        }
         if (msgId === fallbackMsgId) {
           fallbackMsgId = randomUUID();
         }
@@ -8722,13 +8783,22 @@ export class SuperAgentConversations {
         const isCloudPilot = active.runtimeId === PILOT_RUNTIME_ID
           || active.chat.runtimeId === PILOT_RUNTIME_ID
           || Boolean(active.pilotGrant);
+        const msgId = `tool:${ev.callId}`;
+        const existingMsg = active.chat.messages.find(m => m.id === msgId);
+        const prevEvent = existingMsg?.toolEvent;
+        if (prevEvent && prevEvent.status !== 'running') {
+          return;
+        }
         const toolArgs = ev.args && typeof ev.args === 'object' ? ev.args : {};
-        const classified = classifySuperAgentTool(ev.tool, toolArgs, { title: ev.title });
-        const label = ev.title || classified.label;
-        const fileOp = ev.fileOp ?? classified.fileOp;
-        const files = ev.files ?? classified.files;
-        const command = ev.command ?? classified.command;
-        const category = ev.category ?? classified.category;
+        const {
+          hasToolArgs,
+          classified,
+          label,
+          category,
+          fileOp,
+          files,
+          command,
+        } = mergeRemoteToolClassification(ev.tool, toolArgs, ev, prevEvent);
         if (isCloudPilot) {
           const normalized = normalizeOpenMotionToolName(ev.tool);
           const isPilotMediaRun = (normalized === 'opendesign_capability_run' && toolArgs.dryRun !== true)
@@ -8761,12 +8831,14 @@ export class SuperAgentConversations {
             }
           }
         }
-        this.updateActivity(active, { phase: 'tool', label, activeToolName: ev.tool }, true);
+        const now = Date.now();
+        const startSummary = (hasToolArgs ? classified.summary : undefined) ?? prevEvent?.summary ?? classified.summary;
+        this.updateActivity(active, { phase: 'tool', label, activeToolName: ev.tool }, false);
         this.pushMessage(active, {
-          id: `tool:${ev.callId}`,
+          id: msgId,
           role: 'tool',
           text: `${ev.tool}: ${label}`,
-          createdAt: Date.now(),
+          createdAt: existingMsg?.createdAt ?? now,
           toolEvent: {
             callId: ev.callId,
             tool: ev.tool,
@@ -8777,9 +8849,11 @@ export class SuperAgentConversations {
             ...(command ? { command } : {}),
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
-            ...(classified.summary ? { summary: classified.summary } : {}),
-            inputPreview: previewJson(toolArgs, 1800),
-            startedAt: Date.now(),
+            ...(startSummary ? { summary: startSummary } : {}),
+            inputPreview: hasToolArgs
+              ? previewJson(toolArgs, 1800)
+              : prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
+            startedAt: prevEvent?.startedAt ?? now,
           },
         }, true);
       } else if (ev.type === 'tool.finished') {
@@ -8803,13 +8877,25 @@ export class SuperAgentConversations {
         ) ?? prevEvent?.actionCard;
         const tuningCard = prevEvent?.tuningCard
           ?? extractTuningCardFromTool(ev.tool, toolArgs, ev.output, ev.ok, ev.callId);
-        const classified = classifySuperAgentTool(ev.tool, toolArgs, { title: ev.title });
-        const label = ev.title ?? prevEvent?.label ?? classified.label;
-        const summary = ev.summary ?? summarizeToolResult(ev.tool, ev.output, ev.ok) ?? prevEvent?.summary ?? classified.summary;
-        const fileOp = ev.fileOp ?? prevEvent?.fileOp ?? classified.fileOp;
-        const files = ev.files ?? prevEvent?.files ?? classified.files;
-        const command = ev.command ?? prevEvent?.command ?? classified.command;
-        const category = ev.category ?? prevEvent?.category ?? classified.category;
+        const {
+          hasToolArgs,
+          classified,
+          label,
+          category,
+          fileOp,
+          files,
+          command,
+        } = mergeRemoteToolClassification(ev.tool, toolArgs, ev, prevEvent);
+        const explicitSummary = ev.summary?.trim();
+        const isRawJsonSummary = Boolean(explicitSummary && isRawJsonToolSummary(explicitSummary));
+        const structuredSummary = summarizeToolResult(ev.tool, ev.output, ev.ok);
+        const summary = ev.policyBlocked && explicitSummary
+          ? explicitSummary
+          : (!isRawJsonSummary && explicitSummary ? explicitSummary : undefined)
+            ?? structuredSummary
+            ?? (hasToolArgs ? classified.summary : undefined)
+            ?? prevEvent?.summary
+            ?? classified.summary;
         const startedAt = prevEvent?.startedAt ?? Date.now();
         const finishedAt = Date.now();
         const validated = gameValidationPassed(ev.tool, ev.output, toolArgs);
@@ -8835,7 +8921,7 @@ export class SuperAgentConversations {
           summary,
           // Arguments can arrive only with the result: Pilot starts a tool from a draft, before the model's
           // reply with the arguments settles. Otherwise keep the preview shown while the tool ran.
-          inputPreview: Object.keys(toolArgs).length > 0
+          inputPreview: hasToolArgs
             ? previewJson(toolArgs, 1800)
             : prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
           outputPreview: previewJson(ev.output, 2400),
@@ -8850,13 +8936,20 @@ export class SuperAgentConversations {
         if (ev.ok) {
           this.noteToolIntent(active, toolEvent, toolArgs);
         }
+        const shouldResetToThinking = !active.stopped
+          && !active.deleted
+          && active.chat.turnActivity?.phase === 'tool'
+          && !hasRunningTurnTool(active.chat, msgId);
         this.pushMessage(active, {
           id: msgId,
           role: 'tool',
           text: `${ev.tool}: ${summary || label}`,
           createdAt: existingMsg?.createdAt ?? startedAt,
           toolEvent,
-        }, true);
+        }, !shouldResetToThinking);
+        if (shouldResetToThinking) {
+          this.updateActivity(active, { phase: 'thinking' }, true);
+        }
         if (
           isPilotBuiltinMediaTool(ev.tool) &&
           (active.runtimeId === PILOT_RUNTIME_ID || active.chat.runtimeId === PILOT_RUNTIME_ID)
@@ -10409,7 +10502,11 @@ export class SuperAgentConversations {
         }
       }
     }
-    if (normalizedTool === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action))) {
+    if (
+      normalizedTool === 'openmotion_asset_manage'
+      && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action))
+      && !(args.action === 'acquire_model' && isGameRuntimeKitCatalogId(args.id))
+    ) {
       if (args.conversationId !== undefined && args.conversationId !== active.chat.id) throw new Error('Presentation must target the current conversation');
       args.conversationId = active.chat.id;
       validateInput(toolDef.inputSchema, args);
@@ -10821,6 +10918,7 @@ export class SuperAgentConversations {
                 ...(createRec.orientation !== undefined ? { orientation: createRec.orientation } : {}),
                 ...(createRec.playableAd !== undefined ? { playableAd: createRec.playableAd } : {}),
                 ...(createRec.multiplayer !== undefined ? { multiplayer: createRec.multiplayer } : {}),
+                ...(createRec.runtimeKits !== undefined ? { runtimeKits: createRec.runtimeKits } : {}),
               };
           const games = gameProjectsFor(this.store.directory);
           const draftCandidates = collectChatGameAttachments(active.chat);
@@ -10840,11 +10938,16 @@ export class SuperAgentConversations {
         if (result === undefined && normalizedTool === 'opendesign_asset_write' && typeof args.action === 'string' && args.action.trim() === 'acquire_catalog') {
           // A free catalog import from chat always lands in the current conversation (the kernel route needs a
           // conversation id the agent does not know), like the legacy openmotion_asset_manage acquire_model.
+          // Project-targeted catalog installs (`game-kit:*`, `design-system:<id>`) bypass this intercept and route to `callKernel`.
           const catalogArgs = (normalizeToolInput(toolDef.inputSchema, args) ?? args) as Record<string, unknown>;
           validateInput(toolDef.inputSchema, catalogArgs);
           const params = catalogArgs.params && typeof catalogArgs.params === 'object' && !Array.isArray(catalogArgs.params) ? catalogArgs.params as Record<string, unknown> : {};
-          if (params.conversationId !== undefined && params.conversationId !== active.chat.id) throw new Error('Catalog imports must target the current conversation');
-          result = await this.acquireModel(active.chat.id, catalogArgs.catalogId ?? params.catalogId ?? params.id);
+          const rawCatalogId = catalogArgs.catalogId ?? params.catalogId ?? params.id;
+          const isDesignSystemCatalog = typeof rawCatalogId === 'string' && rawCatalogId.trim().startsWith('design-system:');
+          if (!resolveAcquireGameKitRequest(rawCatalogId, params) && !isDesignSystemCatalog) {
+            if (params.conversationId !== undefined && params.conversationId !== active.chat.id) throw new Error('Catalog imports must target the current conversation');
+            result = await this.acquireModel(active.chat.id, rawCatalogId);
+          }
         }
         if (result === undefined) {
           if (isKernelTool) {
@@ -11683,6 +11786,27 @@ export class SuperAgentConversations {
       || name === 'openmotion_assets'
       || name === 'openmotion_asset_manage'
     ) {
+      if (
+        (args.action === 'acquire_catalog' || args.action === 'acquire_model')
+        && isGameRuntimeKitCatalogId(value.catalogId)
+        && typeof value.projectId === 'string'
+        && value.projectId.trim()
+      ) {
+        const gameId = value.projectId.trim();
+        (active.touchedGameIds ??= new Set()).add(gameId);
+        if (Array.isArray(value.installed) && value.installed.length > 0) {
+          (active.mutatedGameIds ??= new Set()).add(gameId);
+          (active.wroteGameFilesIds ??= new Set()).add(gameId);
+        }
+        if (typeof value.revision === 'string' && value.revision.trim()) {
+          (active.deliveredGameRevisions ??= new Map()).set(gameId, value.revision.trim());
+        }
+        return null;
+      }
+      if (args.action === 'acquire_catalog' && typeof value.designSystemId === 'string' && typeof value.projectId === 'string') {
+        (active.touchedDesignIds ??= new Set()).add(value.projectId);
+        return undefined;
+      }
       if ((args.action === 'import' || args.action === 'acquire_catalog') && value.asset?.id) {
         const asset = value.asset;
         const versionId = asset.currentVersionId;
@@ -12345,6 +12469,30 @@ export class SuperAgentConversations {
         active.chat.messages.push({
           id: randomUUID(), role: 'assistant', text: PILOT_DELIVERY_NOTICES.unreadable, createdAt: Date.now(), status: 'completed',
         });
+      }
+      if (active.runtimeId === PILOT_RUNTIME_ID) {
+        const turnStartIdx = active.turnUserMessageId
+          ? active.chat.messages.findIndex(message => message.id === active.turnUserMessageId)
+          : -1;
+        const turnMessages = turnStartIdx >= 0 ? active.chat.messages.slice(turnStartIdx + 1) : active.chat.messages;
+        const turnDesignCardIds = new Set<string>(
+          [...(active.turnArtifactIds ?? []), ...(active.presentedArtifactIds ?? [])]
+            .filter(id => id.startsWith('design:')),
+        );
+        if (shouldNotifyPilotPresentFailure({
+          turnMessages,
+          deliveredGameCount: gameReadyAfterTurn ? 1 : 0,
+          deliveredDesignCount: turnDesignCardIds.size,
+          presentedArtifactIds: active.presentedArtifactIds,
+        })) {
+          active.chat.messages.push({
+            id: randomUUID(),
+            role: 'assistant',
+            text: PILOT_DELIVERY_NOTICES.presentFailed,
+            createdAt: Date.now(),
+            status: 'completed',
+          });
+        }
       }
     } else if (!active.deleted) {
       // A turn the user stopped or that failed does not check its deliveries, so a game it leaves not ready keeps this

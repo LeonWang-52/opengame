@@ -1,11 +1,13 @@
 /** In-memory stand-in for the Shelf library file store (OPEND-6234) used by worker and service tests. */
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {
   LIBRARY_READ_CHUNK_BYTES,
   libraryFileGone,
   libraryFilePath,
   type LibraryByteRange,
   type LibraryFileLocation,
+  type LibraryFilePutFileInput,
   type LibraryFileStore,
 } from '../../src/services/shelf-asset-store.ts';
 
@@ -38,6 +40,17 @@ export class FakeLibraryFileStore implements LibraryFileStore {
       throw error;
     }
     return this.seed(FAKE_LIBRARY_PROJECT, libraryFilePath(input.assetId, input.versionId, input.filename), Buffer.from(input.body), input.contentType);
+  }
+
+  async putFile(input: LibraryFilePutFileInput): Promise<LibraryFileLocation> {
+    return this.put({
+      workspaceId: input.workspaceId,
+      assetId: input.assetId,
+      versionId: input.versionId,
+      filename: input.filename,
+      body: await readFile(input.filePath),
+      contentType: input.contentType,
+    });
   }
 
   async *read(location: LibraryFileLocation, range?: LibraryByteRange): AsyncIterable<Uint8Array> {

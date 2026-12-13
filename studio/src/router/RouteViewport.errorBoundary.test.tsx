@@ -91,7 +91,8 @@ it('shows the generic page error, not the settings error, when a game page fails
   expect(surface?.closest('.om-super-agent-host')).toBeTruthy();
   expect(container.textContent).toContain('This page ran into a problem');
   expect(container.textContent).not.toContain('Could not load settings');
-  expect(recordBrowserDiagnostic).toHaveBeenCalledWith('route_error', 'Game page exploded', expect.any(String));
+  expect(recordBrowserDiagnostic).toHaveBeenCalledWith('route_error', 'Route render failed', 'unknown', 'route_error:unknown');
+  expect(JSON.stringify(vi.mocked(recordBrowserDiagnostic).mock.calls)).not.toContain('Game page exploded');
 
   failing.page = false;
   const retry = [...container.querySelectorAll('button')].find(button => button.textContent === 'Try again')!;
@@ -133,5 +134,6 @@ it('keeps the settings error for a failing settings route', async () => {
   expect(container.textContent).not.toContain('This page ran into a problem');
   expect(container.querySelector('[data-route-error]')).toBeNull();
   expect(container.querySelector('[data-route-error-community]')).toBeNull();
-  expect(recordBrowserDiagnostic).toHaveBeenCalledWith('settings_error', 'Settings page exploded', expect.any(String));
+  expect(recordBrowserDiagnostic).toHaveBeenCalledWith('settings_error', 'Settings render failed', 'unknown', 'settings_error:unknown');
+  expect(JSON.stringify(vi.mocked(recordBrowserDiagnostic).mock.calls)).not.toContain('Settings page exploded');
 });

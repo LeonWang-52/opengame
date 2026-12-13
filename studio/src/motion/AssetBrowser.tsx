@@ -253,7 +253,7 @@ export function useAssetSourceOptions() {
     { value: 'all', label: t('All sources') },
     { value: 'generated', label: t('AI generated') },
     { value: 'upload', label: t('Local upload') },
-    ...(cloud ? [{ value: 'game', label: t('From games') }, { value: 'render', label: t('Rendered video') }] : []),
+    ...(cloud ? [{ value: 'game', label: t('From games') }, { value: 'render', label: t('Rendered export') }] : []),
   ];
 }
 /** Names the project, and the project version when known, that a saved export was rendered from. */
@@ -270,7 +270,7 @@ function AssetTileSource({ version, position }: { version: AssetVersion | undefi
     const title = version.project.title || t('Untitled project');
     return <span className="om-muted om-asset-tile-game" title={assetProjectLabel(version.project, t)}><RemixIcon name="film-line" size={12} /><span>{title}</span><span>{` · V${position}`}</span></span>;
   }
-  return <span className="om-muted">{`${t(assetSourceLabel(version?.source ?? 'generated'))} · V${position}`}</span>;
+  return <span className="om-muted">{`${t(assetSourceLabel(version?.source ?? 'generated', version?.mimeType))} · V${position}`}</span>;
 }
 type BrowserActions = {
   onOpen: (asset: LibraryAsset) => void;

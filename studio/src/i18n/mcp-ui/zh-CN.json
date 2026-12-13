@@ -602,5 +602,7 @@
   "For a versioned remix, read my selected template with openmotion_game_get. Call openmotion_game_create with action=\"remix\", templateId from the card’s id, its exact templatePublicationId and a new requestId. Retry with the same arguments in the same workspace and edit the returned game.id. If the publication is unavailable, ask me to select a version again. For a desktop library card without a pin, use Remix in the local market.": "改编指定版本时，先用 openmotion_game_get 读取我选的模板。调用 openmotion_game_create 时传入 action=\"remix\"，将卡片的 id 用作 templateId，原样传入 templatePublicationId，并生成新的 requestId。如需重试，在同一工作区使用相同参数，然后编辑返回的 game.id。如果该发布版本不可用，请让我重新选择版本。桌面素材库中的卡片如果没有版本标识，请使用本地市场中的改编操作。",
   "Export a game for SUD OpenPaaS": "导出 SUD OpenPaaS 小游戏包",
   "Port a local browser game into openpaas-minigame/ for Runtime 3, pass its smoke test, and package a PinK-ready zip with optional ad unit IDs via opendesign_studio_action (action=\"export\", format=\"openpaas\"). Signing, upload, and review stay manual in PinK and the OpenPaaS console.": "将本地网页游戏移植到 openpaas-minigame/（Runtime 3），通过冒烟测试后调用 opendesign_studio_action（action=\"export\"、format=\"openpaas\"）打包可导入 PinK 的 ZIP（支持可选广告位 ID）。签名打包、上传与提审仍在 PinK 和 OpenPaaS 后台手动完成。",
-  "Run the promo campaign workflow": "运行电商大促工作流"
+  "Run the promo campaign workflow": "运行电商大促工作流",
+  "Apply a catalog design system to a project": "为项目套用目录设计系统",
+  "Install a catalog design system (DESIGN.md and tokens.css) onto an existing Design Studio project server-side without copying raw CSS, then continue editing from the returned revision.": "在服务端直接将目录设计系统（DESIGN.md 与 tokens.css）安装到现有 Design Studio 项目中，无需复制原始 CSS，随后基于返回的新 revision 继续编辑。"
 }

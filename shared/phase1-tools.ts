@@ -126,6 +126,14 @@ function isGameBrowserActionArraySchema(propSchema: any): boolean {
   return Boolean(Array.isArray(props?.type?.enum) && props.type.enum.includes('screenshot'));
 }
 
+const GAME_META_I18N_EXAMPLE = 'Use a BCP-47 locale map like {"zh-CN":{"title":"...","description":"...","controls":"..."}} (do not use a "default" key).';
+
+function isGameMetaI18nSchema(propSchema: any): boolean {
+  if (!propSchema || typeof propSchema !== 'object' || propSchema.type !== 'object') return false;
+  const entryProps = propSchema.additionalProperties?.properties;
+  return Boolean(entryProps && Object.hasOwn(entryProps, 'title') && Object.hasOwn(entryProps, 'description') && Object.hasOwn(entryProps, 'controls'));
+}
+
 function isGameBrowserScriptsSchema(propSchema: any, parentObj?: Record<string, unknown>): boolean {
   if (!propSchema || typeof propSchema !== 'object') return false;
   if (parentObj?.studio === 'game' && parentObj?.verifier === 'playtest') return true;
@@ -318,12 +326,17 @@ export function validateInput(schema: any, value: any, field = 'arguments', know
         const propSchema = schema.properties[key];
         const isPlaytestActionProp = (key === 'scripts' && isGameBrowserScriptsSchema(propSchema, value))
           || (key === 'actions' && isGameBrowserActionArraySchema(propSchema));
+        const isGameI18nProp = key === 'i18n' && isGameMetaI18nSchema(propSchema);
         try {
           validateInput(propSchema, child, field + '.' + key, childField(key), definitions);
         } catch (error) {
           if (isPlaytestActionProp && error instanceof ToolInputError && !error.message.includes(PLAYTEST_VALID_ACTION_EXAMPLE)) {
             const baseMsg = error.message.replace(/^INVALID_ARGUMENT:\s*/, '');
             throw new ToolInputError(`${baseMsg}. ${PLAYTEST_VALID_ACTION_EXAMPLE}`, error.invalid_field, error.validation_rule);
+          }
+          if (isGameI18nProp && error instanceof ToolInputError && !error.message.includes(GAME_META_I18N_EXAMPLE)) {
+            const baseMsg = error.message.replace(/^INVALID_ARGUMENT:\s*/, '');
+            throw new ToolInputError(`${baseMsg}. ${GAME_META_I18N_EXAMPLE}`, error.invalid_field, error.validation_rule);
           }
           throw error;
         }

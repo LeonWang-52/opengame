@@ -1546,3 +1546,147 @@ it('pairs v2 element_viewed, element_clicked, and local account login entry_id a
     resetTrackingV2ForTests();
   }
 });
+
+it('hides play stats strip, trigger count pill, and background refresh in cloud mode while keeping the live dot', async () => {
+  setCachedCloudDisklessMode(true);
+  const shareUrl = 'https://apps.open-design.ai/share/game/cloud-live-slug/index.html';
+  const onNotify = vi.fn();
+  const statusUrls: string[] = [];
+
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/motion-api/web-publish/game/g-cloud-hide')) {
+      statusUrls.push(url);
+      const isRefresh = url.includes('refresh=1');
+      return jsonResponse({
+        targetKind: 'game',
+        targetId: 'g-cloud-hide',
+        projectId: 'g-cloud-hide',
+        title: 'Cloud Arena',
+        accountSignedIn: true,
+        accountState: 'signed-in',
+        freshness: 'current',
+        fileCount: 2,
+        totalBytes: 1024,
+        refreshFailed: isRefresh,
+        publications: [{
+          schemaVersion: 1,
+          targetKind: 'game',
+          targetId: 'g-cloud-hide',
+          cloudProjectId: 'cp-cloud',
+          projectId: 'g-cloud-hide',
+          filePath: 'index.html',
+          entryPath: 'index.html',
+          name: 'Cloud Arena',
+          workspaceId: 'ws-1',
+          ownerMemberId: 'm-1',
+          resourceId: 'res-1',
+          sourceFileId: 'sf-1',
+          sourceKey: 'sk-1',
+          slug: 'cloud-live-slug',
+          version: 1,
+          versionId: 'v1',
+          status: 'published',
+          url: shareUrl,
+          publishedAt: 1700000000000,
+          updatedAt: 1700000000000,
+          fileCount: 2,
+          totalBytes: 1024,
+          sourceRevision: '1',
+          stats: {
+            plays: 55,
+            uniquePlayers: 21,
+            last7dPlays: 14,
+            last7dUniquePlayers: 9,
+            avgDurationSec: 120,
+            mobileRatio: 0.5,
+            errorCount: 0,
+            lastPlayedAt: null,
+            updatedAt: null,
+          },
+        }],
+        deployments: [],
+        active: {
+          schemaVersion: 1,
+          targetKind: 'game',
+          targetId: 'g-cloud-hide',
+          cloudProjectId: 'cp-cloud',
+          projectId: 'g-cloud-hide',
+          filePath: 'index.html',
+          entryPath: 'index.html',
+          name: 'Cloud Arena',
+          workspaceId: 'ws-1',
+          ownerMemberId: 'm-1',
+          resourceId: 'res-1',
+          sourceFileId: 'sf-1',
+          sourceKey: 'sk-1',
+          slug: 'cloud-live-slug',
+          version: 1,
+          versionId: 'v1',
+          status: 'published',
+          url: shareUrl,
+          publishedAt: 1700000000000,
+          updatedAt: 1700000000000,
+          fileCount: 2,
+          totalBytes: 1024,
+          sourceRevision: '1',
+          stats: {
+            plays: 55,
+            uniquePlayers: 21,
+            last7dPlays: 14,
+            last7dUniquePlayers: 9,
+            avgDurationSec: 120,
+            mobileRatio: 0.5,
+            errorCount: 0,
+            lastPlayedAt: null,
+            updatedAt: null,
+          },
+        },
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover
+          targetKind="game"
+          targetId="g-cloud-hide"
+          title="Cloud Arena"
+          triggerPlaysCount={55}
+          onNotify={onNotify}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flushUi();
+
+  const trigger = container!.querySelector('button.om-web-publish-trigger') as HTMLButtonElement;
+  expect(trigger.querySelector('[data-testid="web-publish-trigger-count"]')).toBeNull();
+  expect(trigger.querySelector('.om-web-publish-dot')).toBeTruthy();
+
+  await act(async () => {
+    trigger.click();
+  });
+  await flushUi(6);
+
+  const popover = document.body.querySelector('.om-web-publish-popover') as HTMLElement;
+  expect(popover).toBeTruthy();
+  expect(popover.textContent).toContain('Copy share link');
+  expect(popover.querySelector('[data-testid="web-publish-stats"]')).toBeNull();
+  expect(popover.querySelector('[data-testid="web-publish-stats-empty"]')).toBeNull();
+  expect(popover.textContent).not.toContain('Share your link to invite players');
+  expect(trigger.querySelector('[data-testid="web-publish-trigger-count"]')).toBeNull();
+  expect(trigger.querySelector('.om-web-publish-dot')).toBeTruthy();
+  expect(statusUrls).toHaveLength(1);
+  expect(statusUrls.some(url => url.includes('refresh=1'))).toBe(false);
+
+  const refreshBtn = popover.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
+  await act(async () => {
+    refreshBtn.click();
+  });
+  await flushUi(4);
+
+  expect(onNotify).toHaveBeenCalledWith('Could not check share status', 'error');
+});

@@ -1673,16 +1673,20 @@ export async function processExportRenderJob(
       return { jobId, state: 'cancelled' };
     }
 
-    // The video is also saved to the asset library by the media worker. A failed request leaves the export complete;
-    // the user or Agent can save it again from the export, without rendering again.
-    if (deps.queues) {
-      await requestExportArchive({ db: deps.db, queues: deps.queues }, { workspaceId, exportJobId: jobId })
+    // The video is also saved to the asset library by the media worker unless the caller explicitly skips it
+    // (for example, internal game trailer renders). A failed enqueue leaves the export complete with archive=null so
+    // the Studio UI can still offer a manual save button without rendering again.
+    let initialArchive: unknown = null;
+    if (deps.queues && !payload.skipArchive) {
+      initialArchive = await requestExportArchive({ db: deps.db, queues: deps.queues }, { workspaceId, exportJobId: jobId })
         .catch((error: unknown) => {
           deps.logger.warn('Failed to request saving the export to the asset library', { jobId, workspaceId, error });
+          return null;
         });
     }
 
-    await publishProgress('completed', 'completed', 100, { resultJson });
+    const completedPayload = { ...resultJson, archive: initialArchive };
+    await publishProgress('completed', 'completed', 100, { resultJson: completedPayload });
     await emitExportTerminalTelemetry({
       jobState: 'completed',
       terminalAt: finishNow,

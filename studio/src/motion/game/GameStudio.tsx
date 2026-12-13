@@ -17,6 +17,7 @@ import { gameSharePlayCounts, normalizeWebPublishStats } from '../../components/
 import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
+import { useCloudFeatureEnabled } from '../../utils/cloudFeatures';
 import { useCloudDisklessMode } from '../../utils/cloudRuntime';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -259,6 +260,7 @@ export function GameStudio({
   const [menu, setMenu] = useState<Menu>('genre');
   const [submitting, setSubmitting] = useState(false);
   const isCloudMode = useCloudDisklessMode();
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
   const [games, setGames] = useState<GameCard[]>(() => cloud ? [] : bundledGames);
   const [cloudInteractions, setCloudInteractions] = useState<Record<string, Partial<GameInteractionSummary>>>({});
   const hydratedInteractionIds = useRef(new Set<string>());
@@ -983,10 +985,11 @@ export function GameStudio({
         coverAspectRatio={coverAspectRatio}
         preview={preview}
         locale={locale}
+        showSharePlayStats={sharePlayStatsEnabled}
         onOpen={handleOpenGameTile}
       />
     ),
-    [handleOpenGameTile, locale],
+    [handleOpenGameTile, locale, sharePlayStatsEnabled],
   );
 
   // The same composer renders inline at the top of the page and, once that scrolls away, docked at the bottom.
@@ -1213,14 +1216,8 @@ export function GameStudio({
 const localized = (game: GameCard, field: 'description' | 'controls', locale: string) => game.i18n?.[locale]?.[field] ?? game[field];
 
 /** Drafts started from options alone carry the composed English brief as their title; show the picked options instead. */
-export function useGameTitle() {
-  const { t, locale } = useI18n();
-  return (game: GameCard) => game.i18n?.[locale]?.title ? game.i18n[locale]!.title!
-    : game.source === 'mine' && /^Make an original game in the spirit of "([^"]+)"/.test(game.title) ? t('Remix', undefined, 'game') + ' · ' + /"([^"]+)"/.exec(game.title)![1]
-    : game.source === 'mine' && /\b(style|setting)\b|with multiplayer/.test(game.title)
-    ? [game.setting && t(settingLabels[game.setting]), game.style && t(styleLabels[game.style]), t(genreLabels[game.genre]), game.multiplayer && t('Multiplayer')].filter(Boolean).join(' · ')
-    : game.title;
-}
+import { useGameTitle } from './useGameTitle';
+export { useGameTitle };
 
 /** Canonical editor URL for opening a game's rendered trailer project in Motion. */
 export function trailerProjectHref(projectId: string, currentSearch = ''): string {
@@ -1237,8 +1234,8 @@ const trailerSteps: Record<'recording' | 'composing' | 'rendering' | 'ready' | '
 // Game Studio opens a draft on its Agent handoff rather than playing it, so no remix source is passed here.
 const statusLabel = (game: GameCard) => gameStatusBadge(game) ?? undefined;
 
-const GameTile = memo(function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
-  game: GameCard; coverAspectRatio: number; preview: ReactNode; locale: string; onOpen: (game: GameCard) => void;
+const GameTile = memo(function GameTile({ game, coverAspectRatio, preview, locale, showSharePlayStats, onOpen }: {
+  game: GameCard; coverAspectRatio: number; preview: ReactNode; locale: string; showSharePlayStats: boolean; onOpen: (game: GameCard) => void;
 }) {
   const { t } = useI18n();
   const title = useGameTitle()(game);
@@ -1261,7 +1258,7 @@ const GameTile = memo(function GameTile({ game, coverAspectRatio, preview, local
       <span className="om-game-tile-icon">{cover && <img src={cover} alt="" />}</span>
       <strong>{title}</strong>
       {game.external ? <a className="om-muted" href={game.external.postUrl} target="_blank" rel="noopener noreferrer">{game.external.author}</a>
-        : game.source === 'mine' && game.shareStats?.status === 'published' ? (
+        : showSharePlayStats && game.source === 'mine' && game.shareStats?.status === 'published' ? (
           <span className="om-muted om-game-tile-live-stats" data-testid="game-tile-live-stats">
             {gameSharePlayCounts(game.shareStats).plays > 0 ? (
               <>
@@ -1358,6 +1355,7 @@ function GameProject({
   const { t, locale } = useI18n();
   const cloud = useCloudWebMode();
   const isCloudMode = useCloudDisklessMode();
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -1732,7 +1730,7 @@ function GameProject({
       <div className="om-game-project-body">
         {status && <p className="om-game-status-line" data-tone={game.status}>{game.status === 'building' && <RemixIcon name="loader-4-line" size={14} />}{t(status)}</p>}
         {(gameTitle(game) === game.title || game.i18n?.[locale]?.title) && <p>{localized(game, 'description', locale)}</p>}
-        {mine && playable && !game.external && !offline && !cloud && (
+        {mine && playable && !game.external && !offline && !cloud && sharePlayStatsEnabled && (
           <GameShareStatsCard
             gameId={game.id}
             gameTitle={gameTitle(game)}
@@ -1879,7 +1877,7 @@ function GameProject({
               autoOpen={sharePopoverAutoOpen}
               onAutoOpenConsumed={() => setSharePopoverAutoOpen(false)}
               onStatusChange={setShareStatus}
-              triggerPlaysCount={mine ? liveTriggerPlays : undefined}
+              triggerPlaysCount={mine && sharePlayStatsEnabled ? liveTriggerPlays : undefined}
               onNotify={(message, tone) => notify(message, tone ?? 'info')}
               onOpenAccount={onOpenAccount}
             />

@@ -4,7 +4,6 @@ import { findMediaStudio } from '../../../shared/studio-catalog';
 import { studioDestination, type StudioDestination } from './creativeStudios';
 import { modelHubCardById } from './modelHubCards';
 import { buildGptImageShowcaseCases, buildSeedanceShowcaseCases } from './model-hubs/curatedCases';
-import { buildNanoBanana3ShowcaseCases } from './model-hubs/nanoBanana3Cases';
 import { buildHappywanShowcaseCases } from './model-hubs/happywanCases';
 import { MODEL_HUB_LATEST_MODELS, MODEL_HUB_MATCHERS } from './modelHubMeta';
 import { FABLE_5_2_HUB_ID } from './model-hubs/fableCollection';
@@ -37,8 +36,8 @@ export interface HubShowcaseCase {
  */
 export interface ModelHub {
   id: string;
-  /** Optional hub surface kind; `'game'` renders the playable game collection & remix showcase, `'showcase'` renders the masonry template gallery. */
-  kind?: 'game' | 'showcase';
+  /** Optional hub surface kind; `'game'` renders the playable game collection & remix showcase, `'showcase'` renders the masonry template gallery, `'nano-banana-3'` renders the dedicated Nano Banana 3 showcase. */
+  kind?: 'game' | 'showcase' | 'nano-banana-3';
   title: string;
   /** Full name of the model people can use today, shown wherever access is explained. */
   modelName: string;
@@ -83,7 +82,7 @@ export const modelHubs: ModelHub[] = [
     ...modelHubCardById['nano-banana-3'],
     modelName: 'Nano Banana 3',
     latestModel: MODEL_HUB_LATEST_MODELS['nano-banana-3'],
-    eyebrow: 'New model',
+    eyebrow: 'Shared Open Design Wallet',
 
     summary: 'Up to 8K photorealistic image generation, layered editing & up to 14 reference images.',
 
@@ -92,10 +91,8 @@ export const modelHubs: ModelHub[] = [
     companionPattern: /nano-banana|gpt[\s._/-]*image|seedream|imagen|flux/i,
     primaryDestination: designTextToImage,
     primaryCta: 'Create Image',
+    promoBadge: 'Shared Open Design Wallet',
 
-    casesHeading: 'Featured Image Recipes',
-
-    cases: buildNanoBanana3ShowcaseCases(designTextToImage),
     videos: [],
   },
   {

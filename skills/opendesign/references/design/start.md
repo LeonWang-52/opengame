@@ -18,8 +18,10 @@ Author, iterate, annotate, version, and export HTML design deliverables through 
 
 1. **Discover templates & design systems (optional)**:
    - `opendesign_catalog(kind="templates"|"design_systems"|"skills", action="list"|"search"|"get", studio="design", scenario?, query?)`.
-2. **Create or inspect project**:
-   - Create (flat fields accepted directly—no nested `params` required): `opendesign_project_write(action="create", studio="design", scenario, title, requestId, templateId?, designSystemId?)`.
+   - `templates` and `design_systems` `get` return compact metadata, file lists, and token/guide summaries by default (never dumping raw template HTML or `tokens.css`). Pass `referencePath` only when inspecting a specific file.
+2. **Create, inspect, or apply a Design System**:
+   - Create (flat fields accepted directly—no nested `params` required): `opendesign_project_write(action="create", studio="design", scenario, title, requestId, templateId?, designSystemId?)` — copies all template files and/or writes `DESIGN.md` + `tokens.css` server-side.
+   - Apply or switch a catalog Design System on an **existing** Design project server-side (zero CSS copy-paste): `opendesign_asset_write(action="acquire_catalog", catalogId="design-system:<id>", params={ projectId })` — writes `DESIGN.md` + `tokens.css`, idempotently ensures `./tokens.css` is linked in the entry HTML without clobbering existing content, updates `designSystemId`, and records a new version.
    - Inspect existing project (always read latest `revision` before editing): `opendesign_project_read(action="get"|"list"|"versions", studio="design", projectId?)`.
 3. **Read before editing**:
    - `opendesign_file_read(studio="design", projectId, path?, offset?, length?)`.

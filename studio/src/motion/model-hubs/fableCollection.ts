@@ -4,7 +4,7 @@ import type { AccountSummary, ProviderConnection } from '../../../../shared/prov
 import type { SuperAgentEngine } from '../../../../shared/super-agent';
 import repositoryMedia from '../../../../repository-media.json';
 import { readAccountPlan } from '../entitlementAttribution';
-import { communityGames, coverUrl } from '../game/gameCatalog';
+import { communityGames, coverUrl } from '../game/gameCatalogRuntime';
 
 /** Canonical route slug and attribution id for the Fable 5.2 curated showcase hub. */
 export const FABLE_5_2_HUB_ID = 'fable-5-2' as const;

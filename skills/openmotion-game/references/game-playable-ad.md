@@ -15,7 +15,7 @@ Three goals: **first touch already plays**, **early win → near-fail tension �
 5. **Single-master top-slot `config` & i18n (`logic.js`):** Put all switchable knobs (`difficulty`, `lang`, `startLevel`, `hintDelay`, `maxSeconds`, `lives`, `levels`, `palette`, `cta`, `store`, `strings` for `en`, `zh-CN`, `es`) in `export const config` hydrated from host overrides (`window.__OM_PLAYABLE_CONFIG__` + `?diff=`, `?lang=`, `?cta=`, `?ios=`, `?android=`, `?level=`). Never build a custom floating tuning panel.
 6. **Deterministic `logic.js`:** Expose 6 exports + `pilot`, `referenceRoute`, `summarize` (with per-level `maxDanger` 0–1). In `openmotion_game_simulate`, `reference` wins all levels (L1 `maxDanger <= 0.35`, mid `0.6–0.9`, twist `0.5–0.9`) and `idle` loses terminally (`over: true`) before `config.maxSeconds`.
 7. **Audio & looping BGM (first-touch unlocked, anti-clipping):** Silent before first touch; first input starts responsive SFX and a looping background music bed (generated via literal `/motion-api/assets/...` per `start` onboarding; fall back to a synthesized 8–16 bar Web Audio loop on compressor-guarded `musicBus` only if `paidGenerationPolicy="forbid"`, user declined generation, or pure-code requested). `#mute` toggles both; Replay never stacks loops; pause **both audio AND game loop / countdown timer** on container hide, page hide, or blur.
-8. **Never-ask defaults & thin kits:** Never ask upfront for ad network, language, difficulty, or trailer ending. When the ad needs host CTA/config handling, first-touch audio, or thumb controls, select `PlayableShell.js`, `SafeAudioKit.js`, or `OneHandInput.js` respectively. Fetch each selected file from the game skill catalog (`studio="game", kind="skills", action="get", id="game", referencePath="kits/<filename>"`). Write the returned `content` to that relative path before importing it.
+8. **Never-ask defaults & thin kits:** Never ask upfront for ad network, language, difficulty, or trailer ending. Install only the built-in kits the ad uses directly on the server — pass `runtimeKits: ["playable-shell", "safe-audio", "one-hand-input"]` on `openmotion_game_create`, or install individual kits post-create via `openmotion_asset_manage(action="acquire_model", projectId="<id>", id="game-kit:playable-shell")` (likewise `game-kit:safe-audio` / `game-kit:one-hand-input`). Never fetch or copy-paste kit source code.
 
 ## 2. Level Arc, Art & End Cards
 
@@ -23,70 +23,29 @@ Three goals: **first touch already plays**, **early win → near-fail tension �
 - **Mobile-ad art pack** (unless minimalist/pure-code/`paidGenerationPolicy="forbid"`): 1 illustrated multi-layer backdrop + 1–2 full-body hero/prop cutout sprites (vibrant unified style — never flat primitives for the hero) + 1 upbeat looping BGM + 1 action/reward SFX in one parallel burst (`wait_all`). Distinct hues (≥ 60° apart), touch targets ≥ 48 px with 1.3× hit padding, layout bands: HUD (`0–96`), playfield (`96–760`), CTA dock (`760–844`). Cap visual polish at ≤ 1 pass after 0-error playtest.
 - **End cards (both win & fail reachable):** Open `0.8–2 s` after outcome over dimmed final frame; encouraging fail title (≤ 16 chars + 1 tip, never "Game over"); primary CTA (`id="cta-end" data-cta`, 0.6 s tap guard, fires ONLY on explicit tap) + secondary **Play again** (never calls `openStore()`).
 
-## 3. Store CTA Hook & Container Lifecycle (Copy-Paste Ready)
+## 3. Store CTA Hook & Container Lifecycle (`./kits/PlayableShell.js`)
 
-Never stub `window.mraid`, `FbPlayableAd`, `ExitApi`, `openAppStore`, or `install` — detect at tap time:
+Install `playable-shell` server-side (`kits/PlayableShell.js`) instead of hand-writing MRAID dual-gate, visibility/blur pause, or multi-network CTA boilerplate. Never stub `window.mraid`, `FbPlayableAd`, `ExitApi`, `openAppStore`, or `install` — `PlayableShell` detects them at tap time:
 
 ```js
-let lastCta = -1e9;
-const adEvents = (window.__adEvents = []);
-function track(name, data = {}) { adEvents.push({ name, t: +(performance.now() / 1000).toFixed(2), ...data }); }
-function storeUrl() {
-  const s = L.config.store, android = /android/i.test(navigator.userAgent || '');
-  return (android ? s.android : s.ios) || s.ios || s.android || '';
-}
-function openStore(source) {
-  const now = performance.now(); if (now - lastCta < 300) return; lastCta = now;
-  track('cta_click', { source }); sfx('cta');
-  const url = storeUrl();
-  try {
-    if (window.mraid?.open) return window.mraid.open(url);
-    if (window.FbPlayableAd?.onCTAClick) return window.FbPlayableAd.onCTAClick();
-    if (window.ExitApi?.exit) return window.ExitApi.exit();
-    if (typeof window.openAppStore === 'function') return window.openAppStore();
-    if (typeof window.install === 'function') return window.install();
-  } catch (e) { console.warn('cta', e); }
-  try { if (window.parent !== window) window.parent.postMessage({ type: 'openmotion:cta', url }, '*'); } catch {}
-  if (url) window.open(url, '_blank', 'noopener'); // strip window.open only when packaging for external ad networks
-}
-const pauseReasons = new Set();
-function setPaused(reason, on) {
-  on ? pauseReasons.add(reason) : pauseReasons.delete(reason);
-  const paused = pauseReasons.size > 0;
-  setAudioPaused(paused); // suspend Web Audio / BGM
-  if (!paused) lastFrameTs = performance.now(); // freeze loop & level timer while hidden — never advance wall clock!
-}
-function whenAdVisible(start) {
-  const m = window.mraid;
-  if (!m) return start();
-  let started = false;
-  let mraidReady = m.getState() !== 'loading';
-  let mraidViewable = Boolean(m.isViewable?.());
-  let viewableChanged = false;
-  const syncContainer = () => {
-    const active = mraidReady && mraidViewable;
-    setPaused('container', !active); // dual-gate: viewableChange(true) before ready must stay paused!
-    if (active && !started) { started = true; start(); }
-  };
-  m.addEventListener('ready', () => {
-    mraidReady = true;
-    if (!viewableChanged && typeof m.isViewable === 'function') mraidViewable = Boolean(m.isViewable());
-    syncContainer();
-  });
-  m.addEventListener('viewableChange', on => {
-    viewableChanged = true;
-    mraidViewable = Boolean(on);
-    syncContainer();
-  });
-  syncContainer();
-}
-if (document.hidden) setPaused('page', true);
-document.addEventListener('visibilitychange', () => setPaused('page', document.hidden));
-window.addEventListener('blur', () => setPaused('blur', true));
-window.addEventListener('focus', () => setPaused('blur', false));
+import { hydrateConfig, createPlayableShell } from './kits/PlayableShell.js';
+
+const cfg = hydrateConfig(L.config); // merges window.__OM_PLAYABLE_CONFIG__ + ?diff=&lang=&cta=&ios=&android=&level=
+const shell = createPlayableShell({
+  config: cfg,
+  onPauseChange(paused) {
+    audio.setPaused(paused); // suspend Web Audio / BGM
+    if (!paused) lastFrameTs = performance.now(); // freeze loop & countdown while hidden — never advance wall clock
+  },
+  onCta() { audio.play('cta'); },
+});
+shell.whenVisible(() => startLoop()); // enforces MRAID ready + viewableChange dual-gate + calls window.gameReady?.()
+// CTA buttons call: shell.openStore('end_card');
+// End card open calls: shell.notifyEndCard(); (tracks 'end_card' + calls window.gameEnd?.())
+// Replay button calls: shell.notifyReplay(); (tracks 'replay' + calls window.gameRetry?.() — never openStore())
 ```
 
-Track `first_input`, `level_start`, `level_clear`, `win`, `loss`, `end_card`, `replay`, `cta_click`, `mute`; call `window.gameEnd?.()` when end card opens. Skip loop simulation, level timer, and player input (`if (pauseReasons.size > 0) return;`) whenever paused. Expose `{ selfId: 'player-1', players: { 'player-1': { connected: true, x, y, z: 0 } }, phase, result, paused: pauseReasons.size > 0, ad: { events: adEvents.slice(-40), endCard: endShown }, audio }` in `window.__omGame.getState()`.
+Track `first_input`, `level_start`, `level_clear`, `win`, `loss`, `end_card`, `replay`, `cta_click`, `mute` via `shell.track(...)`. Skip loop simulation, level timer, and player input (`if (shell.isPaused()) return;`) whenever paused. Expose `{ selfId: 'player-1', players: { 'player-1': { connected: true, x, y, z: 0 } }, phase, result, paused: shell.isPaused(), ad: { events: shell.getEvents(), endCard: endShown }, audio }` in `window.__omGame.getState()`.
 
 ## 4. Genre Archetypes (`reference` wins, `idle` loses)
 

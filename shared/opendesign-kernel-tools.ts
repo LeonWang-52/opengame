@@ -6,6 +6,7 @@ import { inlineVideoUri } from './inline-video.ts';
 import { providerSetupEntries } from './workspace-url.ts';
 import { designScenarios, normalizeDesignScenario } from './design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from './game-contract.ts';
+import { GAME_RUNTIME_KIT_IDS, stripGameRuntimeKitPrefix } from './game-runtime-kit.ts';
 import {
   communityFeedFilterProperties,
   GAME_PLAYTEST_CLICK_SELECTOR_MAX_LENGTH,
@@ -25,6 +26,7 @@ import {
   OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
   OPENDESIGN_TEMPLATE_APP_NAME,
 } from './opendesign-kernel-tool-names.ts';
+import { ToolInputError } from './tool-input-error.ts';
 export { OPENDESIGN_TEMPLATE_APP_NAME } from './opendesign-kernel-tool-names.ts';
 
 export type KernelToolAnnotations = {
@@ -90,7 +92,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_discover',
     title: 'OpenDesign · Discover',
     description:
-      'Read-only discovery for Studios, multimodal capabilities, providers, models, automation, and workspace status. Use target=studios for specs; target=capabilities (list|describe|quote) before paid runs; target=providers|models for setup; target=workspace for dataDirectory/counts.',
+      'Read-only discovery for Studios, capabilities (list|describe|quote before paid runs), providers, models, automation, and workspace status/counts.',
     inputSchema: obj(
       {
         target: { enum: ['studios', 'capabilities', 'providers', 'models', 'automation', 'workspace'] },
@@ -119,7 +121,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Search by kind and studio. List/search game assets (2D/3D, textures, audio). Read workflows at opendesign://workflow/*. For community entries, cite sourceUrl, treat earnings as claims, and keep art original.',
+      'Search by kind/studio; get original-game facts via templates with referencePath="original". List game 2D/3D/textures/audio assets. Read workflows at opendesign://workflow/*. Cite community sourceUrl, treat earnings as claims, keep art original.',
     inputSchema: obj(
       {
         kind: { enum: ['templates', 'skills', 'design_systems', ...Object.keys(gameAssetCatalogDimensions), 'workflows', 'community'] },
@@ -169,7 +171,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_file_read',
     title: 'OpenDesign · File Read',
     description:
-      'Read UTF-8 source files or list file inventory inside a Game, Design, or Motion project under safe path containment. Requires explicit studio and projectId; pass relative path (with optional offset/length) to read, or omit path to list files.',
+      'Read UTF-8 files or list inventory in a Game, Design, or Motion project (requires studio, projectId). Pass relative path (optional offset/length) to read, or omit path to list.',
     inputSchema: obj(
       {
         studio: studioEnum,
@@ -196,7 +198,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         versionId: uuid,
         kitId: idStr,
         modality: { enum: ['image', 'video', 'audio', '3d'] },
-        source: { enum: ['upload', 'generated', 'render'] },
+        source: { enum: ['upload', 'generated', 'game', 'render'] },
         query: { type: 'string', maxLength: 200 },
         timestamps: { type: 'array', maxItems: 12, items: { type: 'number', minimum: 0 } },
         offset: { type: 'integer', minimum: 0 },
@@ -272,7 +274,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_project_write',
     title: 'OpenDesign · Project Write',
     description:
-      'Project mutations requiring explicit studio: create (pass flat hot fields directly—Game: prompt, style, orientation; Design: scenario, title, templateId, designSystemId; Motion: projectType, title, requirements, templateId, requestId), update_meta, set_status (game), duplicate, archive (reversible trash), restore, and restore_version (which can replace current source files). Hard delete is prohibited.',
+      'Explicit studio required: create (Game: prompt, title, style, orientation, runtimeKits; Design: scenario, title, templateId, designSystemId; Motion: projectType, title, requirements, templateId, requestId), update_meta (Game: title, description, controls + params: {cover, gameplayScreenshots, ads, i18n: {"zh-CN": {title, description, controls}}}), set_status (game), duplicate, archive, restore, restore_version. No hard delete.',
     inputSchema: obj(
       {
         action: { enum: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'] },
@@ -284,6 +286,8 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         versionId: idStr,
         status: { enum: ['building', 'ready', 'failed'] },
         title: { type: 'string', minLength: 1, maxLength: 200 },
+        description: { type: 'string', minLength: 1, maxLength: 20000 },
+        controls: { type: 'string', minLength: 1, maxLength: 4000 },
         // Flat hot create fields across studios (no oneOf, no extra discover round-trip)
         prompt: { type: 'string', minLength: 1, maxLength: 20000 },
         genre: { enum: [...gameGenres] },
@@ -292,6 +296,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         orientation: { enum: ['landscape', 'portrait'] },
         playableAd: { type: 'boolean' },
         multiplayer: { type: 'boolean' },
+        runtimeKits: { type: 'array', maxItems: 10, items: { enum: [...GAME_RUNTIME_KIT_IDS] } },
         scenario: { enum: designScenarios.map(s => s.id) },
         templateId: { type: 'string', minLength: 1, maxLength: 100 },
         designSystemId: { type: 'string', minLength: 1, maxLength: 100 },
@@ -313,7 +318,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_file_write',
     title: 'OpenDesign · File Write',
     description:
-      'Write UTF-8 source files or import pinned/local assets into a project (requires explicit studio and projectId). Respects StudioSpec.filePolicy locks: Game needs no lock (templates are read-only), Design requires expectedRevision, Motion requires expectedRevision + expectedVersionId. deletes and entry are supported for studio="design" only. Missing lock errors declare requiredLockFields.',
+      'Write UTF-8 files or import_asset (requires studio, projectId). Locks: Game none (templates read-only), Design expectedRevision, Motion expectedRevision + expectedVersionId (missing lock returns requiredLockFields). deletes/entry are design-only.',
     inputSchema: obj(
       {
         action: { enum: ['write', 'import_asset'] },
@@ -342,7 +347,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_asset_write',
     title: 'OpenDesign · Asset Write',
     description:
-      'Import files, update metadata, or brand_kit_write (operation, kitId). Use acquire_catalog (catalogId) for downloadable 2D/3D or CC0 textures (outside Studio chat, pass params.conversationId); use sourceUrl for audio/source-only packs. Reuse requestId on retries.',
+      'Import/update assets or brand_kit_write (operation, kitId). Use acquire_catalog for 2D/3D/CC0 assets (pass params.conversationId outside Studio chat), game kits (catalogId="game-kit:<id>"), or design systems (catalogId="design-system:<id>") with params.projectId; sourceUrl for audio packs. Reuse requestId on retry.',
     inputSchema: obj(
       {
         action: { enum: ['import', 'update', 'acquire_catalog', 'brand_kit_write'] },
@@ -366,7 +371,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_studio_action',
     title: 'OpenDesign · Studio Action',
     description:
-      'Execute in-workspace studio actions requiring explicit studio: Game (capture_cover, trailer, tune, customize, export), Design (comments, export, import, open_in), Motion (export, canvas, captions, work_round, archive). External releases including WeChat Mini Game belong to opendesign_publish. Hot parameters are flat optional fields; errors return expectedSchema.',
+      'In-workspace studio actions (explicit studio required): Game (capture_cover, trailer, tune, customize, export), Design (comments, export, import, open_in), Motion (export, canvas, captions, work_round, archive). External/WeChat releases use opendesign_publish. Errors return expectedSchema.',
     inputSchema: obj(
       {
         studio: studioEnum,
@@ -606,11 +611,77 @@ const GAME_STUDIO_ACTION_HOIST_KEYS: Readonly<Record<string, readonly string[]>>
   capture_cover: ['room', 'actions', 'delayMs', 'waitForReadyMs'],
 };
 
-const GAME_UPDATE_META_HOIST_KEYS = ['description', 'controls', 'cover', 'i18n'] as const;
+const GAME_UPDATE_META_HOIST_KEYS = ['description', 'controls', 'cover', 'gameplayScreenshots', 'ads', 'i18n'] as const;
 const GAME_FILE_WRITE_HOIST_KEYS = ['deletePaths', 'replaceAll'] as const;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function normalizeGameMetaI18nInParams(out: Record<string, unknown>): void {
+  if (!isPlainRecord(out.params) || !Object.hasOwn(out.params, 'i18n')) return;
+  const rawI18n = out.params.i18n;
+  if (!isPlainRecord(rawI18n)) return;
+  const entries = Object.entries(rawI18n);
+  const hasStringDefaultHint = entries.some(([locale, entry]) => locale.toLowerCase() === 'default' && typeof entry === 'string');
+  if (!hasStringDefaultHint) return;
+  // LLMs occasionally include a string default-locale marker (e.g. `{ default: "en", "zh-CN": {...} }`).
+  // Drop only string `default` hints (case-insensitively) and preserve every other own key—including
+  // `__proto__` and object-valued `DEFAULT`—via `Object.defineProperty` so downstream validation stays strict.
+  const cleanedI18n: Record<string, unknown> = {};
+  for (const [locale, entry] of entries) {
+    if (locale.toLowerCase() === 'default' && typeof entry === 'string') continue;
+    Object.defineProperty(cleanedI18n, locale, { value: entry, enumerable: true, writable: true, configurable: true });
+  }
+  const nextParams: Record<string, unknown> = { ...out.params };
+  if (Object.keys(cleanedI18n).length > 0) {
+    nextParams.i18n = cleanedI18n;
+  } else {
+    delete nextParams.i18n;
+  }
+  out.params = nextParams;
+}
+
+/**
+ * Enforce that top-level `description`/`controls` on `opendesign_project_write` are only used
+ * for `studio="game" action="update_meta"` and never conflict with `params`.
+ * Must be called after `normalizeGameKernelArgs`.
+ */
+export function assertProjectWriteMetaFieldScope(input: Record<string, unknown>): void {
+  if (input.description === undefined && input.controls === undefined) return;
+  const field = input.description !== undefined ? 'description' : 'controls';
+  if (input.studio === 'game' && input.action === 'update_meta') {
+    if (isPlainRecord(input.params)) {
+      throw new ToolInputError(
+        'Conflicting top-level and params values for description/controls on opendesign_project_write(action=update_meta, studio=game).',
+        field,
+        'invalid_combination',
+      );
+    }
+    if (input.params !== undefined && input.params !== null) {
+      throw new ToolInputError('arguments.params must be an object', 'params', 'invalid_type');
+    }
+    return;
+  }
+  if (input.studio === 'game' && input.action === 'create') {
+    throw new ToolInputError(
+      'description and controls are not used in action="create"; create the game with prompt/title first, then call action="update_meta" to set description, controls, or i18n.',
+      field,
+      'invalid_combination',
+    );
+  }
+  if (input.studio === 'game' && input.action === 'duplicate') {
+    throw new ToolInputError(
+      'description and controls are not used in action="duplicate"; duplicate the game with projectId/requestId first, then call action="update_meta" to set description, controls, or i18n.',
+      field,
+      'invalid_combination',
+    );
+  }
+  throw new ToolInputError(
+    'description and controls are only supported on studio="game" action="update_meta".',
+    field,
+    'invalid_combination',
+  );
 }
 
 function hoistTopLevelIntoParams(
@@ -618,7 +689,7 @@ function hoistTopLevelIntoParams(
   keys: readonly string[],
 ): void {
   const rawParams = out.params;
-  if (rawParams !== undefined && !isPlainRecord(rawParams)) return;
+  if (rawParams !== undefined && rawParams !== null && !isPlainRecord(rawParams)) return;
   const baseParams = isPlainRecord(rawParams) ? rawParams : undefined;
   let nextParams: Record<string, unknown> | undefined;
   for (const key of keys) {
@@ -718,8 +789,11 @@ export function normalizeGameKernelArgs(name: string, rawArgs: unknown): unknown
     const hoistKeys = GAME_STUDIO_ACTION_HOIST_KEYS[action];
     if (hoistKeys) hoistTopLevelIntoParams(out, hoistKeys);
   } else if (name === 'opendesign_project_write' && isGameStudio) {
-    if (action === 'update_meta') {
+    if (action === 'create' && Array.isArray(out.runtimeKits)) {
+      out.runtimeKits = out.runtimeKits.map(item => (typeof item === 'string' ? stripGameRuntimeKitPrefix(item) : item));
+    } else if (action === 'update_meta') {
       hoistTopLevelIntoParams(out, GAME_UPDATE_META_HOIST_KEYS);
+      normalizeGameMetaI18nInParams(out);
     } else if (action === 'set_status' && isPlainRecord(out.params) && out.params.status !== undefined) {
       if (out.status === undefined) {
         out.status = out.params.status;

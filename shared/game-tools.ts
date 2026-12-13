@@ -1,5 +1,6 @@
 import { destructiveActionAnnotations, externalDestructiveActionAnnotations } from './mcp-tool-annotations.ts';
 import { gameGenres, gameStyles, gameSettings } from './game-contract.ts';
+import { GAME_RUNTIME_KIT_IDS } from './game-runtime-kit.ts';
 import { COMMUNITY_FEED_TYPES, COMMUNITY_FEED_VIEWS, communityGamePlatformLabels } from './game-community-feed.ts';
 const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -12,7 +13,13 @@ const gameOptions = {
   setting: { type: 'string', enum: [...gameSettings], description: 'Optional game setting; omit when unspecified.' },
   orientation: { type: 'string', enum: ['landscape', 'portrait'] },
 };
-const brief = object({ ...gameOptions, prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', description:'Optional compatibility field. Must be false; all new games are single-player.' }, playableAd:{ type:'boolean', description:'Portrait single-player only: enable only when the user wants a short buy-side playable ad creative (30–60s slice, instant play, hand tutorial, no save storage, store CTA end card)—not for full commercial mini-games with saves or in-game ad slots.' } },['prompt']);
+const runtimeKitsField = {
+  type: 'array',
+  maxItems: 10,
+  items: { type: 'string', enum: [...GAME_RUNTIME_KIT_IDS] },
+  description: 'Optional built-in runtime kits copied server-side into the new project (e.g. ["three-3d"], ["one-hand-input", "safe-audio"]). Solo games start with only a blank index.html unless requested.',
+};
+const brief = object({ ...gameOptions, runtimeKits: runtimeKitsField, prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', description:'Optional compatibility field. Must be false; all new games are single-player.' }, playableAd:{ type:'boolean', description:'Portrait single-player only: enable only when the user wants a short buy-side playable ad creative (30–60s slice, instant play, hand tutorial, no save storage, store CTA end card)—not for full commercial mini-games with saves or in-game ad slots.' } },['prompt']);
 const keyedBrief = object({ ...brief.properties, requestId }, ['prompt', 'requestId']);
 export const gameCustomizationSchema = object({
   skinId: { type: 'string', maxLength: 80 },
@@ -31,6 +38,7 @@ const gameRemixInput = object({
   ...gameOptions,
   action: { type: 'string', enum: ['remix'] },
   cleanScaffold: { type: 'boolean', description: 'Create a separate editable starter for an original remake of the selected template.' },
+  runtimeKits: runtimeKitsField,
   customization: gameCustomizationSchema,
   templateId: { ...id, description: 'The selected template card’s id.' },
   templatePublicationId: { type: 'string', pattern: '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$', description: 'Copy templatePublicationId from that card.' },

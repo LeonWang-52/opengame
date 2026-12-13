@@ -156,7 +156,7 @@
   --sa-game-cover-offset: var(--motion-space-12);
   content: '';
   inset-inline: calc(-1 * var(--sa-game-cover-offset));
-  background: var(--motion-creation-home-shade), url('./art/game-reference.jpg') center / cover;
+  background: var(--motion-creation-home-shade), url('./art/game-reference.webp') center / cover;
   translate: var(--sa-game-cover-offset) 0;
   scale: 1.045;
 }

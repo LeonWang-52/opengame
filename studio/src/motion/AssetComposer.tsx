@@ -223,11 +223,13 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
   const accountProvider = gateway?.status.providers.find(provider => provider.id === 'account');
   const activeAccountModel = selected ?? preferred;
+  const activeModelAccountBilled = activeAccountModel?.provider === 'account'
+    || (activeAccountModel?.provider === 'opendesign' && preferredProvider?.credentialSource === 'environment' && !nb3Blocked && !cloudMediaLocked);
   const accountNotIncluded = Boolean(
-    activeAccountModel?.provider === 'account'
+    activeModelAccountBilled && activeAccountModel
       ? preferredProvider?.available
         && preferredProvider.mediaEntitlement === 'not-included'
-        && !preferredProvider.entitledModelIds?.includes(activeAccountModel.id)
+        && !isModelRunnableOnProvider(activeAccountModel, gateway?.status.providers ?? [])
       : !available.length && accountProvider?.available && accountProvider.mediaEntitlement === 'not-included',
   );
   const accountPlan = selected?.provider === 'account' ? preferredProvider?.plan?.trim().toLowerCase() : undefined;

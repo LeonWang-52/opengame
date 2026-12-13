@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { StoryCard } from './ModelStoryGallery';
-import { genreLabels, styleLabels } from './game/gameCatalog';
+import { genreLabels, styleLabels } from './game/gameCatalogRuntime';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
 import {
   FABLE_5_2_HUB_ID,

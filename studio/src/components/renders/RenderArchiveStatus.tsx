@@ -6,15 +6,18 @@ import { useCloudDisklessMode } from "../../utils/cloudRuntime";
 import { useOptionalWorkspaceChrome } from "../../motion/WorkspaceChromeContext";
 import { readRenderArchive, type RenderArchive } from "./renderQueueState";
 
-const POLL_MS = 4_000;
-/** Polls long enough for an unfinished save to become stale, so its retry action appears. */
-const POLL_LIMIT = 180;
-/** A save still queued or running after this long has likely lost its queue job, so the user may request it again. */
-const STALE_SAVE_MS = 10 * 60_000;
+/**
+ * Matches the ~63-minute background exponential backoff window (8 attempts from 30s to 32m) with margin, so Studio
+ * does not show a premature manual retry while the worker is still automatically retrying.
+ */
+const STALE_SAVE_MS = 70 * 60_000;
+/** Event name notifying the render list's single merged refresh timer that a manual archive retry started. */
+export const RENDER_ARCHIVE_UPDATED_EVENT = "om:render-archive-updated";
 
 /**
  * Whether a finished cloud export was saved to Assets (OPEND-6767). The server saves every completed export; this row
- * follows that save and lets the user retry a failed one or save an export that finished before saving existed.
+ * displays the status pushed from the render list (which runs a single merged refresh timer for pending rows) and lets
+ * the user retry a failed save or save an older export.
  */
 export function RenderArchiveStatus({ jobId, archive, onError, onNavigate }: {
   jobId: string;
@@ -30,8 +33,6 @@ export function RenderArchiveStatus({ jobId, archive, onError, onNavigate }: {
   const [current, setCurrent] = useState(archive ?? undefined);
   const [checked, setChecked] = useState(archive !== undefined);
   const [saving, setSaving] = useState(false);
-  /** Bumped by each save request so polling restarts even when the state it reports is unchanged. */
-  const [requests, setRequests] = useState(0);
 
   useEffect(() => {
     if (archive !== undefined) {
@@ -39,34 +40,6 @@ export function RenderArchiveStatus({ jobId, archive, onError, onNavigate }: {
       setChecked(true);
     }
   }, [archive]);
-
-  const pending = current ? current.state === "queued" || current.state === "running" : !checked;
-  useEffect(() => {
-    if (!cloud || !pending) return;
-    let cancelled = false;
-    let attempts = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      attempts += 1;
-      try {
-        const res = await fetch(`/motion-api/exports/${encodeURIComponent(jobId)}`, { credentials: "same-origin" });
-        if (res.ok) {
-          const body = await res.json() as { job?: { archive?: unknown } };
-          if (cancelled) return;
-          setCurrent(readRenderArchive(body.job?.archive));
-          setChecked(true);
-        }
-      } catch {
-        // The next poll tries again; the row keeps its last known state.
-      }
-      if (!cancelled && attempts < POLL_LIMIT) timer = setTimeout(() => void poll(), POLL_MS);
-    };
-    timer = setTimeout(() => void poll(), current ? POLL_MS : 1_500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [cloud, jobId, pending, requests]);
 
   if (!cloud || !checked) return null;
 
@@ -81,7 +54,9 @@ export function RenderArchiveStatus({ jobId, archive, onError, onNavigate }: {
       const next = res.ok ? readRenderArchive(body.archive) : undefined;
       if (!next) throw new Error("save failed");
       setCurrent(next);
-      setRequests((count) => count + 1);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(RENDER_ARCHIVE_UPDATED_EVENT, { detail: { jobId, archive: next } }));
+      }
     } catch {
       onError("Could not save to Assets. Please try again.");
     } finally {

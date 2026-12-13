@@ -38,10 +38,10 @@ export type AssetVersionProject = {
   id: string; versionId: string; exportJobId?: string; title?: string; versionNumber?: number;
 };
 /** The interface label (an English i18n key) for where a version came from. */
-export const assetSourceLabel = (source: AssetVersionSource) =>
+export const assetSourceLabel = (source: AssetVersionSource, mimeType?: string) =>
   source === 'upload' ? 'Local upload'
     : source === 'game' ? 'From games'
-      : source === 'render' ? 'Rendered video'
+      : source === 'render' ? (mimeType === 'image/gif' ? 'Rendered GIF' : 'Rendered video')
         : 'AI generated';
 export type AssetVersion = {
   id: string; createdAt: number; source: AssetVersionSource; filename: string; name?: string;

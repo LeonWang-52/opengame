@@ -211,7 +211,7 @@ complete ordered chapter, not disconnected individual pages.
 
 Apply these requirements only to this output. Reuse the complete same-version Skill already in context; read it when absent. Companion deliverables follow their own Skills. Keep the requested output scope and ordinary prose plan; no machine contract is required.
 
-Before building an HTML deck, if `.od-frames/deck-framework.md` is present in the project directory (or already in context), follow its compatibility guidance; otherwise author a self-contained HTML deck using the host protocol below. Preserve an existing deck or selected template scaffold when iterating. These rules apply only to the PPT output.
+Before building an HTML deck, author a self-contained HTML deck using the OpenDesign Studio deck protocol below, and preserve an existing deck or selected template scaffold when iterating. These rules apply only to the PPT output.
 
 ## OpenDesign Studio deck protocol
 
@@ -225,8 +225,8 @@ To integrate with the OpenDesign deck preview (thumbnail rail, slide counter, ke
 
 ## Cloud workspace delivery workflow
 
-1. When starting from a named style or template, query the read-only design catalog for matching templates or design systems first.
-2. Create a new deck project (`scenario="deck"`) only when starting a fresh deck; pass attached template or design system IDs so the mounted project starts from them. For follow-up edits, modify the existing mounted project in place rather than creating a duplicate.
+1. When starting from a named style, template, or design system, query the read-only design catalog for compact metadata and summaries first—do not copy raw template HTML or `tokens.css` bytes through chat context.
+2. Create a new deck project (`scenario="deck"`) only when starting a fresh deck; pass attached template or design system IDs so the server writes starter files (`DESIGN.md` + `tokens.css`) directly into the mounted project. When applying or switching a catalog design system on an existing deck, install `design-system:<id>` server-side directly onto that project (writing `DESIGN.md`, `tokens.css`, and linking `./tokens.css` while preserving existing slides) instead of copy-pasting raw CSS. For follow-up edits, modify the existing mounted project in place rather than creating a duplicate.
 3. Author and edit `index.html` and local `./assets/` directly inside the active mounted project directory (`/workspace/projects/<projectId>/`), keeping relative asset paths portable and never mutating read-only reference mounts.
 4. When revising from turn-attached preview annotations, apply scoped edits only to the targeted slides while preserving untouched slides, tokens, and deck-protocol handlers.
 5. Serve the mounted deck over local HTTP and verify every slide at `1920×1080` in headless Chromium (checking overflow, broken images, console errors, contrast, and speaker notes), then present the artifact to the user.

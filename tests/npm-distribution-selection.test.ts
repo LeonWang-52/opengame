@@ -130,6 +130,7 @@ test('packaged community showcase module resolves more-games and briefs without 
     'shared/community-more-games.json',
     'shared/community-game-briefs.json',
     'shared/game-contract.ts',
+    'shared/tool-input-error.ts',
   ];
   for (const profile of ['phase1', 'legacy']) {
     const installedRoot = path.join(directory, profile);

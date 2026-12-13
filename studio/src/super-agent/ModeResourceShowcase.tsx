@@ -9,6 +9,7 @@ import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import { brandCatalogFile, type BrandCatalog } from '../../../shared/brand-catalog';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import {
+  designRoutes,
   designScenarios,
   isDesignScenario,
   type DesignSkillSummary,
@@ -102,7 +103,7 @@ import epicOriArt from '../motion/game/hero-art/ori.webp';
 import epicSeaOfStarsArt from '../motion/game/hero-art/sea-of-stars.webp';
 import epicSilksongArt from '../motion/game/hero-art/silksong.webp';
 import epicZeldaArt from '../motion/game/hero-art/zelda.webp';
-import lunarRef from '../motion/scene-art/apollo-11.jpg';
+import lunarRef from '../motion/scene-art/apollo-11.webp';
 import speakerRoomRef from '../motion/scene-art/speaker-room.webp';
 import speakerStudioRef from '../motion/scene-art/speaker-studio.webp';
 import { sceneExamples } from '../motion/sceneShowcase';
@@ -699,7 +700,7 @@ function buildImageCardsByCategory(category: string, isZh: boolean): CuratedShow
     optionsPatch: { imageScene: 'image-blend' },
     referenceImage: {
       url: lunarRef,
-      filename: 'apollo-11.jpg',
+      filename: 'apollo-11.webp',
       title: 'Astronaut reference',
     },
   }));
@@ -934,6 +935,7 @@ function ResourceShowcaseThumb({ item, active = true, children }: { item: SuperA
       item.kind === 'motion-template'
       || item.kind === 'brand-kit'
       || item.kind === 'skill'
+      || item.kind === 'design-skill'
       || (item.kind === 'asset' && item.modality === 'image')
     );
 
@@ -991,6 +993,7 @@ function designSkillToAttachment(skill: DesignSkillSummary): SuperAgentResourceA
     kind: 'design-skill',
     title: skill.title,
     subtitle: skill.description,
+    previewUrl: designRoutes.catalogSkillCover(skill.id),
     scenario: skill.scenario ?? undefined,
     tags: skill.category ? [skill.category] : undefined,
   };
@@ -1211,6 +1214,7 @@ const ShowcaseGameTile = memo(function ShowcaseGameTile({
   status,
   canPlay,
   canDeploy,
+  showSharePlayStats,
   registerGameCover,
   readCoverState,
   onCoverSettled,
@@ -1230,6 +1234,7 @@ const ShowcaseGameTile = memo(function ShowcaseGameTile({
   status: GameStatusBadge | null;
   canPlay: boolean;
   canDeploy: boolean;
+  showSharePlayStats: boolean;
   registerGameCover: ReturnType<typeof useGameCoverLookahead>;
   readCoverState: (cover: string) => 'loaded' | 'failed' | undefined;
   onCoverSettled: (cover: string, state: 'loaded' | 'failed') => void;
@@ -1358,7 +1363,7 @@ const ShowcaseGameTile = memo(function ShowcaseGameTile({
         )}
         <strong>{title}</strong>
         <div className="om-sa-game-tile-play-meta">
-          {isMine && game.shareStats?.status === 'published' ? (
+          {showSharePlayStats && isMine && game.shareStats?.status === 'published' ? (
             <span className="om-sa-game-tile-plays" data-testid="sa-game-tile-live-stats">
               {gameSharePlayCounts(game.shareStats).plays > 0 ? (
                 <>
@@ -1478,6 +1483,7 @@ export function ModeResourceShowcase({
   const accountEpoch = useCloudAccountEpoch();
   const cacheOwner = useSyncExternalStore(subscribeSuperAgentCacheOwner, superAgentCacheOwner, superAgentCacheOwner);
   const designStudioEnabled = useCloudFeatureEnabled('designStudio');
+  const sharePlayStatsEnabled = useCloudFeatureEnabled('sharePlayStats');
   const [gameCatalog, setGameCatalog] = useState<GameCard[]>(() => cloud ? communityGames : [...communityGames, ...bundledGames]);
   // External H5 single games stay isolated from Explore's template grid and only feed the dedicated leaderboard column.
   const externalPlayableGames = useExternalPlayableGames(mode.id === 'game');
@@ -2348,6 +2354,7 @@ export function ModeResourceShowcase({
           status={status}
           canPlay={canPlayGame}
           canDeploy={canDeployGame}
+          showSharePlayStats={sharePlayStatsEnabled}
           registerGameCover={registerGameCover}
           readCoverState={readCoverState}
           onCoverSettled={rememberCoverState}
@@ -2372,6 +2379,7 @@ export function ModeResourceShowcase({
       locale,
       playingGameId,
       readCoverState,
+      sharePlayStatsEnabled,
       registerGameCover,
       rememberCoverState,
       selectedKeys,
@@ -2538,22 +2546,26 @@ export function ModeResourceShowcase({
     </div>
   );
 
+  const pageLabel = mode.id === 'design'
+    ? (modeOptions?.designFormat === 'image'
+      ? 'Image design'
+      : designScenarios.find(scenario => scenario.id === (modeOptions?.designScenario ?? 'prototype'))?.label ?? mode.label)
+    : mode.id === 'image' ? 'Image design'
+      : mode.id === 'audio' ? 'Create audio'
+        : effectiveHeroMode.label;
+
   return (
     <div className="om-sa-mode-showcase">
       {(mode.id !== 'game' || !playingGameId) && <div
         className="om-sa-mode-hero"
         data-game-theme={mode.id === 'game' ? gameTheme : undefined}
       >
-        {mode.id !== 'game' && mode.id !== 'motion' && mode.id !== 'design' && (
-          <div className="om-sa-mode-hero-close">
-            <IconButton
-              variant="ghost"
-              className="motion-icon-button"
-              aria-label={t('Close')}
-              onClick={onClose}
-              icon={<RemixIcon name="close-line" size={16} />}
-            />
-          </div>
+        {mode.id !== 'game' && (
+          <nav className="om-workspace-breadcrumb om-breadcrumb om-sa-mode-breadcrumb" aria-label={t('Breadcrumb')}>
+            <Button type="button" variant="plain" className="om-text-link" data-quiet onClick={onClose}>{t('New task')}</Button>
+            <RemixIcon name="arrow-right-s-line" size={14} aria-hidden="true" />
+            <span aria-current="page">{t(pageLabel)}</span>
+          </nav>
         )}
         {mode.id === 'game' ? (
           <div className="om-sa-game-stage" data-theme={gameTheme}>

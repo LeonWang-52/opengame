@@ -189,68 +189,32 @@ record them in the Design Spec:
 - Fixed headers, bottom bars, and floating controls reserve matching padding
   for the content they cover.
 
-### Handheld device shell
+### Handheld mobile layout
 
 When the target device is a phone — the brief names iPhone / iOS, Android, or
-a mobile app without naming a platform — check whether `.od-frames/` shells
-(`iphone.html`, `android.html`, `neutral.html`) are present in the project
-directory (or supplied in context). When present, ship inside the matching
-bundled handset shell rather than hand-drawing a fake phone frame; when
-`.od-frames/` is absent, author a clean mobile-first responsive prototype sized
-for `390×844` with explicit safe-area spacing (`padding-top` / `padding-bottom`)
-and full-viewport narrow-screen behavior.
+a mobile app without naming a platform — author a clean mobile-first responsive
+prototype sized for `390×844` with explicit safe-area spacing (`padding-top` /
+`padding-bottom`) and full-viewport narrow-screen behavior rather than
+hand-drawing a fake phone frame:
 
-| Brief names | Bundled shell (when `.od-frames/` is present) |
-|---|---|
-| iPhone, iOS, SwiftUI, UIKit, App Store | `.od-frames/iphone.html` |
-| Android, Material, Pixel, Galaxy, HarmonyOS, APK | `.od-frames/android.html` |
-| A phone / mobile app with no platform named | `.od-frames/neutral.html` |
-| Web app, landing page, responsive site, desktop app, tablet | no shell — the page is the product |
-
-When using a bundled `.od-frames/` shell:
-
-- Use the selected shell's markup and CSS as the document skeleton and put
-  the product inside the `APP CONTENT START` / `APP CONTENT END` slot; the
-  app mounts in `.phone-content` and nowhere else.
-- Keep the shell's `--phone-*` declarations in a separate `:root` block from
-  product tokens. Preserve the bundled `var(--phone-*, fallback)` values in
-  the shell CSS: replacing product tokens must never collapse the handset's
-  width, height, bezel, or safe areas. Do not depend on the preview host to
-  supply these values.
-- Start a new handheld output by copying the entire selected shell file to the
-  requested HTML entry, then replace its APP CONTENT slot and add scoped product
-  styles and behavior. Do not reconstruct the shell from memory or copy only
-  its body: its head styles, safe-area variables, system chrome, and responsive
-  fallback are required together. Keep them intact when adding layout.css.
-- One handset persists across the whole prototype. Screen navigation and hash
-  routes swap the content inside the screen; a new handset per route appears
-  only when the user asks for a side-by-side board.
-- Keep the shell's hardware and system chrome intact: metallic bezel, outer
-  radius deeper than the screen radius, side keys, the platform's camera
-  treatment, SVG status glyphs with a clock, and the home indicator as the
-  last visible system element. A `border: 1px solid` + `border-radius: 24px`
-  card is not a phone.
-- The app scrolls inside `.phone-content` while the handset stays fixed, and
-  content honors `--phone-safe-top` / `--phone-safe-bottom` so nothing sits
-  under the status bar or the home indicator.
-- The shell is presentation, not a design system: it sets no typography,
-  palette, spacing, components, or navigation for the app. Never put an
-  Android app in the iPhone shell or the reverse.
-- Sheets, dialogs, toasts, and scrims mount inside the shell's screen, often
-  outside the app's own wrapper, so the product's design tokens live on
-  `:root` — never on an inner wrapper where an overlay cannot inherit them.
-- Keep the shell's narrow-viewport fallback (below 480px the handset chrome
-  collapses and the screen fills the viewport) so the artifact still meets
-  the 375px rule above.
+- Keep the product directly responsive at `390×844` and `375px` with zero
+  horizontal scroll; for web apps, landing pages, responsive sites, desktop
+  apps, and tablets, build the full page directly as the product with no
+  handset wrapper.
+- Honor top status/header clearance and bottom home-indicator/tab-bar clearance
+  via explicit safe-area padding so interactive controls and content never sit
+  underneath fixed chrome.
+- Match platform conventions when the brief names iOS or Android (never mix iOS
+  chrome on an Android brief or the reverse), and never add presenter-only
+  viewport toggles or fake bezel controls as app UI.
+- Keep product design tokens on `:root` — never only on an inner wrapper — so
+  sheets, dialogs, toasts, and scrims mounted at the document level inherit
+  them cleanly.
 
 ### Variable-length text and stacked information
 
-If `.od-frames/layout.css` is present in the project directory (or supplied in
-context), inline it as the first rule set inside `<style>` (`@layer od-layout`
-must come first so product CSS wins) and keep its `OD-LAYOUT-PRIMITIVES v1`
-marker comments and native hidden/closed-dialog rules intact. When
-`.od-frames/layout.css` is absent, define equivalent lightweight structure
-utilities directly in `<style>` honoring the same rules below.
+Define lightweight layout structure utilities directly in `<style>` honoring
+the native hidden/closed-dialog and text-budget rules below.
 
 Preserve `[hidden]:not([hidden="until-found" i]) { display: none !important; }`
 in your base styles. Use `hidden` for inactive screens, empty states,
@@ -310,8 +274,7 @@ Treat functional inline SVGs as one component contract before writing markup:
 - Every producer for UI glyphs — an `icon()` helper or direct inline markup —
   emits `<svg class="od-icon" ...>`; never emit a bare `<svg>` that relies on
   `viewBox` alone for layout geometry.
-- Include the `.od-icon` utility rule (from `.od-frames/layout.css` if present,
-  or defined directly in `<style>`). Its default size is
+- Include the `.od-icon` utility rule directly in `<style>`. Its default size is
   `1em`; set `--od-icon-size` on the icon or a semantic modifier when another
   size is needed. The icon owns this geometry — never scatter sizing across
   parent selectors such as `.menu-item svg` or `.card-meta svg`.
@@ -412,10 +375,9 @@ Meet the following before presenting the prototype (and verify in headless Chrom
   parent-context or global `svg` sizing rule; content SVGs stay outside this
   primitive.
 - Layout mechanics hold cleanly: every stacked-text box, truncation, chip rail,
-  and screen bar follows the text treatment table above (using staged
-  `layout-primitives` classes when present or equivalent utilities); sibling
-  content regions never overlap, flow content stays in normal flow, and
-  nothing reuses a chrome height constant as content padding.
+  and screen bar follows the text treatment table above using clean layout
+  utilities; sibling content regions never overlap, flow content stays in normal
+  flow, and nothing reuses a chrome height constant as content padding.
 - Every step of the core flow is genuinely implemented; buttons, navigation,
   and key controls are bound to real behavior, not decoration.
 - Responsive breakpoints cover 375px and wide screens; no horizontal
@@ -442,12 +404,12 @@ Spec are frozen. Do not split one interaction loop across Children.
 
 Apply these requirements only to this output. Reuse the complete same-version Skill already in context; read it when absent. Companion deliverables follow their own Skills. Keep the requested output scope and ordinary prose plan; no machine contract is required.
 
-For handheld prototypes, if `.od-frames/` shells (`iphone.html`, `android.html`, `neutral.html`) or `.od-frames/layout.css` are present in the project directory, reuse them; otherwise author self-contained mobile-first markup honoring the same safe-area, `[hidden]`, and `.od-icon` contracts. Preserve existing artifacts and user-edited shells.
+For handheld prototypes, author self-contained mobile-first markup sized for `390×844` honoring the safe-area, `[hidden]`, and `.od-icon` contracts while preserving existing artifacts.
 
 ## Cloud workspace delivery workflow
 
-1. When starting from a named style or template, query the read-only design catalog for matching templates or design systems first.
-2. Create a new design project (`scenario="prototype"`) only when starting fresh; pass attached template or design system IDs so the mounted project starts from them. For follow-up edits, modify the existing mounted project in place rather than creating a duplicate.
+1. When starting from a named style, template, or design system, query the read-only design catalog for compact metadata and summaries first—do not copy raw template HTML or `tokens.css` bytes through chat context.
+2. Create a new design project (`scenario="prototype"`) only when starting fresh; pass attached template or design system IDs so the server writes starter files (`DESIGN.md` + `tokens.css`) directly into the mounted project. When applying or switching a catalog design system on an existing project, install `design-system:<id>` server-side directly onto that project (writing `DESIGN.md`, `tokens.css`, and linking `./tokens.css` without clobbering existing HTML) instead of copy-pasting raw CSS. For follow-up edits, modify the existing mounted project in place rather than creating a duplicate.
 3. Author and edit `index.html` and local `./assets/` directly inside the active mounted project directory (`/workspace/projects/<projectId>/`), keeping relative asset paths portable and never mutating read-only reference mounts.
 4. When revising from turn-attached preview annotations, apply scoped edits to the targeted elements or flows while preserving unrelated sections, design tokens, and state logic.
 5. Serve the mounted prototype over local HTTP and verify layout, interactive flows, and console cleanliness across target viewports in headless Chromium, then present the artifact to the user.

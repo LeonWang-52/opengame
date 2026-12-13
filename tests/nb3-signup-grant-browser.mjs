@@ -97,7 +97,7 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
       const context = await browser.newContext({ viewport, colorScheme: theme, locale: 'en-US', serviceWorkers: 'block' });
       try {
         await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-        await context.addCookies([{ name: 'od_bf_magi2_modal_seen', value: '1', url: origin }]);
+        await context.addCookies([{ name: 'od_bf_yearend_modal_seen_cloud', value: '1', url: origin }]);
         await context.addInitScript(theme => localStorage.setItem('hf-studio-ui-preferences', JSON.stringify({ theme })), theme);
         const page = await context.newPage();
         const pageErrors = [];
@@ -105,13 +105,13 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
         const accountResponse = page.waitForResponse(response => response.url().includes('/account/summary'));
         const gatewayResponse = page.waitForResponse(response => response.url().includes('/models/status'));
         await page.goto(origin + '/model-hub/nano-banana-3');
-        await page.locator('.om-hub-editorial-cta').waitFor();
+        await page.locator('.om-nb3-panel-cta, .om-hub-editorial-cta').first().waitFor();
         await Promise.all([accountResponse, gatewayResponse].map(async response => (await response).finished()));
         // Allow account and catalog hydration, including the follow-up billing read,
         // to commit before checking that a gift notice is absent.
         await page.waitForLoadState('networkidle');
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        const hero = page.locator('.om-hub-editorial-title-block');
+        const hero = page.locator('[data-hub="nano-banana-3"], .om-hub-editorial-title-block').first();
         if (scenario === 'active') await hero.getByText(/Shared signup gift remaining:/).waitFor();
         else if (scenario === 'none') await hero.getByText('No active signup gift remains.').waitFor();
         else {

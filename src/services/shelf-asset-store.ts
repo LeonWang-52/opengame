@@ -13,8 +13,9 @@
  * Agent turn moves it on the spot (`moveVersionToShelf`). The migration script moves the rest in bulk when needed.
  */
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { once } from 'node:events';
+import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import type { ShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { loadShelfSdk, readRecordedShelfFile } from '../../gateway/cloud/shelf/client.ts';
@@ -37,6 +38,18 @@ export type LibraryFileLocation = { projectId: string; path: string; revision: s
 /** Inclusive byte range, already checked against the file size. */
 export type LibraryByteRange = { start: number; end: number };
 
+/** Input for committing a local file on disk to Shelf via CAS streaming (`uploadBlob` + `wirePuts`). */
+export interface LibraryFilePutFileInput {
+  workspaceId: string;
+  assetId: string;
+  versionId: string;
+  filename: string;
+  filePath: string;
+  sha256: string;
+  sizeBytes: number;
+  contentType: string;
+}
+
 export interface LibraryFileStore {
   /** Commits a generated or uploaded file to the workspace's library project. Retrying the same version writes once. */
   put(input: {
@@ -47,6 +60,11 @@ export interface LibraryFileStore {
     body: Uint8Array;
     contentType: string;
   }): Promise<LibraryFileLocation>;
+  /**
+   * Streams a file on disk into Shelf CAS (`headBlob` + `uploadBlob`) and commits it by `blobSha256`, avoiding
+   * buffering large files (such as rendered MP4 exports) whole in memory.
+   */
+  putFile?(input: LibraryFilePutFileInput): Promise<LibraryFileLocation>;
   /** The file's bytes in order, in pieces of at most `LIBRARY_READ_CHUNK_BYTES`; only `range` when given. */
   read(location: LibraryFileLocation, range?: LibraryByteRange): AsyncIterable<Uint8Array>;
   /** Removes a file from the workspace's library project. Files of games and attachments are never removed. */
@@ -274,8 +292,6 @@ export class ShelfLibraryFileStore implements LibraryFileStore {
     try {
       const projectId = await this.libraryProject(input.workspaceId);
       const path = libraryFilePath(input.assetId, input.versionId, input.filename);
-      // TODO(shelf): commit a blob uploaded with `uploadBlob()` by `blobSha256` once the SDK exposes it, so large
-      // files stream instead of being held whole in memory.
       const result = await this.shelf().commit({
         projectId,
         requestId: `og-library-put:${input.versionId}`,
@@ -288,6 +304,42 @@ export class ShelfLibraryFileStore implements LibraryFileStore {
         revision: result.revision,
         ...(file?.etag ? { etag: file.etag } : {}),
         size: file?.size ?? input.body.byteLength,
+      };
+    } catch (error) {
+      throw libraryShelfFailure(error);
+    }
+  }
+
+  async putFile(input: LibraryFilePutFileInput): Promise<LibraryFileLocation> {
+    try {
+      const shelf = this.shelf();
+      const projectId = await this.libraryProject(input.workspaceId);
+      const path = libraryFilePath(input.assetId, input.versionId, input.filename);
+      const exists = await shelf.headBlob({ sha256: input.sha256 });
+      if (!exists) {
+        const nodeStream = createReadStream(input.filePath);
+        try {
+          await shelf.uploadBlob({
+            sha256: input.sha256,
+            body: Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>,
+            contentType: input.contentType,
+          });
+        } finally {
+          if (!nodeStream.destroyed) nodeStream.destroy();
+        }
+      }
+      const result = await shelf.commit({
+        projectId,
+        requestId: `og-library-put:${input.versionId}`,
+        wirePuts: [{ path, blobSha256: input.sha256, contentType: input.contentType }],
+      });
+      const file = result.files.find(entry => entry.path === path);
+      return {
+        projectId,
+        path,
+        revision: result.revision,
+        ...(file?.etag ? { etag: file.etag } : {}),
+        size: file?.size ?? input.sizeBytes,
       };
     } catch (error) {
       throw libraryShelfFailure(error);

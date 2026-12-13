@@ -95,6 +95,7 @@ test('signed-in Studio preserves landing attribution on upgrade links and API re
       return json({});
     });
     const page = await context.newPage();
+    await context.addCookies([{ name: 'od_bf_yearend_modal_seen_cloud', value: '1', url: origin }]);
     await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'));
     await page.goto(origin + '/explore?' + incoming + '&access_token=not-attribution&unknown=not-attribution');
     const hero = page.locator('a[href*="od_entry_source=explore_bf_hero"]').first();

@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { designCatalog } from './design-catalog.ts';
+import { designSkillCoverSvg } from './design-skill-cover.ts';
 
 export const DESIGN_MIME_BY_EXT: Readonly<Record<string, string>> = {
   html: 'text/html; charset=utf-8',
@@ -195,6 +196,30 @@ export async function serveDesignCatalog(
           q: searchParams.get('q') ?? undefined,
         }),
       });
+    }
+    const skillCover = /^catalog\/skills\/([^/]+)\/cover\.svg$/.exec(sub);
+    if (skillCover && (method === 'GET' || method === 'HEAD')) {
+      let id = '';
+      try {
+        id = decodeCatalogSegment(skillCover[1]);
+      } catch {
+        return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Design skill not found' } });
+      }
+      const skill = catalog.skills({}).find(entry => entry.id === id);
+      if (!skill) {
+        return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Design skill not found' } });
+      }
+      const svg = designSkillCoverSvg(skill);
+      return {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "sandbox; default-src 'none'",
+        },
+        ...(method === 'HEAD' ? {} : { body: Buffer.from(svg, 'utf8') }),
+      };
     }
     return null;
   } catch (error) {

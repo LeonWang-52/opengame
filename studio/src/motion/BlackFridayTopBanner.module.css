@@ -11,6 +11,8 @@
   flex-shrink: 0;
   z-index: 40;
   width: 100%;
+  container-type: inline-size;
+  container-name: campaign-banner;
   border: 0;
   border-radius: 0;
   overflow: hidden;
@@ -182,7 +184,7 @@
   -webkit-app-region: no-drag;
 }
 
-@container app-stage (max-width: 1280px) and (min-width: 1081px) {
+@container campaign-banner (max-width: 1280px) and (min-width: 1081px) {
   .content {
     gap: var(--motion-space-10);
     padding: var(--motion-space-6) var(--motion-space-44) var(--motion-space-6) var(--motion-space-16);
@@ -203,7 +205,7 @@
   }
 }
 
-@container app-stage (max-width: 1080px) and (min-width: 651px) {
+@container campaign-banner (max-width: 1080px) and (min-width: 651px) {
   .content {
     display: flex;
     flex-wrap: nowrap;
@@ -250,7 +252,7 @@
   }
 }
 
-@container app-stage (max-width: 860px) and (min-width: 651px) {
+@container campaign-banner (max-width: 860px) and (min-width: 651px) {
   .timerLabel {
     display: none;
   }
@@ -264,7 +266,7 @@
   }
 }
 
-@container app-stage (max-width: 650px) {
+@container campaign-banner (max-width: 650px) {
   .content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

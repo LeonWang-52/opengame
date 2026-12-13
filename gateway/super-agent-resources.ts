@@ -5,7 +5,7 @@ import { deploymentMode } from './agent-runtimes.ts';
 import { brandCatalogFile, type BrandCatalogEntry } from '../shared/brand-catalog.ts';
 import { assetMediaUrl, assetVersion, type LibraryAsset } from '../shared/asset-library.ts';
 import { CAPABILITY_DOMAINS } from '../shared/capability-hub.ts';
-import { designPreviewHref, designScenarios } from '../shared/design-project.ts';
+import { designPreviewHref, designRoutes, designScenarios } from '../shared/design-project.ts';
 import { designCatalog } from '../shared/design-catalog.ts';
 import {
   normalizeSearchText,
@@ -637,6 +637,7 @@ export async function collectWorkspaceResources(
           kind: 'design-skill',
           title: skill.title,
           subtitle: skill.description,
+          previewUrl: designRoutes.catalogSkillCover(skill.id),
           scenario: skill.scenario ?? undefined,
           tags: skill.category ? [skill.category] : undefined,
         }, { description: skill.description }))

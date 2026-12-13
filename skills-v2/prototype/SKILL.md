@@ -31,6 +31,7 @@ Build responsive, genuinely interactive HTML/CSS/JS prototypes, brand websites, 
 ## 2. Conditional style catalog lookup
 
 - When the user requests a specific visual style, editorial aesthetic, or domain UI look (e.g., Swiss publication, brutalist web, Apple-style clean UI, financial dashboard), query the read-only **design style catalog** by keyword first and load **only the single best-matching style recipe**.
+- To apply a catalog design system, pass its ID on project creation for new projects, or install `design-system:<id>` server-side directly onto an existing project so `DESIGN.md`, `tokens.css`, and the stylesheet link are written in place without copy-pasting raw CSS.
 
 ## 3. Hard pre-read triggers for Tier-3 references (20% specialized branches)
 

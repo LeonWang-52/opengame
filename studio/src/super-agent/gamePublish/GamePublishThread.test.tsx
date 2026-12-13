@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n/I18n';
+import { setCloudFeatureOverridesForTest } from '../../utils/cloudFeatures';
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { GamePublishPanel } from './GamePublishPanel';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublishStore';
 
@@ -98,6 +100,8 @@ describe('GamePublish right-panel consolidation', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
+    setCloudFeatureOverridesForTest(null);
+    setCachedCloudDisklessMode(null);
     resetGamePublishStore();
     host.remove();
   });
@@ -912,6 +916,120 @@ describe('GamePublish right-panel consolidation', () => {
     await act(async () => signInCta.click());
     expect(authMock.startSignIn).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.some(([u, init]) => String(u).includes('/web-publish/game/') && (init?.method ?? 'GET').toUpperCase() === 'POST')).toBe(false);
+  });
+
+  it('hides GameShareStatsCard in cloud mode while still hydrating OpenDesignChoice link state once', async () => {
+    setCachedCloudDisklessMode(true);
+    let currentLinkStatus: 'published' | 'stopped' = 'published';
+    const shareUrl = 'https://apps.open-design.ai/share/game/slug-cloud/index.html';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/web-publish/game/') && method === 'GET') {
+        return new Response(JSON.stringify({
+          targetKind: 'game',
+          targetId: 'cloud-stats-game',
+          projectId: 'cloud-stats-game',
+          title: 'Cloud Runner',
+          accountSignedIn: true,
+          accountState: 'signed-in',
+          freshness: 'current',
+          fileCount: 2,
+          totalBytes: 1024,
+          bundledAssetCount: 0,
+          entryPath: 'index.html',
+          publications: [],
+          deployments: [],
+          active: {
+            schemaVersion: 1,
+            targetKind: 'game',
+            targetId: 'cloud-stats-game',
+            cloudProjectId: 'cp-cloud',
+            projectId: 'cloud-stats-game',
+            filePath: 'index.html',
+            entryPath: 'index.html',
+            name: 'Cloud Runner',
+            workspaceId: 'ws-1',
+            ownerMemberId: 'm-1',
+            resourceId: 'res-1',
+            sourceFileId: 'sf-1',
+            sourceKey: 'sk-1',
+            slug: 'slug-cloud',
+            version: 1,
+            versionId: 'v-1',
+            status: currentLinkStatus,
+            url: currentLinkStatus === 'published' ? shareUrl : null,
+            publishedAt: Date.now(),
+            updatedAt: Date.now(),
+            fileCount: 2,
+            totalBytes: 1024,
+            contentFingerprint: 'fp-cloud',
+            sourceRevision: '1',
+          },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('missing', { status: 404, statusText: method });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    authMock.state = 'signed-in';
+    gamePublishActions.open({
+      artifactId: 'game:cloud-stats-game',
+      chatId: 'chat-1',
+      gameId: 'cloud-stats-game',
+      gameTitle: 'Cloud Runner',
+      link: { targetId: 'cloud-stats-game', title: 'Cloud Runner' },
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:cloud-stats-game" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+
+    expect(host.querySelector('[data-testid="game-share-stats-card"]')).toBeNull();
+    expect(host.textContent).toContain('Live on OpenDesign');
+    expect(host.textContent).not.toContain('Live play data');
+    const getStatusCalls = fetchMock.mock.calls.filter(([u, init]) => String(u).includes('/web-publish/game/') && (init?.method ?? 'GET').toUpperCase() === 'GET');
+    expect(getStatusCalls).toHaveLength(1);
+    expect(String(getStatusCalls[0]?.[0])).not.toContain('refresh=1');
+
+    // Stopped share still surfaces Resume existing link in OpenDesignChoice when GameShareStatsCard is hidden.
+    currentLinkStatus = 'stopped';
+    fetchMock.mockClear();
+    gamePublishActions.open({
+      artifactId: 'game:cloud-stopped-game',
+      chatId: 'chat-1',
+      gameId: 'cloud-stopped-game',
+      gameTitle: 'Stopped Runner',
+      link: { targetId: 'cloud-stopped-game', title: 'Stopped Runner' },
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:cloud-stopped-game" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+
+    expect(host.querySelector('[data-testid="game-share-stats-card"]')).toBeNull();
+    expect(host.textContent).toContain('Resume existing link');
+    expect(host.textContent).not.toContain('Live on OpenDesign');
+
+    // Enabling the cloud feature flag restores GameShareStatsCard without code changes.
+    setCloudFeatureOverridesForTest({ sharePlayStats: true });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:cloud-stopped-game" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+    expect(host.querySelector('[data-testid="game-share-stats-card"]')).toBeTruthy();
   });
 
   it('passes resolved accountState to copy_link events from PlatformStepControls and CompactLink', async () => {

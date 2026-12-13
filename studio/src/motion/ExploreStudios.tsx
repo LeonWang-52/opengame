@@ -7,7 +7,7 @@ import { TemplateIndustryMenu } from './TemplateIndustryMenu';
 import { SkillSubmissionLink } from './SkillSubmissionLink';
 import { templateContributionUrl } from './templateContribution';
 import { MotionIcon } from './icons';
-import { memo, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { exploreCommunities, findMediaStudio, findTechniqueStudio, type CreativeStudio, type ExploreCommunity, type MediaStudio } from '../../../shared/studio-catalog';
 import type { GalleryTemplate, TemplatePage } from '../../../shared/catalog';
 import type { ExploreFilters, TemplateCollection } from './workspacePageRouting';
@@ -70,6 +70,63 @@ const HomeDesignShelf = lazyWithChunkReload(() => import('../design/scenes/HomeD
 const ExploreDesignSection = lazyWithChunkReload(() => import('../design/scenes/ExploreDesignSection').then(m => ({ default: m.ExploreDesignSection })));
 const GameCommunityExploreSection = lazyWithChunkReload(() => import('./game/GameCommunityExploreSection').then(m => ({ default: m.GameCommunityExploreSection })));
 const NewsColumn = lazyWithChunkReload(() => import('./HomeNews').then(m => ({ default: m.NewsColumn })));
+
+/** Defer fetching the ~880 KB community news chunk until the bottom section approaches the viewport. */
+function DeferredNewsColumn({ onOpen }: { onOpen: () => void }) {
+  const placeholderRef = useRef<HTMLElement | null>(null);
+  const [shouldLoad, setShouldLoad] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  useEffect(() => {
+    if (shouldLoad) return;
+    const node = placeholderRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const rect = node.getBoundingClientRect();
+    const viewportHeight = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 900;
+    // In headless DOM environments without layout (happy-dom/jsdom) rects are 0x0 and IO never fires.
+    if ((rect.width === 0 && rect.height === 0) || rect.top <= viewportHeight + 600) {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoad]);
+
+  if (!shouldLoad) {
+    return (
+      <section
+        ref={placeholderRef}
+        className="om-home-card om-home-news"
+        aria-labelledby="om-home-news-title"
+        style={{ minHeight: 220 }}
+      />
+    );
+  }
+  return (
+    <Suspense
+      fallback={
+        <section
+          className="om-home-card om-home-news"
+          aria-labelledby="om-home-news-title"
+          style={{ minHeight: 220 }}
+        />
+      }
+    >
+      <NewsColumn onOpen={onOpen} />
+    </Suspense>
+  );
+}
 
 type ExploreArea = Parameters<typeof reportCreativeClick>[1];
 const track = (area: ExploreArea, element: Parameters<typeof reportCreativeClick>[2], target: CreativeTarget = {}) => reportCreativeClick('explore', area, element, target);
@@ -848,25 +905,25 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
         onOpenGameStudio={() => openGame()}
       />
     )}
-    {isExploreHome && showArcadeYearEndHero && (
-      <div className="om-discovery-page om-home-editorial-band">
-        <header className="om-discovery-heading om-discovery-heading-compact">
-          <h2 className="om-editorial-picks-heading">{t('Play Hot Games, Remix in 1 Click')}</h2>
-        </header>
-        <ExploreBlackFridaySpotlight
-          active={props.active}
-          onOpenBlackFriday={props.onOpenBlackFriday}
-          onNavigate={props.onNavigate}
-          onOpenMotionEditor={props.onOpenMotionEditor}
-          motionEditorDisabled={props.motionEditorDisabled}
-          onModelHub={props.onModelHub}
-          onOpenGame={openGame}
-        />
-      </div>
-    )}
     {isExploreHome && <Suspense fallback={null}><HomeLanding showCampaignHero={showBlackFridayHero} heroRenderedExternally={showArcadeYearEndHero} active={props.active} onExpireCampaign={expireHeroCampaign}
       onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onMarkGridCheckoutReturn={props.onMarkGridCheckoutReturn}
       onOpenModelHub={props.onModelHub} onOpenModel={target => props.onNavigate(target)}
+      afterModelsSlot={showArcadeYearEndHero ? (
+        <div className="om-discovery-page om-home-editorial-band">
+          <header className="om-discovery-heading om-discovery-heading-compact">
+            <h2 className="om-editorial-picks-heading">{t('Play Hot Games, Remix in 1 Click')}</h2>
+          </header>
+          <ExploreBlackFridaySpotlight
+            active={props.active}
+            onOpenBlackFriday={props.onOpenBlackFriday}
+            onNavigate={props.onNavigate}
+            onOpenMotionEditor={props.onOpenMotionEditor}
+            motionEditorDisabled={props.motionEditorDisabled}
+            onModelHub={props.onModelHub}
+            onOpenGame={openGame}
+          />
+        </div>
+      ) : undefined}
       onOpenAgent={() => props.onOpenAgent ? props.onOpenAgent() : props.onBuildGameInSuperAgent?.()} /></Suspense>}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
       {gamesEnabled && <ExploreFableGames onOpenGame={id => openGame(id)} onOpenCollection={props.onModelHub} />}
@@ -878,11 +935,7 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
           <HomeDesignShelf active={props.active} onSelectDesignScene={props.onSelectDesignScene} onOpenProject={props.onOpenDesignProject} />
         </Suspense>
       )}
-      {gamesEnabled && (
-        <Suspense fallback={null}>
-          <NewsColumn onOpen={() => openGame(undefined, 'news')} />
-        </Suspense>
-      )}
+      {gamesEnabled && <DeferredNewsColumn onOpen={() => openGame(undefined, 'news')} />}
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>
         {!showBlackFridayHero && !isExploreHome && <h1 className="om-explore-title">{t(!community && props.filters.medium ? mediaLabels[props.filters.medium] : 'Explore')}</h1>}

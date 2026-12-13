@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RenderArchiveStatus } from "./RenderArchiveStatus";
+import { RENDER_ARCHIVE_UPDATED_EVENT, RenderArchiveStatus } from "./RenderArchiveStatus";
 import { readRenderArchive, serverRenderJobs, type RenderArchive } from "./renderQueueState";
 
 const mode = vi.hoisted(() => ({ cloud: true }));
@@ -78,22 +78,27 @@ describe("export library save status", () => {
     vi.useRealTimers();
   });
 
-  it("checks the save again after a retry, even once polling for the stuck save has stopped", async () => {
+  it("does not poll per row and dispatches a list-level refresh event on manual retry", async () => {
     vi.useFakeTimers();
-    const stuck = { state: "running", updatedAt: Date.now() - 11 * 60_000 };
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => (
-      String(url).endsWith("/archive")
-        ? new Response(JSON.stringify({ archive: stuck }), { status: 202 })
-        : new Response(JSON.stringify({ job: { archive: stuck } }), { status: 200 })
-    ));
-    render(stuck as RenderArchive);
-    for (let i = 0; i < 200; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
-    const polls = () => fetch.mock.calls.filter(([url]) => !String(url).endsWith("/archive")).length;
-    const stopped = polls();
-    await act(async () => { button("Try again")!.click(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
-    expect(polls()).toBe(stopped + 1);
-    vi.useRealTimers();
+    const stuck = { state: "running", updatedAt: Date.now() - 71 * 60_000 };
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ archive: { state: "queued", updatedAt: Date.now() } }), { status: 202 }),
+    );
+    const events: unknown[] = [];
+    const listener = (event: Event) => events.push((event as CustomEvent).detail);
+    window.addEventListener(RENDER_ARCHIVE_UPDATED_EVENT, listener);
+    try {
+      render(stuck as RenderArchive);
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(fetch).not.toHaveBeenCalled();
+      await act(async () => { button("Try again")!.click(); });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ jobId: "export-1", archive: { state: "queued" } });
+    } finally {
+      window.removeEventListener(RENDER_ARCHIVE_UPDATED_EVENT, listener);
+      vi.useRealTimers();
+    }
   });
 
   it("explains an oversized video and offers no retry", () => {
@@ -102,11 +107,13 @@ describe("export library save status", () => {
     expect(button("Try again")).toBeUndefined();
   });
 
-  it("offers a manual retry for a save left queued or running for more than ten minutes", () => {
+  it("offers a manual retry only after the 70-minute automatic retry window elapses", () => {
     vi.useFakeTimers();
-    render({ state: "queued", updatedAt: Date.now() - 11 * 60_000 });
+    render({ state: "queued", updatedAt: Date.now() - 65 * 60_000 });
+    expect(button("Try again")).toBeUndefined();
+    render({ state: "queued", updatedAt: Date.now() - 71 * 60_000 });
     expect(button("Try again")).toBeDefined();
-    render({ state: "running", updatedAt: Date.now() - 11 * 60_000 });
+    render({ state: "running", updatedAt: Date.now() - 71 * 60_000 });
     expect(button("Try again")).toBeDefined();
     render({ state: "running", updatedAt: Date.now() });
     expect(button("Try again")).toBeUndefined();

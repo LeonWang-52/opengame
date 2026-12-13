@@ -12,7 +12,8 @@ import sharp from 'sharp';
 import { analyzeImageFrame, forgetGameProjects, GameError, gameProjectsFor } from '../game-projects.ts';
 import { GAME_RECEIPT_CONFLICT, type GameReceiptRecord, type GameStore, type StoredGameRecord } from '../src/contracts/game-store.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
-import { designProjectsFor } from '../design-projects.ts';
+import { designProjectsFor, diskDesignRecords } from '../design-projects.ts';
+import { shelfDesignFiles } from '../gateway/cloud/shelf/design-files.ts';
 import { createCloudGameTools, type CloudGameToolCall, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
 import { checkPilotDelivery } from '../gateway/cloud/pilot/delivery.ts';
 import { PilotSessionError, type PilotProjectMount } from '../gateway/cloud/pilot/sessions.ts';
@@ -64,6 +65,7 @@ function gameCall(gameId: string, name: string, args: Record<string, unknown>, r
 function fakeShelf() {
   const { ShelfError } = loadShelfSdk();
   const projects = new Map<string, Array<Map<string, Buffer>>>();
+  const commitRequests = new Map<string, { revision: string; files: [] }>();
   const revisionWaits: Array<{ atLeast?: string; waitMs?: number }> = [];
   let commits = 0;
   const revisionsOf = (projectId: string) => {
@@ -106,6 +108,29 @@ function fakeShelf() {
       const { revision, files } = at(input.projectId, input.revision);
       const body = files.get(input.path);
       return body ? { path: input.path, size: body.length, etag: `${revision}:${input.path}` } : null;
+    },
+    async commit(input: {
+      projectId: string;
+      requestId: string;
+      baseRevision?: string;
+      puts?: Array<{ path: string; body: Uint8Array | string }>;
+      deletes?: string[];
+    }) {
+      const seen = commitRequests.get(input.requestId);
+      if (seen) return seen;
+      const revisions = revisionsOf(input.projectId);
+      const current = at(input.projectId);
+      if (input.baseRevision !== undefined && current.revision !== input.baseRevision) {
+        throw new ShelfError('conflict', `baseRevision ${input.baseRevision} !== ${current.revision}`, { status: 409 });
+      }
+      const next = new Map(current.files);
+      for (const del of input.deletes ?? []) next.delete(del);
+      for (const file of input.puts ?? []) next.set(file.path, Buffer.from(file.body));
+      revisions.push(next);
+      commits += 1;
+      const result = { revision: `r${revisions.length}`, files: [] as [] };
+      commitRequests.set(input.requestId, result);
+      return result;
     },
   } as unknown as ShelfClient;
   /** What the Agent's sandbox does through Pilot: a new revision with these files. */
@@ -428,10 +453,61 @@ describe('cloud game tools', () => {
   });
 
   test('acts only on games the conversation mounts, and writes only the writable ones (OPEND-6489)', async () => {
-    await assert.rejects(tools.callGameTool(claims(), gameCall('not-mounted', 'openmotion_game_get', {}, r2)),
-      status(403, 'project_not_mounted'));
-    await assert.rejects(tools.callGameTool(claims({ chatId: 'chat-without-projects' }), call('openmotion_game_get', {}, r2)),
-      status(403, 'project_not_mounted'));
+    await assert.rejects(
+      tools.callGameTool(claims(), gameCall('not-mounted', 'openmotion_game_get', {}, r2)),
+      (error: unknown) => {
+        status(403, 'project_not_mounted')(error);
+        assert.match((error as Error).message, /opendesign_project_read\(action="list", studio="game"\)/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      tools.callGameTool(claims({ chatId: 'chat-without-projects' }), call('openmotion_game_get', {}, r2)),
+      (error: unknown) => {
+        status(403, 'project_not_mounted')(error);
+        assert.match((error as Error).message, /0 game projects are currently mounted/);
+        assert.match((error as Error).message, /opendesign_project_write\(action="create", studio="game"/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      tools.callGameTool(claims({ chatId: 'chat-without-projects' }), gameCall('_outputs', 'openmotion_game_validate', {}, r2)),
+      (error: unknown) => {
+        status(403, 'project_not_mounted')(error);
+        assert.match((error as Error).message, /conversation outputs folder \(_outputs\)/);
+        assert.match((error as Error).message, /opendesign_project_write\(action="create", studio="game"/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      tools.getDesign(claims({ chatId: 'chat-without-projects' }), '_outputs'),
+      (error: unknown) => {
+        status(403, 'project_not_mounted')(error);
+        assert.match((error as Error).message, /conversation outputs folder \(_outputs\)/);
+        assert.match((error as Error).message, /opendesign_project_write\(action="create", studio="design"/);
+        return true;
+      },
+    );
+    const { superAgentConversations } = await import('../gateway/super-agent.ts');
+    const convs = superAgentConversations(await storeFor(OWNER));
+    const outputsChat = await convs.create({ title: 'Generic Entry' });
+    await convs.update(outputsChat.id, { title: 'Generic Entry' });
+    const rawChat = await convs.get(outputsChat.id);
+    rawChat.remote = { outputsShelfProjectId: 'shelf-outputs-proj-99' };
+    await writeFile(
+      path.join((await storeFor(OWNER)).directory, 'super-agent', 'chats', `${outputsChat.id}.json`),
+      JSON.stringify(rawChat, null, 2),
+      'utf8',
+    );
+    await assert.rejects(
+      tools.callGameTool(claims({ chatId: outputsChat.id }), gameCall('shelf-outputs-proj-99', 'openmotion_game_get', {}, r2)),
+      (error: unknown) => {
+        status(403, 'project_not_mounted')(error);
+        assert.match((error as Error).message, /conversation outputs folder \(_outputs\)/);
+        assert.match((error as Error).message, /opendesign_project_write\(action="create", studio="game"/);
+        return true;
+      },
+    );
     const refChat = 'chat-with-reference';
     await projects.forOwner(OWNER).add(refChat, { studio: 'game', projectId: gameId, shelfProjectId: projectId, access: 'ro' });
     const read = await tools.callGameTool(claims({ chatId: refChat }), call('openmotion_game_get', {}, r2)) as any;
@@ -496,7 +572,7 @@ describe('cloud game tools', () => {
     assert.equal(ready.status, 'ready');
   });
 
-  test('Pilot mounts a blank first Shelf revision for solo games, including 3D racing', async () => {
+  test('Pilot mounts a blank first Shelf revision for solo games unless runtimeKits opts in, and installs runtime kits directly onto Shelf', async () => {
     const mounted: string[] = [];
     const creator = createCloudGameTools({
       storeFor, shelf: shelf.client, projects, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir,
@@ -512,10 +588,109 @@ describe('cloud game tools', () => {
       const created = await creator.createGame(claims({ chatId: `blank-${genre}` }), { action: 'create', requestId: genre, fields });
       const { files } = shelf.snapshot(mounted.at(-1)!, 'r1');
       assert.equal(created.mount.writable, true);
-      assert.deepEqual([...files.keys()].filter(name => !name.startsWith('vendor/')), ['index.html']);
-      assert.equal(files.has('vendor/three.module.min.js'), genre === 'racing');
+      assert.deepEqual([...files.keys()], ['index.html']);
       assert.doesNotMatch(files.get('index.html')!.toString(), /<script|<canvas/i);
     }
+
+    // Explicit create-time runtimeKits copies vendor/* directly into Shelf rev 1.
+    const created3d = await creator.createGame(claims({ chatId: 'opt-in-3d' }), {
+      action: 'create',
+      requestId: 'opt-in-3d',
+      fields: { prompt: 'Build a 3D racing game', genre: 'racing', style: '3d', runtimeKits: ['three-3d'] },
+    });
+    const shelf3dId = mounted.at(-1)!;
+    const rev1Files = shelf.snapshot(shelf3dId, 'r1').files;
+    assert.equal(rev1Files.has('vendor/three.module.min.js'), true);
+    assert.equal(rev1Files.has('vendor/HumanoidRigController.js'), true);
+
+    // Post-create server-side install commits runtime kits to Shelf without echoing raw source bytes.
+    const installRes = await creator.callGameTool(claims({ chatId: 'opt-in-3d' }), {
+      gameId: created3d.projectId,
+      name: 'openmotion_game_install_runtime_kit',
+      args: { kitIds: ['one-hand-input', 'safe-audio'] },
+      write: true,
+      revisions: { single: 'r1' },
+    }) as Record<string, any>;
+    assert.equal(installRes.projectId, created3d.projectId);
+    assert.equal(installRes.catalogId, 'game-kit:one-hand-input');
+    assert.deepEqual(installRes.kitIds, ['one-hand-input', 'safe-audio']);
+    assert.deepEqual(installRes.installed, ['kits/OneHandInput.js', 'kits/SafeAudioKit.js']);
+    assert.equal(installRes.revision, 'r2');
+    assert.doesNotMatch(JSON.stringify(installRes), /OneHandInput\s*\{|SafeAudioKit\s*\{|createDynamicsCompressor/);
+    const rev2Files = shelf.snapshot(shelf3dId, 'r2').files;
+    assert.match(rev2Files.get('kits/OneHandInput.js')!.toString(), /export class OneHandInput/);
+    assert.match(rev2Files.get('kits/SafeAudioKit.js')!.toString(), /export class SafeAudioKit/);
+    // Delivery metadata advances to r2 while preserving the immutable creation pin r1.
+    const games = gameProjectsFor((await storeFor(OWNER)).directory);
+    const gameAfterRev2 = await games.get(created3d.projectId);
+    assert.equal(gameAfterRev2.deliveredShelfRevision, 'r2');
+    assert.equal(gameAfterRev2.shelfRevision, 'r1');
+
+    // A second install pinned to the stale r1 revision fails fast with 409 revision_conflict instead of losing r2 kits.
+    await assert.rejects(
+      creator.callGameTool(claims({ chatId: 'opt-in-3d' }), {
+        gameId: created3d.projectId,
+        name: 'openmotion_game_install_runtime_kit',
+        args: { kitIds: ['playable-shell'] },
+        write: true,
+        revisions: { single: 'r1' },
+      }),
+      (err: any) => err?.status === 409 && err?.code === 'revision_conflict',
+    );
+
+    // Chaining a second install with expectedRevision='r2' (even before header updates) commits r3 preserving all kits.
+    const chainedRes = await creator.callGameTool(claims({ chatId: 'opt-in-3d' }), {
+      gameId: created3d.projectId,
+      name: 'openmotion_game_install_runtime_kit',
+      args: { kitIds: ['playable-shell'], expectedRevision: 'r2' },
+      write: true,
+      revisions: { single: 'r1' },
+    }) as Record<string, any>;
+    assert.deepEqual(chainedRes.installed, ['kits/PlayableShell.js']);
+    assert.equal(chainedRes.revision, 'r3');
+    const rev3Files = shelf.snapshot(shelf3dId, 'r3').files;
+    assert.equal(rev3Files.has('kits/OneHandInput.js'), true);
+    assert.equal(rev3Files.has('kits/SafeAudioKit.js'), true);
+    assert.equal(rev3Files.has('kits/PlayableShell.js'), true);
+    assert.equal((await games.get(created3d.projectId)).deliveredShelfRevision, 'r3');
+
+    // Re-installing at the new revision is idempotent (no new Shelf commit).
+    const repeatRes = await creator.callGameTool(claims({ chatId: 'opt-in-3d' }), {
+      gameId: created3d.projectId,
+      name: 'openmotion_game_install_runtime_kit',
+      args: { kitIds: ['one-hand-input'] },
+      write: true,
+      revisions: { single: 'r3' },
+    }) as Record<string, any>;
+    assert.deepEqual(repeatRes.installed, []);
+    assert.deepEqual(repeatRes.skipped, ['kits/OneHandInput.js']);
+    assert.equal(repeatRes.revision, 'r3');
+
+    // Locally modified kit file fails with 409 instead of clobbering author edits.
+    const r4 = shelf.commit(shelf3dId, { 'index.html': rev3Files.get('index.html')!, 'kits/OneHandInput.js': '// customized by author' });
+    await assert.rejects(
+      creator.callGameTool(claims({ chatId: 'opt-in-3d' }), {
+        gameId: created3d.projectId,
+        name: 'openmotion_game_install_runtime_kit',
+        args: { kitIds: ['one-hand-input'] },
+        write: true,
+        revisions: { single: r4 },
+      }),
+      (err: any) => err?.status === 409 && err?.code === 'RUNTIME_KIT_CONFLICT',
+    );
+
+    // Read-only mounted conversation cannot install runtime kits onto the game.
+    await projects.forOwner(OWNER).add('chat-ro-kit', { studio: 'game', projectId: created3d.projectId, shelfProjectId: shelf3dId, access: 'ro' });
+    await assert.rejects(
+      creator.callGameTool(claims({ chatId: 'chat-ro-kit' }), {
+        gameId: created3d.projectId,
+        name: 'openmotion_game_install_runtime_kit',
+        args: { kitIds: ['playable-shell'] },
+        write: true,
+        revisions: { single: r4 },
+      }),
+      (err: any) => err?.status === 403 && err?.code === 'project_read_only',
+    );
   });
 
   test('create allows at most one new game per turn across different requestIds, preserves same-requestId replay, and allows next turn / duplicate / design (OPEND-6677)', async () => {
@@ -863,7 +1038,7 @@ describe('cloud game tools', () => {
       });
       const turn = claims({ chatId: 'chat-post-shelf-fail', turnId: 'og-turn:post-shelf-fail:1' });
 
-      // Attempt 1 (3D landscape brief -> includes vendor/ files) creates its Shelf project, then fails before games.complete commits.
+      // Attempt 1 (3D landscape brief with explicit runtimeKits -> includes vendor/ files) creates its Shelf project, then fails before games.complete commits.
       await assert.rejects(
         creator.createGame(turn, {
           action: 'create',
@@ -873,6 +1048,7 @@ describe('cloud game tools', () => {
             title: 'Crystal 3D Arena',
             style: '3d',
             orientation: 'landscape',
+            runtimeKits: ['three-3d'],
           },
         }),
         /Simulated DB commit failure after Shelf createProject/,
@@ -920,6 +1096,7 @@ describe('cloud game tools', () => {
           title: 'Crystal 3D Arena',
           style: '3d',
           orientation: 'landscape',
+          runtimeKits: ['three-3d'],
         },
       });
       assert.equal(replayFirst.projectId, takeover.projectId);
@@ -1709,6 +1886,151 @@ describe('cloud game tools', () => {
       setLibraryAccess(store.directory, undefined);
     }
   });
+
+  test('applyDesignSystem writes DESIGN.md + tokens.css + link directly to Cloud Shelf without clobbering user HTML', async () => {
+    const applyChatId = '00000000-0000-4000-8000-0000000000ca';
+    const applyClaims = () => ({ ...claims(), chatId: applyChatId });
+    const store = await storeFor(OWNER);
+    const designs = designProjectsFor(store.directory);
+    designs.setStores({
+      records: diskDesignRecords(path.join(store.directory, 'design')),
+      files: shelfDesignFiles({ client: shelf.client, ownerKey: 'test-cloud-owner' }),
+      local: false,
+    });
+
+    const design = await designs.create({
+      title: 'Cloud Shelf Slide Deck',
+      scenario: 'deck',
+      requestId: 'req-design-apply-shelf-test',
+    });
+    const designShelfId = (await designs.shelfProject(design.id))!;
+    assert.ok(designShelfId, 'cloud design project must be backed by Shelf');
+    await projects.forOwner(OWNER).add(applyChatId, {
+      studio: 'design',
+      projectId: design.id,
+      shelfProjectId: designShelfId,
+      access: 'rw',
+    });
+
+    // Apply a catalog Design System directly onto the Shelf-backed Design project without clobbering user HTML.
+    const customHtml = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Custom Deck</title></head><body><section class="slide active"><h1>Custom Slide Copy</h1></section><script>window.__kept = true;</script></body></html>';
+    const revEdited = shelf.commit(designShelfId, { 'index.html': customHtml });
+    const appliedStripe = await tools.applyDesignSystem(applyClaims(), {
+      projectId: design.id,
+      designSystemId: 'stripe',
+      requestId: 'req-apply-stripe',
+      revisions: { byProject: { [designShelfId]: revEdited } },
+    });
+    assert.equal(appliedStripe.studio, 'design');
+    assert.equal(appliedStripe.projectId, design.id);
+    assert.equal(appliedStripe.designSystemId, 'stripe');
+    assert.equal(appliedStripe.linkedEntry, 'index.html');
+    assert.deepEqual(appliedStripe.files.sort(), ['DESIGN.md', 'index.html', 'tokens.css']);
+    assert.notEqual(appliedStripe.revision, revEdited);
+    assert.equal('tokensCss' in appliedStripe, false);
+    assert.equal('designMd' in appliedStripe, false);
+
+    const stripeTokensRead = await shelf.client.read({ projectId: designShelfId, path: 'tokens.css', revision: appliedStripe.revision });
+    const stripeMdRead = await shelf.client.read({ projectId: designShelfId, path: 'DESIGN.md', revision: appliedStripe.revision });
+    const linkedHtmlRead = await shelf.client.read({ projectId: designShelfId, path: 'index.html', revision: appliedStripe.revision });
+    assert.equal(stripeTokensRead.status, 'ok');
+    assert.equal(stripeMdRead.status, 'ok');
+    assert.equal(linkedHtmlRead.status, 'ok');
+    assert.ok(Buffer.from(stripeTokensRead.body).toString('utf8').includes('--'));
+    assert.ok(Buffer.from(stripeMdRead.body).toString('utf8').length > 50);
+    const linkedHtmlText = Buffer.from(linkedHtmlRead.body).toString('utf8');
+    assert.ok(linkedHtmlText.includes('<link rel="stylesheet" href="./tokens.css" />'));
+    assert.ok(linkedHtmlText.includes('Custom Slide Copy'));
+    assert.ok(linkedHtmlText.includes('window.__kept = true;'));
+
+    const refreshedDesign = await designs.get(design.id);
+    assert.equal(refreshedDesign.designSystemId, 'stripe');
+    assert.equal(refreshedDesign.versionLabel, 'v2');
+
+    // Switching to a second design system updates DESIGN.md + tokens.css without duplicating the stylesheet link.
+    const appliedApple = await tools.applyDesignSystem(applyClaims(), {
+      projectId: design.id,
+      designSystemId: 'apple',
+      requestId: 'req-apply-apple',
+      revisions: { byProject: { [designShelfId]: appliedStripe.revision } },
+    });
+    assert.equal(appliedApple.designSystemId, 'apple');
+    assert.deepEqual(appliedApple.files.sort(), ['DESIGN.md', 'tokens.css']);
+    const appleHtmlRead = await shelf.client.read({ projectId: designShelfId, path: 'index.html', revision: appliedApple.revision });
+    assert.equal(appleHtmlRead.status, 'ok');
+    const appleHtmlText = Buffer.from(appleHtmlRead.body).toString('utf8');
+    assert.equal((appleHtmlText.match(/tokens\.css/g) ?? []).length, 1);
+    assert.ok(appleHtmlText.includes('Custom Slide Copy'));
+    assert.equal((await designs.get(design.id)).designSystemId, 'apple');
+
+    // Explicit expectedRevision guards against stale writes both without a Shelf header and when it disagrees with the header.
+    await assert.rejects(
+      tools.applyDesignSystem(applyClaims(), {
+        projectId: design.id,
+        designSystemId: 'stripe',
+        requestId: 'req-apply-stale-no-header',
+        expectedRevision: revEdited,
+        revisions: {},
+      }),
+      status(409, 'VERSION_CONFLICT'),
+    );
+    await assert.rejects(
+      tools.applyDesignSystem(applyClaims(), {
+        projectId: design.id,
+        designSystemId: 'stripe',
+        requestId: 'req-apply-disagree-header',
+        expectedRevision: revEdited,
+        revisions: { byProject: { [designShelfId]: appliedApple.revision } },
+      }),
+      status(409, 'VERSION_CONFLICT'),
+    );
+    assert.equal((await designs.get(design.id)).designSystemId, 'apple');
+
+    // Matching explicit expectedRevision succeeds even when no Shelf header revision is provided.
+    const appliedWithExplicitRev = await tools.applyDesignSystem(applyClaims(), {
+      projectId: design.id,
+      designSystemId: 'stripe',
+      requestId: 'req-apply-explicit-match',
+      expectedRevision: appliedApple.revision,
+      revisions: {},
+    });
+    assert.equal(appliedWithExplicitRev.designSystemId, 'stripe');
+    assert.notEqual(appliedWithExplicitRev.revision, appliedApple.revision);
+    assert.equal((await designs.get(design.id)).designSystemId, 'stripe');
+
+    // Unmounted, read-only, and unknown design system calls fail cleanly.
+    await assert.rejects(
+      tools.applyDesignSystem(applyClaims(), {
+        projectId: 'unmounted-design',
+        designSystemId: 'stripe',
+        revisions: {},
+      }),
+      status(403, 'project_not_mounted'),
+    );
+    const roDesign = await designs.create({
+      title: 'Read Only Ref',
+      scenario: 'prototype',
+      requestId: 'req-design-ro-test',
+    });
+    const roShelfId = (await designs.shelfProject(roDesign.id))!;
+    await projects.forOwner(OWNER).add(applyChatId, { studio: 'design', projectId: roDesign.id, shelfProjectId: roShelfId, access: 'ro' });
+    await assert.rejects(
+      tools.applyDesignSystem(applyClaims(), {
+        projectId: roDesign.id,
+        designSystemId: 'stripe',
+        revisions: {},
+      }),
+      status(403, 'project_read_only'),
+    );
+    await assert.rejects(
+      tools.applyDesignSystem(applyClaims(), {
+        projectId: design.id,
+        designSystemId: 'nonexistent-system-999',
+        revisions: { byProject: { [designShelfId]: appliedApple.revision } },
+      }),
+      (error: Error & { status?: number }) => error.status === 404,
+    );
+  });
 });
 
 test('PostgreSQL two-replica turn create guard: concurrent creates make 1 game, failed first rolls back, receipt never expires (OPEND-6677)',
@@ -1910,7 +2232,7 @@ test('PostgreSQL two-replica turn create guard: concurrent creates make 1 game, 
         replicaA.createGame(turn3, {
           action: 'create',
           requestId: 'pg-post-shelf-1',
-          fields: { prompt: 'Build a 3D crystal arena', title: 'PG 3D Arena', style: '3d', orientation: 'landscape' },
+          fields: { prompt: 'Build a 3D crystal arena', title: 'PG 3D Arena', style: '3d', orientation: 'landscape', runtimeKits: ['three-3d'] },
         }),
         /Simulated PG commit failure after Shelf createProject/,
       );
@@ -1945,7 +2267,7 @@ test('PostgreSQL two-replica turn create guard: concurrent creates make 1 game, 
       const replayTurn3First = await replicaA.createGame(turn3, {
         action: 'create',
         requestId: 'pg-post-shelf-1',
-        fields: { prompt: 'Build a 3D crystal arena', title: 'PG 3D Arena', style: '3d', orientation: 'landscape' },
+        fields: { prompt: 'Build a 3D crystal arena', title: 'PG 3D Arena', style: '3d', orientation: 'landscape', runtimeKits: ['three-3d'] },
       });
       assert.equal(replayTurn3First.projectId, turn3Takeover.projectId);
       assert.equal(replayTurn3First.alreadyExists, undefined);

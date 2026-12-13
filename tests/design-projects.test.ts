@@ -1512,3 +1512,135 @@ test('create rejects unknown design scenarios across service and HTTP API (OPEND
     await cleanup();
   }
 });
+
+test('applyDesignSystem writes DESIGN.md + tokens.css + link onto existing projects, preserves HTML, and keeps catalog HTTP routes intact', async () => {
+  const { dir, service, cleanup } = await tempService();
+  const apiServer = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const handled = await designHttp(req, res, url, dir, 'http://127.0.0.1', async () => ({}));
+    if (!handled) { res.writeHead(404); res.end(); }
+  });
+  await new Promise<void>(resolve => apiServer.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = apiServer.address() as { port: number };
+  try {
+    // 1. Create a blank project without a design system and author custom HTML content.
+    const created = await service.create({ requestId: 'apply-ds-create', scenario: 'prototype', title: 'Custom App' });
+    assert.equal(created.designSystemId, null);
+    const customHtml = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Custom App</title><style>body { color: var(--fg); background: var(--bg); }</style></head><body><main id="app"><h1>Hand-crafted UI</h1></main><script>window.__custom = 42;</script></body></html>';
+    const authored = await service.write(created.id, {
+      requestId: 'apply-ds-write',
+      expectedRevision: created.revision,
+      files: [{ path: 'index.html', content: customHtml }],
+      summary: 'Author custom prototype',
+    });
+
+    // 2. Apply 'stripe' design system to the existing project.
+    const applied = await service.applyDesignSystem(created.id, 'stripe', {
+      requestId: 'apply-ds-stripe',
+      expectedRevision: authored.project.revision,
+    });
+    assert.equal(applied.designSystemId, 'stripe');
+    assert.equal(applied.project.designSystemId, 'stripe');
+    assert.equal(applied.version.label, 'v3');
+    assert.equal(applied.linkedEntry, 'index.html');
+    assert.deepEqual(applied.files.sort(), ['DESIGN.md', 'index.html', 'tokens.css']);
+
+    const htmlAfter = (await service.readFile(created.id, 'index.html')).content;
+    assert.ok(htmlAfter.includes('<link rel="stylesheet" href="./tokens.css" />'));
+    assert.ok(htmlAfter.includes('Hand-crafted UI'));
+    assert.ok(htmlAfter.includes('window.__custom = 42;'));
+    const tokensAfter = (await service.readFile(created.id, 'tokens.css')).content;
+    assert.ok(tokensAfter.includes('--bg'));
+    const mdAfter = (await service.readFile(created.id, 'DESIGN.md')).content;
+    assert.ok(mdAfter.length > 50);
+
+    // Deterministic Design System audit passes immediately after server-side apply.
+    const checkResult = await service.check(created.id);
+    assert.equal(checkResult.ok, true, JSON.stringify(checkResult.issues));
+    assert.equal(checkResult.designSystemAudit?.ok, true);
+    assert.equal(checkResult.designSystemAudit?.designSystemId, 'stripe');
+
+    // Replaying with the same requestId is idempotent.
+    const replayed = await service.applyDesignSystem(created.id, 'stripe', {
+      requestId: 'apply-ds-stripe',
+      expectedRevision: authored.project.revision,
+    });
+    assert.equal(replayed.revision, applied.revision);
+    assert.equal(replayed.version.id, applied.version.id);
+
+    // Stale expectedRevision fails with 409 VERSION_CONFLICT.
+    await assert.rejects(
+      () => service.applyDesignSystem(created.id, 'apple', {
+        requestId: 'apply-ds-stale',
+        expectedRevision: authored.project.revision,
+      }),
+      (err: unknown) => err instanceof DesignError && err.code === 'VERSION_CONFLICT',
+    );
+
+    // 3. Switch to 'apple' — updates DESIGN.md + tokens.css without duplicating <link>.
+    const switched = await service.applyDesignSystem(created.id, 'apple', {
+      requestId: 'apply-ds-apple',
+    });
+    assert.equal(switched.designSystemId, 'apple');
+    assert.equal(switched.project.designSystemId, 'apple');
+    assert.deepEqual(switched.files.sort(), ['DESIGN.md', 'tokens.css']);
+    const htmlSwitched = (await service.readFile(created.id, 'index.html')).content;
+    assert.equal((htmlSwitched.match(/tokens\.css/g) ?? []).length, 1);
+    assert.ok(htmlSwitched.includes('Hand-crafted UI'));
+
+    // 4. Legacy MCP catalog tool omits entryContent and tokensCss by default, uses phase1 hints, and serves explicit referencePath.
+    const tplSlim = await dispatchDesignTool('motion_design_catalog', { action: 'get_template', id: 'dashboard' }, dir, '') as Record<string, any>;
+    assert.equal('entryContent' in tplSlim, false);
+    assert.equal('dir' in tplSlim.template, false);
+    assert.ok(Array.isArray(tplSlim.files) && tplSlim.files.length > 0);
+    assert.match(tplSlim.hint, /openmotion_design_project/);
+    assert.doesNotMatch(tplSlim.hint, /opendesign_/);
+    const tplRef = await dispatchDesignTool('motion_design_catalog', { action: 'get_template', id: 'dashboard', referencePath: tplSlim.entry }, dir, '') as Record<string, any>;
+    assert.equal('entryContent' in tplRef, false);
+    assert.ok(typeof tplRef.referenceContent === 'string' && tplRef.referenceContent.length > 20);
+
+    const sysSlim = await dispatchDesignTool('motion_design_catalog', { action: 'get_design_system', id: 'stripe' }, dir, '') as Record<string, any>;
+    assert.equal('tokensCss' in sysSlim.system, false);
+    assert.equal('designMd' in sysSlim.system, false);
+    assert.deepEqual(sysSlim.system.files, ['DESIGN.md', 'tokens.css']);
+    assert.match(sysSlim.system.installHint, /openmotion_design_project\(action="apply_design_system"/);
+    assert.doesNotMatch(sysSlim.system.installHint, /opendesign_/);
+    const sysRef = await dispatchDesignTool('motion_design_catalog', { action: 'get_design_system', id: 'stripe', referencePath: 'tokens.css' }, dir, '') as Record<string, any>;
+    assert.equal(sysRef.referencePath, 'tokens.css');
+    assert.equal(sysRef.content, tokensAfter);
+
+    // Phase1 MCP project tool action=apply_design_system writes files server-side without echoing raw CSS/markdown.
+    const phase1Applied = await dispatchDesignTool('motion_design_project', {
+      action: 'apply_design_system',
+      projectId: created.id,
+      designSystemId: 'stripe',
+      expectedRevision: switched.revision,
+      requestId: 'phase1-apply-ds-1',
+    }, dir, '') as Record<string, any>;
+    assert.equal(phase1Applied.projectId, created.id);
+    assert.equal(phase1Applied.designSystemId, 'stripe');
+    assert.deepEqual((phase1Applied.files as string[]).sort(), ['DESIGN.md', 'tokens.css']);
+    assert.equal('tokensCss' in phase1Applied, false);
+    assert.equal('designMd' in phase1Applied, false);
+    assert.ok(JSON.stringify(phase1Applied).length < 1_000);
+
+    // 5. Studio HTTP catalog routes continue serving full system detail and template preview files directly.
+    const httpSys = await fetch(`http://127.0.0.1:${port}/api/design/catalog/systems/stripe`);
+    assert.equal(httpSys.status, 200);
+    const httpSysJson = await httpSys.json() as { system: { id: string; designMd: string; tokensCss: string } };
+    assert.equal(httpSysJson.system.id, 'stripe');
+    assert.ok(httpSysJson.system.designMd.length > 50);
+    assert.ok(httpSysJson.system.tokensCss.includes('--bg'));
+
+    const httpTpl = await fetch(`http://127.0.0.1:${port}/api/design/catalog/templates/dashboard`);
+    assert.equal(httpTpl.status, 200);
+    const httpTplJson = await httpTpl.json() as { template: { id: string; entry: string; files: string[] } };
+    assert.equal(httpTplJson.template.id, 'dashboard');
+    const httpPreview = await fetch(`http://127.0.0.1:${port}/api/design/catalog/templates/dashboard/preview/${httpTplJson.template.entry}`);
+    assert.equal(httpPreview.status, 200);
+    assert.ok((await httpPreview.text()).length > 20);
+  } finally {
+    await new Promise<void>(resolve => apiServer.close(() => resolve()));
+    await cleanup();
+  }
+});

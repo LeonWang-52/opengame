@@ -3,20 +3,22 @@
  * Covers templates, skills, design systems, game assets, community, and L2 workflow docs
  * (enabling workflow discovery even for MCP hosts without resources/read).
  */
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { WorkspaceStore } from './workspace.ts';
 import type { OmTracking } from './shared/tracking.ts';
 import { gameAssetCatalogDimensions, isGameAssetCatalogKind, type CatalogKind } from './shared/registries/types.ts';
-import { readGameRuntimeKit } from './shared/game-runtime-kit.ts';
+import { describeGameRuntimeKitReference, listGameRuntimeKits } from './shared/game-runtime-kit.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
 import { templateCatalogFor } from './prism-templates.ts';
-import { designCatalog } from './shared/design-catalog.ts';
+import {
+  buildDesignSystemMcpDetail,
+  buildDesignTemplateMcpDetail,
+  designCatalog,
+} from './shared/design-catalog.ts';
 import { isShortFormTemplate, matchesTemplateCategory } from './shared/catalog.ts';
 import { rankSearchResults } from './shared/fuzzy-search.ts';
 import { GameError, gameProjectsFor, queryGameCommunityFeed } from './game-projects.ts';
 import type { GameCard } from './shared/game-contract.ts';
-import { hasCommunityShowcaseBrief, lookupCommunityShowcaseDetail } from './shared/community-games.ts';
+import { gameTemplateEvidenceView, hasCommunityShowcaseBrief, lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 import { searchGameTemplateCards } from './shared/game-template-search.ts';
 import type { CommunityFeedQuery } from './shared/game-community-feed.ts';
 import { assetManage } from './gateway/capability-center.ts';
@@ -323,9 +325,12 @@ export async function dispatchCatalogQuery(
     const catalog = designCatalog();
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for design_systems get', 'id', 'missing');
-      const detail = catalog.system(id);
-      if (!detail) throw new Error(`NOT_FOUND: Design system ${id} not found`);
-      return { system: detail };
+      const lookup = buildDesignSystemMcpDetail(catalog, id, referencePath);
+      if (lookup.kind === 'not_found') throw new Error(`NOT_FOUND: Design system ${id} not found`);
+      if (lookup.kind === 'reference_not_found') {
+        throw new Error(`NOT_FOUND: Design system file ${id}/${lookup.referencePath} not found`);
+      }
+      return lookup.payload;
     }
     const systems = catalog.systems({ q: query, category });
     const page = sliceCatalogItems(systems, limit, cursor);
@@ -388,8 +393,18 @@ export async function dispatchCatalogQuery(
     }
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for skills get', 'id', 'missing');
+      if (studio === 'game' && id === 'game' && (referencePath === 'kits' || referencePath === 'kits/')) {
+        return {
+          studio,
+          id,
+          referencePath,
+          runtimeKits: listGameRuntimeKits(),
+          installHint: 'Install runtime kits server-side via create(runtimeKits=[...]) or opendesign_asset_write(action="acquire_catalog", catalogId="game-kit:<id>", params={ projectId }). Raw source code is not returned through catalog.',
+        };
+      }
       if (studio === 'game' && id === 'game' && referencePath?.startsWith('kits/')) {
-        return { studio, id, referencePath, content: await readGameRuntimeKit(referencePath) };
+        const runtimeKit = describeGameRuntimeKitReference(referencePath);
+        return { studio, id, referencePath, runtimeKit, installHint: runtimeKit.installHint };
       }
       if (studio !== 'motion' && studio !== 'game') {
         const catalog = designCatalog();
@@ -439,26 +454,30 @@ export async function dispatchCatalogQuery(
   if (action === 'get') {
     if (!id) throw new ToolInputError('id is required for templates get', 'id', 'missing');
     if (studio === 'design') {
-      const detail = designCatalog().template(id);
-      if (!detail) throw new Error(`NOT_FOUND: Design template ${id} not found`);
-      const entryContent = await readFile(path.join(detail.dir, detail.entry), 'utf8').catch(() => null);
-      return { studio: 'design', template: detail, entryContent };
+      const lookup = buildDesignTemplateMcpDetail(designCatalog(), id, referencePath);
+      if (lookup.kind === 'not_found') throw new Error(`NOT_FOUND: Design template ${id} not found`);
+      if (lookup.kind === 'reference_not_found') {
+        throw new Error(`NOT_FOUND: Design template file ${id}/${lookup.referencePath} not found`);
+      }
+      return { studio: 'design', ...lookup.payload };
     }
     if (studio === 'game') {
       const game = await getGameTemplateDetail(store, id);
-      return { studio: 'game', template: game };
+      return { studio: 'game', template: game && gameTemplateEvidenceView(game, referencePath) };
     }
     if (studio === 'motion') {
       return templateCatalogFor(store.directory).detail(id);
     }
     // Auto-detect across design -> game (built-in templates + community showcase) -> motion
-    const designDetail = designCatalog().template(id);
-    if (designDetail) {
-      const entryContent = await readFile(path.join(designDetail.dir, designDetail.entry), 'utf8').catch(() => null);
-      return { studio: 'design', template: designDetail, entryContent };
+    const designLookup = buildDesignTemplateMcpDetail(designCatalog(), id, referencePath);
+    if (designLookup.kind === 'reference_not_found') {
+      throw new Error(`NOT_FOUND: Design template file ${id}/${designLookup.referencePath} not found`);
+    }
+    if (designLookup.kind === 'ok') {
+      return { studio: 'design', ...designLookup.payload };
     }
     const gameDetail = await getGameTemplateDetail(store, id, { templatesOnly: true });
-    if (gameDetail) return { studio: 'game', template: gameDetail };
+    if (gameDetail) return { studio: 'game', template: gameTemplateEvidenceView(gameDetail, referencePath) };
     return templateCatalogFor(store.directory).detail(id);
   }
 

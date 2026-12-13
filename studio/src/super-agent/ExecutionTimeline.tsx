@@ -7,6 +7,7 @@ import {
   describeSuperAgentApproval,
   gameValidationPassed,
   hasStreamingChoiceCardFence,
+  isRawJsonToolSummary,
   matchesSuperAgentMonetizationError,
   normalizeOpenMotionToolName,
   resolveCanonicalGameToolAction,
@@ -587,6 +588,20 @@ const REDUNDANT_MCP_ACTION_SUMMARIES = new Set([
   'get',
   'describe',
   'quote',
+  'create',
+  'duplicate',
+  'update_meta',
+  'set_status',
+  'wait_all',
+  'validate',
+  'simulate',
+  'playtest',
+  'compliance',
+  'artifact',
+  'workspace_surface',
+  'templates',
+  'skills',
+  'workflows',
 ]);
 
 const RAW_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -700,6 +715,9 @@ function formatToolSummaryDetail(
     return undefined;
   }
   if (options.isConsumerCreativeTurn && event.category === 'mcp' && RAW_UUID_RE.test(raw)) {
+    return undefined;
+  }
+  if (options.isConsumerCreativeTurn && isRawJsonToolSummary(raw)) {
     return undefined;
   }
   const capabilityMatch = /^(\d+)\s+capability\(s\)$/i.exec(raw);
@@ -2712,7 +2730,10 @@ export function ExecutionTimeline({
               turn={turn}
               chat={chat}
               isActiveTurn={isActiveTurn}
-              isConsumerCreativeTurn={Boolean(chat.intent && chat.intent !== 'coding')}
+              isConsumerCreativeTurn={Boolean(
+                (chat.intent && chat.intent !== 'coding')
+                || (!chat.intent && chat.engine === 'pilot'),
+              )}
               sending={sending}
               hideInlineStatus={hideInlineStatus}
               hasPendingApproval={chat.approvals.length > 0}
@@ -2745,7 +2766,10 @@ export function ExecutionTimeline({
               const deliverableArtifacts = isActiveTurn ? [] : [...otherArtifacts.filter(artifact =>
                 (artifact.kind !== 'workspace-file' || Boolean(artifact.downloadUrl)) && !explicitIds.has(artifact.id),
               ), ...(storeImages ?? [])];
-              const isConsumerCreativeTurn = Boolean(chat.intent && chat.intent !== 'coding');
+              const isConsumerCreativeTurn = Boolean(
+                (chat.intent && chat.intent !== 'coding')
+                || (!chat.intent && chat.engine === 'pilot'),
+              );
               const primaryKinds = new Set<SuperAgentArtifact['kind']>([
                 'game-project',
                 'design-project',
@@ -2837,7 +2861,10 @@ export function ExecutionTimeline({
               return (
                 <>
                   {turn.assistantItems.map(msg => {
-                    const withoutChoiceFence = stripStreamingChoiceCardFence(msg.text);
+                    const translatedNotice = msg.text === 'Delivery failed: no playable or previewable project card was created this turn. Ask the Agent to create a new project and deliver again.'
+                      ? t(msg.text)
+                      : msg.text;
+                    const withoutChoiceFence = stripStreamingChoiceCardFence(translatedNotice);
                     const withoutDuplicateLinks = stripRedundantDeliverableInlineLinks(
                       withoutChoiceFence, [...deliverableArtifacts, ...presentations],
                     );

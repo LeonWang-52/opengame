@@ -8,6 +8,7 @@ const requestId = {
   description: 'Unique idempotency key for this specific request. Generate a fresh unique requestId (such as a new UUID) for every new generation, edit, or variant; only reuse the exact same requestId when retrying an identical call after a timeout.',
 };
 const projectId = { type: 'string', pattern: '^(project|[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12})$' };
+const gameOrProjectId = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' };
 const capabilityId = { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,80}$' };
 const object = <T extends Record<string, unknown>>(properties: T, required: string[] = []) => ({
   type: 'object',
@@ -140,7 +141,7 @@ export const assetManageTool = {
   name: 'openmotion_asset_manage',
   title: 'OpenMotion · Asset Manage',
   description:
-    'browse_models opens the free game asset catalog in a Studio conversation. For browse_models or search_models use dimension=2d for sprites, tiles and UI art, dimension=3d (default) for models (use query="opengame-kits" or prop keywords to find offline semantic white-box GLBs), dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Pass nextCursor as cursor with the same search_models query and dimension to see more results. An empty query browses featured assets for that dimension. acquire_model takes the selected downloadable id and conversationId, presents a local preview, and for GLB models also registers a publish-safe AssetLibrary mediaUrl (/motion-api/assets/<assetId>/versions/<versionId>/file) plus semanticSlots and movableNodes for built-in kits. For a source-only item or failed download, follow the provider handoff in openmotion://workflow/game/sourcing using the result’s sourceUrl. ' +
+    'browse_models opens the free game asset catalog in a Studio conversation. For browse_models or search_models use dimension=2d for sprites, tiles and UI art, dimension=3d (default) for models (use query="opengame-kits" or prop keywords to find offline semantic white-box GLBs), dimension=texture for tileable CC0 PBR textures, or dimension=audio for curated CC0 game sound packs. Pass nextCursor as cursor with the same search_models query and dimension to see more results. An empty query browses featured assets for that dimension. acquire_model takes either (a) a downloadable catalog id + conversationId (presents a local preview and registers publish-safe GLB mediaUrl + semanticSlots/movableNodes), or (b) a built-in game runtime kit id ("game-kit:<id>", e.g. game-kit:one-hand-input, game-kit:safe-audio, game-kit:playable-shell, game-kit:three-3d, game-kit:characters-cc0) + projectId to copy kit files directly into that game project on disk without echoing source code. For a source-only item or failed download, follow the provider handoff in openmotion://workflow/game/sourcing using the result’s sourceUrl. ' +
     'Manage workspace assets, immutable versions, capability provenance and Brand Kits. present_asset adds a reopenable preview to an explicitly selected Studio conversationId. Supply pinned library assetId and versionId, or a relative path to a supported image, audio, video, model or sprite atlas in that conversation’s workspace. For GLB files, optionally pass an exact embedded animation name. list/get inspect assets, versions, capabilityId/capabilityOptions and parent/reference provenance; read returns bounded image previews, video frames or 16 kHz audio clips for a pinned assetId+versionId, or composites 1–12 pinned image items into one contact sheet PNG (optional maxEdge 128–1024); import copies a real local file (max 500 MB); update renames, trashes/restores or switches currentVersionId while retaining history; import_to_project copies a pinned version into a target project without altering its timeline; brand_kit manages style-only Brand Kits.',
   inputSchema: {
     ...object(
@@ -158,7 +159,7 @@ export const assetManageTool = {
         items: { type: 'array', minItems: 1, maxItems: 12, items: object({ assetId: uuid, versionId: uuid }, ['assetId', 'versionId']) },
         maxEdge: { type: 'integer', minimum: 128, maximum: 1024 },
         parentVersionId: uuid,
-        projectId,
+        projectId: gameOrProjectId,
         name: { type: 'string', minLength: 1, maxLength: 200 },
         sourcePath: { type: 'string', minLength: 1, maxLength: 4096 },
         modality: { enum: ['image', 'video', 'audio', '3d'] },
@@ -187,7 +188,10 @@ export const assetManageTool = {
         brand_kit: ['brandKit'],
       }).map(([action, required]) => ({
         type: 'object',
-        properties: { action: { enum: [action] } },
+        properties: {
+          action: { enum: [action] },
+          ...(action === 'import_to_project' ? { projectId } : {}),
+        },
         required,
         additionalProperties: true,
       })),
@@ -196,6 +200,7 @@ export const assetManageTool = {
       object({ action: { enum: ['browse_models'] }, conversationId: uuid, requestId, query: catalogQuery, dimension: catalogDimension }, ['action', 'conversationId']),
       object({ action: { enum: ['search_models'] }, conversationId: uuid, requestId, query: catalogQuery, dimension: catalogDimension, cursor: catalogCursor }, ['action', 'query']),
       object({ action: { enum: ['acquire_model'] }, conversationId: uuid, requestId, id: catalogId }, ['action', 'conversationId', 'id']),
+      object({ action: { enum: ['acquire_model'] }, projectId: gameOrProjectId, requestId, id: catalogId }, ['action', 'projectId', 'id']),
       {
         type: 'object',
         properties: { action: { enum: ['read'] } },

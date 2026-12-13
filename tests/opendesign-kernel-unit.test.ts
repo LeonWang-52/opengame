@@ -1740,6 +1740,117 @@ test('opendesign_catalog fixes workflow documentId round-trip, opendesign skill 
   assert.ok(allSkillsTruncated.game.workflows.length <= 3);
 });
 
+test('OpenDesign Kernel v2 slims design catalog get responses and applies design systems server-side via acquire_catalog', async t => {
+  const { phase1 } = await createIsolatedService(t);
+
+  // 1. templates get omits raw entryContent by default, serving a file only when referencePath is requested.
+  const tplSlim: any = await phase1.callKernel('opendesign_catalog', {
+    studio: 'design',
+    kind: 'templates',
+    action: 'get',
+    id: 'dashboard',
+  });
+  assert.equal(tplSlim.template.id, 'dashboard');
+  assert.equal('dir' in tplSlim.template, false);
+  assert.equal('entryContent' in tplSlim, false);
+  assert.ok(Array.isArray(tplSlim.files) && tplSlim.files.some((f: any) => f.path === 'example.html' && f.size > 0));
+  assert.match(tplSlim.hint, /templateId="dashboard"/);
+
+  const tplExplicit: any = await phase1.callKernel('opendesign_catalog', {
+    studio: 'design',
+    kind: 'templates',
+    action: 'get',
+    id: 'dashboard',
+    referencePath: 'example.html',
+  });
+  assert.equal(tplExplicit.referencePath, 'example.html');
+  assert.match(tplExplicit.referenceContent, /<html|<!DOCTYPE/i);
+
+  // 2. design_systems get omits raw tokensCss and full designMd by default, serving explicit referencePath only.
+  const sysSlim: any = await phase1.callKernel('opendesign_catalog', {
+    studio: 'design',
+    kind: 'design_systems',
+    action: 'get',
+    id: 'stripe',
+  });
+  assert.equal(sysSlim.system.id, 'stripe');
+  assert.equal('tokensCss' in sysSlim.system, false);
+  assert.equal('designMd' in sysSlim.system, false);
+  assert.deepEqual(sysSlim.system.files, ['DESIGN.md', 'tokens.css']);
+  assert.ok(sysSlim.system.tokenSummary && sysSlim.system.tokenSummary.totalTokens > 0);
+  assert.match(sysSlim.system.installHint, /design-system:stripe/);
+
+  const sysTokens: any = await phase1.callKernel('opendesign_catalog', {
+    studio: 'design',
+    kind: 'design_systems',
+    action: 'get',
+    id: 'stripe',
+    referencePath: 'tokens.css',
+  });
+  assert.equal(sysTokens.referencePath, 'tokens.css');
+  assert.match(sysTokens.content, /:root/);
+
+  // 3. acquire_catalog(catalogId="design-system:<id>", params={ projectId }) writes files directly on disk without echoing CSS/markdown.
+  const created: any = await phase1.callKernel('opendesign_project_write', {
+    studio: 'design',
+    action: 'create',
+    requestId: 'kernel-design-create-1',
+    params: { scenario: 'prototype', title: 'Local Kernel Design' },
+  });
+  const projectId = created.project.id as string;
+  const customHtml = '<!doctype html><html><head><title>Keep Me</title></head><body><main>Kernel Custom</main></body></html>';
+  const written: any = await phase1.callKernel('opendesign_file_write', {
+    studio: 'design',
+    action: 'write',
+    projectId,
+    requestId: 'kernel-design-write-1',
+    expectedRevision: created.project.revision,
+    files: [{ path: 'index.html', content: customHtml }],
+  });
+
+  const applied: any = await phase1.callKernel('opendesign_asset_write', {
+    action: 'acquire_catalog',
+    catalogId: 'design-system:stripe',
+    requestId: 'kernel-design-apply-1',
+    params: { projectId, expectedRevision: written.project.revision },
+  });
+  assert.equal(applied.catalogId, 'design-system:stripe');
+  assert.equal(applied.projectId, projectId);
+  assert.equal(applied.designSystemId, 'stripe');
+  assert.ok(applied.files.includes('DESIGN.md'));
+  assert.ok(applied.files.includes('tokens.css'));
+  assert.ok(applied.files.includes('index.html'));
+  assert.equal(applied.linkedEntry, 'index.html');
+  assert.ok(typeof applied.revision === 'string' && applied.revision.length > 0);
+  assert.equal('tokensCss' in applied, false);
+  assert.equal('designMd' in applied, false);
+  assert.ok(JSON.stringify(applied).length < 1_000);
+
+  const indexRead: any = await phase1.callKernel('opendesign_file_read', {
+    studio: 'design',
+    projectId,
+    path: 'index.html',
+  });
+  assert.match(indexRead.content, /Kernel Custom/);
+  assert.match(indexRead.content, /href="\.\/tokens\.css"/);
+
+  const tokensRead: any = await phase1.callKernel('opendesign_file_read', {
+    studio: 'design',
+    projectId,
+    path: 'tokens.css',
+  });
+  assert.match(tokensRead.content, /:root/);
+
+  await assert.rejects(
+    () => phase1.callKernel('opendesign_asset_write', {
+      action: 'acquire_catalog',
+      catalogId: 'design-system:stripe',
+      params: {},
+    }),
+    /projectId/,
+  );
+});
+
 test('opendesign://workflow/game/start matches gameStyles contract and single-player authoring constraint', async () => {
   const { readWorkflowResource } = await import('../shared/workflow.ts');
   const { gameStyles } = await import('../shared/game-contract.ts');

@@ -77,6 +77,63 @@ function openmotionBootLoadingPlugin() {
   }];
 }
 
+function openmotionPreloadMainPlugin() {
+  type BundleEntry = {
+    type: string;
+    fileName: string;
+    name?: string;
+    facadeModuleId?: string | null;
+    isEntry?: boolean;
+    imports?: string[];
+    viteMetadata?: { importedCss?: Set<string> };
+  };
+  return {
+    name: 'openmotion-preload-main',
+    apply: 'build' as const,
+    transformIndexHtml: {
+      order: 'post' as const,
+      handler(html: string, ctx: { bundle?: Record<string, BundleEntry> }) {
+        const bundle = ctx.bundle;
+        if (!bundle) return html;
+        const entries = Object.values(bundle);
+        const mainChunk = entries.find(
+          entry =>
+            entry.type === 'chunk'
+            && (entry.facadeModuleId?.replace(/\\/g, '/').endsWith('/studio/src/main.tsx') || entry.name === 'main'),
+        );
+        if (!mainChunk) return html;
+
+        const jsPreloads = new Set<string>([mainChunk.fileName]);
+        const cssPreloads = new Set<string>(mainChunk.viteMetadata?.importedCss ?? []);
+        for (const importedFile of mainChunk.imports ?? []) {
+          const importedChunk = bundle[importedFile];
+          if (importedChunk?.isEntry) continue;
+          jsPreloads.add(importedFile);
+          for (const cssFile of importedChunk?.viteMetadata?.importedCss ?? []) {
+            cssPreloads.add(cssFile);
+          }
+        }
+
+        const tags: string[] = [];
+        for (const file of [...jsPreloads].sort()) {
+          const href = `/${file}`;
+          if (!html.includes(`href="${href}"`) && !html.includes(`src="${href}"`)) {
+            tags.push(`    <link rel="modulepreload" crossorigin href="${href}" />`);
+          }
+        }
+        for (const css of [...cssPreloads].sort()) {
+          const href = `/${css}`;
+          if (!html.includes(`href="${href}"`)) {
+            tags.push(`    <link rel="preload" as="style" href="${href}" />`);
+          }
+        }
+        if (tags.length === 0) return html;
+        return html.replace('</head>', () => `${tags.join('\n')}\n  </head>`);
+      },
+    },
+  };
+}
+
 function openmotionLexicalScanFormattingPlugin() {
   return {
     name: 'openmotion-lexical-scan-formatting',
@@ -117,7 +174,7 @@ function openmotionTrimBundledGameI18nPlugin() {
 export default defineConfig({
   base: '/',
   root: local('./'),
-  plugins: [openmotionBootLoadingPlugin(), openmotionLexicalScanFormattingPlugin(), openmotionTrimBundledGameI18nPlugin(), react(), tailwindcss(), openmotionI18nPlugin(), {
+  plugins: [openmotionBootLoadingPlugin(), openmotionPreloadMainPlugin(), openmotionLexicalScanFormattingPlugin(), openmotionTrimBundledGameI18nPlugin(), react(), tailwindcss(), openmotionI18nPlugin(), {
     name: 'openmotion-design-system',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {

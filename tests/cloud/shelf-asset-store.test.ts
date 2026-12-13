@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { readRecordedShelfFile, type ShelfClient } from '../../gateway/cloud/shelf/client.ts';
@@ -84,5 +88,195 @@ describe('library file reads after Shelf pruned the recorded revision (OPEND-665
     const shelf = fakeShelf({ body: bytes, etag: '"sha256:bb"', pruned: ['r-12'] });
     await assert.rejects(collect(store(shelf.client).read({ ...recorded, size: bytes.byteLength })), (error: unknown) =>
       isCloudError(error) && error.status === 404 && error.code === 'ASSET_VERSION_UNAVAILABLE');
+  });
+});
+
+describe('streaming library file writes to Shelf via CAS (OPEND-6767)', () => {
+  function fakeDb(projectId: string): Database {
+    return {
+      select() {
+        return {
+          from() {
+            return {
+              where() {
+                return {
+                  async limit() {
+                    return [{ projectId }];
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Database;
+  }
+
+  async function readWebStream(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+    const chunks: Uint8Array[] = [];
+    const reader = stream.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return Buffer.concat(chunks);
+  }
+
+  it('streams the file with uploadBlob(ReadableStream) and commits via wirePuts when blob is absent', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'shelf-putfile-'));
+    try {
+      const payload = Buffer.from('streamed-mp4-bytes-for-shelf-cas');
+      const sha256 = createHash('sha256').update(payload).digest('hex');
+      const filePath = path.join(dir, 'export.mp4');
+      await writeFile(filePath, payload);
+
+      const headCalls: string[] = [];
+      const uploaded: Array<{ sha256: string; bytes: Buffer; contentType?: string; wasStream: boolean }> = [];
+      const commits: Array<Record<string, unknown>> = [];
+      const client = {
+        async headBlob(input: { sha256: string }) {
+          headCalls.push(input.sha256);
+          return false;
+        },
+        async uploadBlob(input: { sha256: string; body: Uint8Array | string | ReadableStream<Uint8Array>; contentType?: string }) {
+          const wasStream = input.body instanceof ReadableStream;
+          assert.ok(wasStream, 'uploadBlob should receive a ReadableStream instead of a buffered Uint8Array');
+          const streamedBytes = await readWebStream(input.body as ReadableStream<Uint8Array>);
+          uploaded.push({ sha256: input.sha256, bytes: streamedBytes, contentType: input.contentType, wasStream });
+          return { sha256: input.sha256, size: streamedBytes.byteLength };
+        },
+        async commit(input: Record<string, unknown>) {
+          commits.push(input);
+          return {
+            revision: 'r-stream-1',
+            files: [{ path: 'asset-1/ver-1/media.mp4', etag: '"sha256:stream"', size: payload.byteLength }],
+          };
+        },
+      } as unknown as ShelfClient;
+
+      const store = new ShelfLibraryFileStore({ db: fakeDb('p-lib'), client: () => client });
+      const location = await store.putFile({
+        workspaceId: 'ws-1',
+        assetId: 'asset-1',
+        versionId: 'ver-1',
+        filename: 'media.mp4',
+        filePath,
+        sha256,
+        sizeBytes: payload.byteLength,
+        contentType: 'video/mp4',
+      });
+
+      assert.deepEqual(headCalls, [sha256]);
+      assert.equal(uploaded.length, 1);
+      assert.equal(uploaded[0]?.sha256, sha256);
+      assert.equal(uploaded[0]?.contentType, 'video/mp4');
+      assert.ok(uploaded[0]?.bytes.equals(payload));
+      assert.equal(commits.length, 1);
+      assert.deepEqual(commits[0], {
+        projectId: 'p-lib',
+        requestId: 'og-library-put:ver-1',
+        wirePuts: [{ path: 'asset-1/ver-1/media.mp4', blobSha256: sha256, contentType: 'video/mp4' }],
+      });
+      assert.deepEqual(location, {
+        projectId: 'p-lib',
+        path: 'asset-1/ver-1/media.mp4',
+        revision: 'r-stream-1',
+        etag: '"sha256:stream"',
+        size: payload.byteLength,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips uploadBlob when headBlob reports the CAS blob already exists', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'shelf-putfile-hit-'));
+    try {
+      const payload = Buffer.from('already-in-cas');
+      const sha256 = createHash('sha256').update(payload).digest('hex');
+      const filePath = path.join(dir, 'export.mp4');
+      await writeFile(filePath, payload);
+
+      let uploadCalls = 0;
+      const commits: Array<Record<string, unknown>> = [];
+      const client = {
+        async headBlob() {
+          return true;
+        },
+        async uploadBlob() {
+          uploadCalls += 1;
+          throw new Error('uploadBlob should not be called on CAS hit');
+        },
+        async commit(input: Record<string, unknown>) {
+          commits.push(input);
+          return {
+            revision: 'r-stream-2',
+            files: [{ path: 'asset-2/ver-2/media.mp4', etag: '"sha256:hit"', size: payload.byteLength }],
+          };
+        },
+      } as unknown as ShelfClient;
+
+      const store = new ShelfLibraryFileStore({ db: fakeDb('p-lib'), client: () => client });
+      const location = await store.putFile({
+        workspaceId: 'ws-1',
+        assetId: 'asset-2',
+        versionId: 'ver-2',
+        filename: 'media.mp4',
+        filePath,
+        sha256,
+        sizeBytes: payload.byteLength,
+        contentType: 'video/mp4',
+      });
+
+      assert.equal(uploadCalls, 0);
+      assert.equal(commits.length, 1);
+      assert.equal(location.revision, 'r-stream-2');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('wraps uploadBlob failures as 503 STORAGE_ERROR', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'shelf-putfile-err-'));
+    try {
+      const payload = Buffer.from('fail-upload');
+      const sha256 = createHash('sha256').update(payload).digest('hex');
+      const filePath = path.join(dir, 'export.mp4');
+      await writeFile(filePath, payload);
+
+      const client = {
+        async headBlob() {
+          return false;
+        },
+        async uploadBlob() {
+          throw new ShelfError('unavailable', 'Shelf blob store unavailable', { status: 503 });
+        },
+        async commit() {
+          throw new Error('commit should not be called when uploadBlob fails');
+        },
+      } as unknown as ShelfClient;
+
+      const store = new ShelfLibraryFileStore({ db: fakeDb('p-lib'), client: () => client });
+      await assert.rejects(
+        store.putFile({
+          workspaceId: 'ws-1',
+          assetId: 'asset-3',
+          versionId: 'ver-3',
+          filename: 'media.mp4',
+          filePath,
+          sha256,
+          sizeBytes: payload.byteLength,
+          contentType: 'video/mp4',
+        }),
+        (error: unknown) => isCloudError(error) && error.status === 503 && error.code === 'STORAGE_ERROR',
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

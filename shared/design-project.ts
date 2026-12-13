@@ -175,6 +175,7 @@ export const designRoutes = {
   catalogSystems: `${DESIGN_API}/catalog/systems`,                // GET ?q=
   catalogSystem: (id: string) => `${DESIGN_API}/catalog/systems/${encodeURIComponent(id)}`,
   catalogSkills: `${DESIGN_API}/catalog/skills`,                  // GET ?scenario=&q=
+  catalogSkillCover: (id: string) => `${DESIGN_API}/catalog/skills/${encodeURIComponent(id)}/cover.svg`, // GET generated SVG visual cover
   projects: `${DESIGN_API}/projects`,                             // GET ?scenario=&trashed=1 · POST create
   project: (id: string) => `${DESIGN_API}/projects/${id}`,        // GET detail · PATCH {title, expectedTitle} · DELETE (trashed only)
   projectAction: (id: string, action: 'duplicate' | 'trash' | 'restore' | 'open-in' | 'reveal') => `${DESIGN_API}/projects/${id}/${action}`, // POST
@@ -333,9 +334,13 @@ export function designBriefPrompt(input: {
     '',
     `Scenario: ${scenario.id}`,
     input.projectId ? `Project: ${input.projectId}` : null,
-    input.designSystemId ? `Brand Kit / Design system: ${input.designSystemId} (read it with openmotion_design_catalog action=get_design_system)` : null,
+    input.designSystemId
+      ? (input.projectId
+          ? `Brand Kit / Design system: ${input.designSystemId} (apply server-side with openmotion_design_project action=apply_design_system projectId=${input.projectId} designSystemId=${input.designSystemId}; inspect summary with openmotion_design_catalog action=get_design_system)`
+          : `Brand Kit / Design system: ${input.designSystemId} (pass designSystemId=${input.designSystemId} on create; inspect summary with openmotion_design_catalog action=get_design_system)`)
+      : null,
     skills.length > 0 ? `Design skills (${skills.length}): ${skills.join(', ')} (read each with openmotion_design_catalog action=get_skill)` : null,
-    templates.length > 0 ? `Reference templates (${templates.length}): ${templates.join(', ')} (read with openmotion_design_catalog action=get_template${primaryTemplate ? `; start from ${primaryTemplate}` : ''})` : null,
+    templates.length > 0 ? `Reference templates (${templates.length}): ${templates.join(', ')} (inspect with openmotion_design_catalog action=get_template${primaryTemplate ? `; start from ${primaryTemplate}` : ''})` : null,
     input.language ? `Reply and write visible copy in: ${input.language}` : null,
     '',
     'Brief:',
@@ -344,7 +349,9 @@ export function designBriefPrompt(input: {
     'Workflow:',
     '1. Read openmotion://workflow/design/start and the scenario guide, or call openmotion_design_catalog action=list_scenarios.',
     input.projectId
-      ? '2. Read the project with openmotion_design_project action=get and current files with openmotion_design_edit action=read_file.'
+      ? (input.designSystemId
+          ? `2. Read the project with openmotion_design_project action=get, apply the design system server-side with openmotion_design_project action=apply_design_system projectId=${input.projectId} designSystemId=${input.designSystemId}, and read current files with openmotion_design_edit action=read_file.`
+          : '2. Read the project with openmotion_design_project action=get and current files with openmotion_design_edit action=read_file.')
       : `2. Create the project with openmotion_design_project action=create scenario=${scenario.id}${primaryTemplate ? ` templateId=${primaryTemplate}` : ''}${input.designSystemId ? ` designSystemId=${input.designSystemId}` : ''}.`,
     '3. Write complete HTML/CSS/JS with openmotion_design_edit action=write, passing expectedRevision and a short summary.',
     '4. Call openmotion_design_project action=open so the user can review it in the OpenMotion Design editor.',

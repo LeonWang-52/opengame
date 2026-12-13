@@ -159,6 +159,8 @@ export async function requestExportArchive(
   if (!row) throw new Error(`Export archive job ${archiveJobId} is missing`);
   const saved = row.state === 'completed' && (await presentVersionIds(deps.db, input.workspaceId, [row])).size > 0;
   if (saved) return toStatus(row);
+  // Exports exceeding the asset library size limit cannot succeed on retry; keep the permanent failure state.
+  if (row.state === 'failed' && row.errorCode === 'ASSET_TOO_LARGE') return toStatus(row);
 
   let current: ArchiveJobRow = row;
   // A failed save starts again under the same IDs; a completed one whose asset version was deleted or trashed starts a

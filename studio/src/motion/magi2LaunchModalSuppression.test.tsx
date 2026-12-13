@@ -102,8 +102,8 @@ describe('isMagi2ModalRouteSuppressed', () => {
   });
 });
 
-describe('Magi2LaunchModal retired state', () => {
-  it('stays closed on /settings/providers and on home without writing cookies or reporting views', () => {
+describe('Magi2LaunchModal route suppression lifecycle', () => {
+  it('stays closed on /settings/providers without writing cookies, then opens on home and suppresses after close', () => {
     renderAt('/settings/providers');
     expect(modal()).toBeNull();
     expect(seenCookie()).toBe(false);
@@ -111,8 +111,13 @@ describe('Magi2LaunchModal retired state', () => {
     expect(vi.mocked(trackMotion)).not.toHaveBeenCalledWith('surface_view', expect.anything());
 
     renderAt('/');
-    expect(modal()).toBeNull();
-    expect(seenCookie()).toBe(false);
-    expect(vi.mocked(trackMotion)).not.toHaveBeenCalledWith('surface_view', expect.anything());
+    expect(modal()).not.toBeNull();
+    expect(vi.mocked(trackMotion)).toHaveBeenCalledWith(
+      'surface_view',
+      expect.objectContaining({ area: 'campaign_modal', element: 'modal', hook_id: 'yearend_modal' }),
+    );
+    const closeBtn = document.querySelector<HTMLButtonElement>('[data-testid="magi2-launch-modal-close"]')!;
+    act(() => closeBtn.click());
+    expect(seenCookie()).toBe(true);
   });
 });

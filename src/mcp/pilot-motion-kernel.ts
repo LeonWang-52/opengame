@@ -1,17 +1,21 @@
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { isShortFormTemplate, matchesTemplateCategory, type GalleryTemplate } from '../../shared/catalog.ts';
-import { designCatalog } from '../../shared/design-catalog.ts';
+import {
+  buildDesignSystemMcpDetail,
+  buildDesignTemplateMcpDetail,
+  designCatalog,
+} from '../../shared/design-catalog.ts';
 import { normalizeDesignScenario } from '../../shared/design-project.ts';
 import { rankSearchResults } from '../../shared/fuzzy-search.ts';
 import type { GameCard } from '../../shared/game-contract.ts';
-import { lookupCommunityShowcaseDetail } from '../../shared/community-games.ts';
+import { gameTemplateEvidenceView, lookupCommunityShowcaseDetail } from '../../shared/community-games.ts';
 import { searchGameTemplateCards } from '../../shared/game-template-search.ts';
 import { getStudioSpec } from '../../shared/registries/studio-registry.ts';
 import { isGameAssetCatalogKind } from '../../shared/registries/types.ts';
 import { loadPrismGameAssets, type PrismGameAssetItem } from '../../shared/prism-game-assets.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
-import { readGameRuntimeKit } from '../../shared/game-runtime-kit.ts';
+import { describeGameRuntimeKitReference, listGameRuntimeKits } from '../../shared/game-runtime-kit.ts';
+import { assertProjectWriteMetaFieldScope } from '../../shared/opendesign-kernel-tools.ts';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
 import type { AuthContext, PatScope } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
@@ -20,10 +24,9 @@ import type { McpDomainPorts } from './tool-dispatcher.ts';
 
 type Args = Record<string, unknown>;
 
-const TEXT_TEMPLATE_FILE = /\.(md|markdown|txt|json|html?|css|js|mjs|svg|py|ts|ya?ml)$/i;
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
 const MOTION_PROJECT_TYPES = new Set(['natural_language', 'template', 'reference_video']);
-const MOTION_EXPORT_SUB_ACTIONS = new Set(['request', 'record_review', 'cancel', 'save_to_library']);
+const MOTION_EXPORT_SUB_ACTIONS = new Set(['request', 'record_review', 'cancel']);
 const MOTION_WORK_ROUND_SUB_ACTIONS = new Set(['begin', 'complete_generation', 'record_display', 'record_review', 'open']);
 
 const CLOUD_GAME_SKILLS = Object.freeze([
@@ -46,8 +49,24 @@ const CLOUD_GAME_SKILLS = Object.freeze([
 // For sessions without a Prism skill package, serve the same game documents on demand.
 async function gameSkillDetail(skill: (typeof CLOUD_GAME_SKILLS)[number], referencePath?: string) {
   if (skill.id !== 'game') return { studio: 'game', skill };
+  if (referencePath === 'kits' || referencePath === 'kits/') {
+    return {
+      studio: 'game',
+      skill,
+      referencePath,
+      runtimeKits: listGameRuntimeKits(),
+      installHint: 'Install runtime kits server-side via create(runtimeKits=[...]) or opendesign_asset_write(action="acquire_catalog", catalogId="game-kit:<id>", params={ projectId }). Raw source code is not returned through catalog.',
+    };
+  }
   if (referencePath?.startsWith('kits/')) {
-    return { studio: 'game', skill, referencePath, content: await readGameRuntimeKit(referencePath) };
+    const runtimeKit = describeGameRuntimeKitReference(referencePath);
+    return {
+      studio: 'game',
+      skill,
+      referencePath,
+      runtimeKit,
+      installHint: runtimeKit.installHint,
+    };
   }
   const file = referencePath ?? 'SKILL.md';
   if (file !== 'SKILL.md' && !/^references\/[a-z0-9-]+\.md$/.test(file)) {
@@ -115,24 +134,36 @@ function adaptMotionCatalogHintsForKernelV2(record: Args): Args {
   return out;
 }
 
-async function readSafeDesignTemplateDetail(id: string, referencePath?: string): Promise<Args | null> {
-  const catalog = designCatalog();
-  const detail = catalog.template(id);
-  if (!detail) return null;
-  const { dir, ...safeTemplate } = detail;
-  const entryContent = await readFile(path.join(dir, detail.entry), 'utf8').catch(() => null);
-  if (referencePath !== undefined) {
-    const resolved = TEXT_TEMPLATE_FILE.test(referencePath) ? catalog.templateFile(id, referencePath) : null;
-    const referenceContent = resolved ? await readFile(resolved, 'utf8').catch(() => null) : null;
-    if (referenceContent === null) {
-      throw new CloudError('NOT_FOUND', `Design template file '${id}/${referencePath}' not found`, {
-        status: 404,
-        applied: false,
-      });
-    }
-    return { template: safeTemplate, entryContent, referencePath, referenceContent };
+function readSafeDesignTemplateDetail(
+  id: string,
+  referencePath?: string,
+  hintStyle: 'kernel' | 'phase1' = 'kernel',
+): Args | null {
+  const lookup = buildDesignTemplateMcpDetail(designCatalog(), id, referencePath, { hintStyle });
+  if (lookup.kind === 'not_found') return null;
+  if (lookup.kind === 'reference_not_found') {
+    throw new CloudError('NOT_FOUND', `Design template file '${id}/${lookup.referencePath}' not found`, {
+      status: 404,
+      applied: false,
+    });
   }
-  return { template: safeTemplate, entryContent };
+  return lookup.payload;
+}
+
+function readSafeDesignSystemDetail(
+  id: string,
+  referencePath?: string,
+  hintStyle: 'kernel' | 'phase1' = 'kernel',
+): Args | null {
+  const lookup = buildDesignSystemMcpDetail(designCatalog(), id, referencePath, { hintStyle });
+  if (lookup.kind === 'not_found') return null;
+  if (lookup.kind === 'reference_not_found') {
+    throw new CloudError('NOT_FOUND', `Design system file '${id}/${lookup.referencePath}' not found`, {
+      status: 404,
+      applied: false,
+    });
+  }
+  return lookup.payload;
 }
 
 /**
@@ -168,7 +199,7 @@ export async function handleDesignCatalog(args: Args): Promise<Args> {
 
     case 'get_template': {
       if (!id) throw new ToolInputError('id is required for get_template.', 'id', 'missing');
-      const detail = await readSafeDesignTemplateDetail(id, referencePath);
+      const detail = readSafeDesignTemplateDetail(id, referencePath, 'phase1');
       if (!detail) {
         throw new CloudError('NOT_FOUND', `Design template '${id}' not found`, { status: 404, applied: false });
       }
@@ -216,11 +247,11 @@ export async function handleDesignCatalog(args: Args): Promise<Args> {
 
     case 'get_design_system': {
       if (!id) throw new ToolInputError('id is required for get_design_system.', 'id', 'missing');
-      const system = catalog.system(id);
-      if (!system) {
+      const detail = readSafeDesignSystemDetail(id, referencePath, 'phase1');
+      if (!detail) {
         throw new CloudError('NOT_FOUND', `Design system '${id}' not found`, { status: 404, applied: false });
       }
-      return { system };
+      return detail;
     }
 
     case 'get_craft': {
@@ -415,11 +446,11 @@ export async function dispatchCloudCatalog(
     }
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for design_systems get.', 'id', 'missing');
-      const system = design.system(id);
-      if (!system) {
+      const detail = readSafeDesignSystemDetail(id, referencePath);
+      if (!detail) {
         throw new CloudError('NOT_FOUND', `Design system '${id}' not found`, { status: 404, applied: false });
       }
-      return { studio: 'design', system };
+      return { studio: 'design', ...detail };
     }
     const systems = design.systems({ q: query, category });
     const page = sliceCatalogItems(systems, limit, cursor);
@@ -546,7 +577,7 @@ export async function dispatchCloudCatalog(
     if (studio === 'design') {
       if (action === 'get') {
         if (!id) throw new ToolInputError('id is required for design template get.', 'id', 'missing');
-        const detail = await readSafeDesignTemplateDetail(id, referencePath);
+        const detail = readSafeDesignTemplateDetail(id, referencePath);
         if (!detail) {
           throw new CloudError('NOT_FOUND', `Design template '${id}' not found`, { status: 404, applied: false });
         }
@@ -570,7 +601,7 @@ export async function dispatchCloudCatalog(
         if (!card) {
           throw new CloudError('NOT_FOUND', `Game template '${id}' not found`, { status: 404, applied: false });
         }
-        return { studio: 'game', template: card };
+        return { studio: 'game', template: gameTemplateEvidenceView(card, args.referencePath) };
       }
       const catalog = await getStatelessGameTemplateSource().catalog();
       const { matches } = searchGameTemplateCards(catalog.games, { query, category });
@@ -599,10 +630,10 @@ export async function dispatchCloudCatalog(
     // studio omitted: auto-detect on get (design -> game -> motion), or aggregate on list/search.
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for templates get.', 'id', 'missing');
-      const designDetail = await readSafeDesignTemplateDetail(id, referencePath);
+      const designDetail = readSafeDesignTemplateDetail(id, referencePath);
       if (designDetail) return { studio: 'design', ...designDetail };
       const gameCard = await getGameTemplateCard(id).catch(() => null);
-      if (gameCard) return { studio: 'game', template: gameCard };
+      if (gameCard) return { studio: 'game', template: gameTemplateEvidenceView(gameCard, args.referencePath) };
       if (!ports.catalog) {
         throw new CloudError('NOT_FOUND', `Template '${id}' not found`, { status: 404, applied: false });
       }
@@ -964,6 +995,7 @@ export function preparePilotMotionOperation(name: string, input: Args): Prepared
 
     case 'opendesign_project_write': {
       const action = String(input.action ?? '');
+      assertProjectWriteMetaFieldScope(input);
       const safeParams = assertNoNestedIdentityOrControls(params, {
         context: `opendesign_project_write(studio="motion", action="${action}")`,
       });
@@ -1259,14 +1291,9 @@ export function preparePilotMotionOperation(name: string, input: Args): Prepared
         if (subAction === 'request' && !requestId) {
           throw new ToolInputError('requestId is required to request a Motion export.', 'requestId', 'missing');
         }
-        if (subAction === 'save_to_library' && (typeof rest.jobId !== 'string' || !rest.jobId.trim())) {
-          throw new ToolInputError('params.jobId is required to save a Motion export to the library.', 'params', 'missing');
-        }
         return {
           write: true,
-          scopes: subAction === 'record_review' ? ['projects:write']
-            : subAction === 'save_to_library' ? ['exports:write', 'assets:write']
-              : ['exports:write'],
+          scopes: subAction === 'record_review' ? ['projects:write'] : ['exports:write'],
           async execute(auth, ports) {
             if (!ports.exports) {
               throw new CloudError('SERVICE_UNAVAILABLE', 'Export service is not wired', { status: 503, applied: false });

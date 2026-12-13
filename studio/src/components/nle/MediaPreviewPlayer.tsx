@@ -5,8 +5,8 @@ import { RemixIcon } from "../../icons/RemixIcons";
 import { Tooltip } from "../ui";
 import { VolumeControl } from "../../player/components/VolumeControl";
 import { SpeedMenu } from "../../player/components/SpeedMenu";
-import { formatTime } from "../../player/lib/time";
-import { usePlayerStore } from "../../player/store/playerStore";
+import { formatTime } from "../../utils/formatTime";
+import { readStudioUiPreferences } from "../../utils/studioUiPreferences";
 import { AudioPreviewWaveform } from "./AudioPreviewWaveform";
 import { mediaCrossOriginForUrl } from "./mediaCrossOrigin";
 import "../../../../packages/design-system/studio/discovery.css";
@@ -24,8 +24,8 @@ export function MediaPreviewPlayer({ url, kind, name, autoPlay = true, waveform,
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [volume, setVolume] = useState(() => usePlayerStore.getState().audioVolume);
-  const [muted, setMuted] = useState(() => usePlayerStore.getState().audioMuted);
+  const [volume, setVolume] = useState(() => readStudioUiPreferences().audioVolume ?? 1);
+  const [muted, setMuted] = useState(() => readStudioUiPreferences().audioMuted ?? false);
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState(false);
   useEffect(() => {

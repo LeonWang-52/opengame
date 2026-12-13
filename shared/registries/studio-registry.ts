@@ -4,6 +4,7 @@
  */
 import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
+import { GAME_RUNTIME_KIT_IDS } from '../game-runtime-kit.ts';
 import { gameCustomizeFields } from '../game-tools.ts';
 import { canvasPresets } from '../composition-canvas.ts';
 import type { StudioApprovalPolicy, StudioOperationSpec, StudioSpec } from './types.ts';
@@ -76,6 +77,7 @@ const gameStudioSpec: StudioSpec = {
       orientation: { enum: ['landscape', 'portrait'] },
       playableAd: { type: 'boolean' },
       multiplayer: { type: 'boolean' },
+      runtimeKits: { type: 'array', maxItems: 10, items: { enum: [...GAME_RUNTIME_KIT_IDS] } },
     },
     ['prompt'],
   ),
@@ -455,12 +457,12 @@ const motionStudioSpec: StudioSpec = {
   actions: {
     export: {
       id: 'export',
-      summary: 'Queue a background MP4 render, record playback review, or save a completed export to the asset library for a Motion project version.',
+      summary: 'Queue a background MP4 render or record playback review for a Motion project version.',
       readOnly: false,
       schemaMode: 'inline',
       asyncJob: true,
       inputSchema: obj({
-        subAction: { enum: ['request', 'record_review', 'save_to_library'] },
+        subAction: { enum: ['request', 'record_review'] },
         expectedRevision: revision,
         versionId: shortId,
         workId: uuid,

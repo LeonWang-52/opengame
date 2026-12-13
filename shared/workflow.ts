@@ -231,8 +231,8 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
 
 function resolveContextualKernelV2Label(tool: string, before: string, after: string): string | null {
   if (tool === 'openmotion_design_project') {
-    const actionMatch = /^\s*\(?`?action="(export|import|open_in|open|create|get)"`?/.exec(after)
-      ?? /with `action="(export|import|open_in|open|create|get)"`/.exec(after.slice(0, 60));
+    const actionMatch = /^\s*\(?`?action="(export|import|open_in|open|create|get|apply_design_system)"`?/.exec(after)
+      ?? /with `action="(export|import|open_in|open|create|get|apply_design_system)"`/.exec(after.slice(0, 60));
     if (actionMatch) {
       const action = actionMatch[1];
       if (action === 'export' || action === 'import' || action === 'open_in') {
@@ -241,6 +241,9 @@ function resolveContextualKernelV2Label(tool: string, before: string, after: str
       if (action === 'open') return 'opendesign_present(target="artifact", studio="design")';
       if (action === 'create') return 'opendesign_project_write(action="create", studio="design")';
       if (action === 'get') return 'opendesign_project_read(action="get", studio="design")';
+      if (action === 'apply_design_system') {
+        return 'opendesign_asset_write(action="acquire_catalog", catalogId="design-system:<id>", params={ projectId })';
+      }
     }
   }
   if (tool === 'openmotion_design_edit') {
@@ -418,6 +421,10 @@ export function adaptWorkflowForOpendesignKernel(content: string): string {
   adapted = adapted.replace(
     /\bopenmotion_asset_manage\(\s*action="import"\s*,/g,
     'opendesign_asset_write(action="import",',
+  );
+  adapted = adapted.replace(
+    /\bopenmotion_asset_manage\(\s*action\s*[:=]\s*"acquire_model"\s*,\s*projectId\s*[:=]\s*([^,)]+)\s*,\s*id\s*[:=]\s*("game-kit:[^"]+")\s*\)/g,
+    'opendesign_asset_write(action="acquire_catalog", catalogId=$2, params={ projectId: $1 })',
   );
   adapted = adapted.replace(
     /\bopenmotion_job_manage\(\s*action="(cancel|retry_save|resume)"/g,

@@ -8,6 +8,7 @@
  */
 
 import type { ExternalMcpOrigin } from './external-mcp-origin.ts';
+import type { GameRuntimeKitId } from './game-runtime-kit.ts';
 import type { GameAdsManifest } from '../packages/opengame-sdk/src/modules/ads/types.ts';
 
 export const gameGenres = ['shooter', 'platformer', 'story', 'casual', 'racing', 'horror', 'strategy'] as const;
@@ -135,6 +136,8 @@ export type GameBrief = {
   orientation?: 'landscape' | 'portrait';
   /** Portrait only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action) instead of a regular game. */
   playableAd?: boolean;
+  /** Optional explicit server-side runtime kits to copy into the new project (e.g. `['three-3d']`, `['one-hand-input', 'safe-audio']`). */
+  runtimeKits?: GameRuntimeKitId[];
   /** The first-send request ID: creating again with the same ID and brief returns the same game. */
   requestId?: string;
 };
@@ -352,6 +355,8 @@ export type GameRemixOptions = {
 
   /** Start from a clean editable starter scaffold instead of copying a compiled bundle's 900+ engine files. */
   cleanScaffold?: boolean;
+  /** Optional explicit runtime kits to copy when `cleanScaffold` is enabled. */
+  runtimeKits?: GameRuntimeKitId[];
 };
 
 /** True when a game is a complete, playable built-in local template eligible for zero-rebuild remix delivery. */

@@ -6,6 +6,7 @@ import { AssetGalleryToolbar } from './AssetGalleryToolbar';
 import { useAssetBrowser } from './AssetBrowser';
 import { assetRequest } from './assetClient';
 import { invalidateAssetListCache } from './assetCache';
+import { assetSourceLabel } from '../../../shared/asset-library';
 
 let cloud = false;
 vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string) => text }) }));
@@ -43,11 +44,11 @@ it('keeps the game source out of the local library filter', async () => {
 
 it.each([
   ['From games', 'game'],
-  ['Rendered video', 'render'],
+  ['Rendered export', 'render'],
 ])('filters the cloud library by %s', async (label, source) => {
   cloud = true;
   const options = await openSourceMenu();
-  expect(options.map(node => node.textContent)).toEqual(['All sources', 'AI generated', 'Local upload', 'From games', 'Rendered video']);
+  expect(options.map(node => node.textContent)).toEqual(['All sources', 'AI generated', 'Local upload', 'From games', 'Rendered export']);
   await act(async () => options.find(node => node.textContent === label)!.click());
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   const lists = vi.mocked(assetRequest).mock.calls.map(([args]) => args).filter(args => args.action === 'list');
@@ -55,12 +56,14 @@ it.each([
   expect(sourceButton().textContent).toBe(label);
 });
 
-it('lists cloud exports saved to the library from the source filter', async () => {
+it('lists cloud exports saved to the library from the source filter and distinguishes GIFs from videos', async () => {
   cloud = true;
   const options = await openSourceMenu();
-  await act(async () => options.find(node => node.textContent === 'Rendered video')!.click());
+  expect(assetSourceLabel('render', 'image/gif')).toBe('Rendered GIF');
+  expect(assetSourceLabel('render', 'video/mp4')).toBe('Rendered video');
+  await act(async () => options.find(node => node.textContent === 'Rendered export')!.click());
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   const lists = vi.mocked(assetRequest).mock.calls.map(([args]) => args).filter(args => args.action === 'list');
   expect(lists.at(-1)).toMatchObject({ source: 'render', trash: false });
-  expect(sourceButton().textContent).toBe('Rendered video');
+  expect(sourceButton().textContent).toBe('Rendered export');
 });

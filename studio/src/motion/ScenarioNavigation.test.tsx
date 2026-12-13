@@ -141,6 +141,9 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(more.map(row => row.textContent)).toEqual(['Coding', 'Cinema Video', 'Create slides', 'Build a website']);
   await act(async () => cards[2].click());
   expect(props.onOpenAgentStart).toHaveBeenLastCalledWith('motion');
+  await act(async () => trigger.click());
+  await act(async () => document.querySelectorAll<HTMLButtonElement>('.om-creative-menu-agent .om-scene-tile')[1].click());
+  expect(props.onOpenAgentStart).toHaveBeenLastCalledWith('image');
 
   await act(async () => trigger.click());
   await act(async () => document.querySelector<HTMLButtonElement>('.om-agent-nav-list button')!.click());

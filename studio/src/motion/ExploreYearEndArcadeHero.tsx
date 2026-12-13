@@ -14,10 +14,10 @@ import {
 import { currentProductId, type ProductId } from '../../../shared/product-identity';
 import { useI18n, type Translate } from '../i18n/I18n';
 import styles from './ExploreYearEndArcadeHero.module.css';
-import modernArcadeShellPlate from './scene-art/yearend-arcade-pov-violet.jpg';
-import arcadeCleanPlate from './scene-art/yearend-arcade-clean-plate.jpg';
-import arcadeLeftRig from './scene-art/yearend-arcade-left-rig.png';
-import arcadeRightHand from './scene-art/yearend-arcade-right-hand.png';
+import modernArcadeShellPlate from './scene-art/yearend-arcade-pov-violet.webp';
+import arcadeCleanPlate from './scene-art/yearend-arcade-clean-plate.webp';
+import arcadeLeftRig from './scene-art/yearend-arcade-left-rig.webp';
+import arcadeRightHand from './scene-art/yearend-arcade-right-hand.webp';
 import { ArcadeNeonChompGame, type ArcadeDirection } from './ArcadeNeonChompGame';
 import {
   YEAR_END_CAMPAIGN,
@@ -1117,6 +1117,8 @@ export function ExploreYearEndArcadeHero({
               src={easterEggActive || joystickHoverHint ? arcadeCleanPlate : modernArcadeShellPlate}
               alt=""
               draggable={false}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
             />
 

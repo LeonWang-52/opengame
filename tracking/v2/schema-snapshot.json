@@ -637,7 +637,8 @@
             "toggle_setting",
             "manage_api_tokens",
             "cursor_deeplink",
-            "card"
+            "card",
+            "open_external"
           ],
           "maxLength": 128,
           "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$",
@@ -690,6 +691,8 @@
             "settings",
             "library",
             "external",
+            "nano3",
+            "happywan",
             "none"
           ],
           "maxLength": 128,
@@ -1103,7 +1106,8 @@
             "toggle_setting",
             "manage_api_tokens",
             "cursor_deeplink",
-            "card"
+            "card",
+            "open_external"
           ],
           "maxLength": 128,
           "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$",
