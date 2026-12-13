@@ -303,9 +303,9 @@ function HomeGameLeaderboardCard({
           <h3 id="home-game-leaderboards">{t('Game leaderboards')}</h3>
         </header>
         <div className="om-home-game-board-subbar">
-          <TabsList className="om-home-game-board-tablist" aria-labelledby="home-game-leaderboards">
+          <TabsList className="om-home-game-board-tablist" data-category-variant="rounded" aria-labelledby="home-game-leaderboards">
             {LEADERBOARD_TABS.map(tab => (
-              <Tab key={tab.id} value={tab.id} className="om-home-game-board-tab">
+              <Tab key={tab.id} value={tab.id} className="om-home-game-board-tab om-filter-pill">
                 {t(tab.label)}
               </Tab>
             ))}
@@ -630,7 +630,7 @@ export function HomeGameShelf({ active = true, onOpenGame, onOpenAll }: { active
     );
   }, [active, catalog, games.length]);
 
-  return <ExploreShelf<HomeGameCategoryId> title="Game templates" categoriesLabel="Game genres" categories={categories} selected={category}
+  return <ExploreShelf<HomeGameCategoryId> title="Game templates" categoriesLabel="Game genres" categoryVariant="rounded" categories={categories} selected={category}
     renderCategory={value => value === 'all' && catalog ? <>{t('All')}<span className="om-filter-pill-count" aria-hidden="true">{formatNumber(games.length)}</span></> : undefined}
     onCategory={next => {
       setCategory(next);
@@ -642,7 +642,7 @@ export function HomeGameShelf({ active = true, onOpenGame, onOpenAll }: { active
         option_value: sanitizeSnakeEnum(next) ?? 'all',
       }, { studio: 'game' });
     }}
-    action="All templates" onOpen={() => {
+    roundedAction action="All templates" onOpen={() => {
       send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' });
       trackV2ElementClicked({
         page: 'explore',
@@ -672,6 +672,6 @@ export function HomeGameShelf({ active = true, onOpenGame, onOpenAll }: { active
       send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' });
       trackV2ElementClicked({ page: 'explore', area: 'game_gallery', element: 'cta_secondary', option_value: 'view_all' }, { studio: 'game' });
       onOpenAll();
-    }}>{t('View all')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
+    }}>{t('View all')}<RemixIcon name="arrow-right-double-line" size={16} /></Button>}
   </ExploreShelf>;
 }

@@ -134,7 +134,7 @@ export function HomeDesignShelf({ active, onSelectDesignScene, onOpenProject }: 
 
   if (knownCloudGuest) return null;
 
-  return <ExploreShelf<DesignScenarioId | 'all'> sectionRef={sectionRef} title="Design templates" categoriesLabel="Design scenarios" categories={categories} selected={scenario}
+  return <ExploreShelf<DesignScenarioId | 'all'> sectionRef={sectionRef} title="Design templates" categoriesLabel="Design scenarios" categoryVariant="rounded" categories={categories} selected={scenario}
     onCategory={next => {
       if (next === scenario) return;
       setScenario(next);
@@ -149,7 +149,7 @@ export function HomeDesignShelf({ active, onSelectDesignScene, onOpenProject }: 
       );
       send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'category_select', studio_id: 'design', filter_group: 'uses', ...optionId(next) });
     }}
-    action="All templates" onOpen={openAll}>
+    roundedAction action="All templates" onOpen={openAll}>
     <div className="om-studio-template-grid">
       {!templates && !failed && Array.from({ length: HOME_LIMIT }, (_, index) => <Skeleton key={index} />)}
       {items.map((template, index) => {
@@ -169,7 +169,7 @@ export function HomeDesignShelf({ active, onSelectDesignScene, onOpenProject }: 
     {templates && !items.length && <p className="om-muted">{t('No matching templates.')}</p>}
     {failed && <p className="om-muted" role="alert">{t('Templates could not be loaded.')}</p>}
     {templates && items.length >= HOME_LIMIT && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={openAll}>
-      {t('View all')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
+      {t('View all')}<RemixIcon name="arrow-right-double-line" size={16} /></Button>}
     {previewIdx !== null && <DesignTemplateDetailModal templates={items} index={previewIdx} remixing={remixing}
       onNavigate={setPreviewIdx} onClose={closePreview} onRemix={template => { void remix(template); }}
       onUseWithAgent={template => { void useWithAgent(template); }} />}

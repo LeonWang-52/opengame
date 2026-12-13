@@ -301,7 +301,7 @@ export function NanoBananaModelHubView({
         <section className="om-nb3-core" aria-label={t('Core Features')}>
           <div className="om-nb3-core-head">
             <h2 className="om-nb3-core-title">{t('Core Features')}</h2>
-            <div className="om-nb3-filter-bar" role="tablist" aria-label={t('Core feature tabs')}>
+            <div className="om-nb3-filter-bar" data-category-variant="rounded" role="tablist" aria-label={t('Core feature tabs')}>
               {CORE_FEATURE_TABS.map(tab => (
                 <Button
                   key={tab.id}
@@ -309,7 +309,7 @@ export function NanoBananaModelHubView({
                   variant="plain"
                   role="tab"
                   aria-selected={coreTab === tab.id}
-                  className="om-nb3-filter-pill"
+                  className="om-filter-pill"
                   data-active={coreTab === tab.id ? 'true' : undefined}
                   onClick={() => setCoreTab(tab.id)}
                 >
@@ -603,7 +603,7 @@ export function NanoBananaModelHubView({
         <section className="om-nb3-section" aria-label={t('Creative Visual Templates')}>
           <h2 className="om-nb3-core-title">{t('Creative Visual Templates')}</h2>
           <div className="om-nb3-toolbar">
-            <div className="om-nb3-filter-bar" role="tablist" aria-label={t('Visual template categories')}>
+            <div className="om-nb3-filter-bar" data-category-variant="rounded" role="tablist" aria-label={t('Visual template categories')}>
               {catalog.aestheticCategories.map(cat => (
                 <Button
                   key={cat.id}
@@ -611,7 +611,7 @@ export function NanoBananaModelHubView({
                   variant="plain"
                   role="tab"
                   aria-selected={aestheticCat === cat.id}
-                  className="om-nb3-filter-pill"
+                  className="om-filter-pill"
                   data-active={aestheticCat === cat.id ? 'true' : undefined}
                   onClick={() => {
                     setAestheticCat(cat.id);

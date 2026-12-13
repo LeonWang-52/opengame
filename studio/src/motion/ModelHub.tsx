@@ -7,7 +7,7 @@ import { useDialogBehavior } from '../components/ui/useDialogBehavior';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { Button } from 'open-design-ui/button';
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHost';
 import { useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { MotionIcon } from './icons';
@@ -176,8 +176,6 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
   }, [activeCaseId, iframeDismissToken]);
   const showcaseRef = useRef<HTMLElement>(null);
   const masonryCount = useMasonryColumns(showcaseRef);
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const [tabIndicator, setTabIndicator] = useState<{ left: number; top: number; width: number; ready: boolean }>({ left: 0, top: 0, width: 0, ready: false });
   const search = useRef<HTMLInputElement>(null);
   const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   const hub = findModelHub(id);
@@ -256,33 +254,6 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeCaseId, hub, selectedTag]);
-  useLayoutEffect(() => {
-    const sync = () => {
-      const container = tabsRef.current;
-      if (!container) return;
-      const active = container.querySelector<HTMLButtonElement>('[data-active="true"]');
-      if (!active) return;
-      setTabIndicator(prev => ({
-        left: active.offsetLeft,
-        top: active.offsetTop + active.offsetHeight,
-        width: active.offsetWidth,
-        ready: prev.width > 0 || prev.ready,
-      }));
-    };
-    sync();
-    const raf = requestAnimationFrame(() => {
-      setTabIndicator(prev => (prev.width > 0 ? { ...prev, ready: true } : prev));
-    });
-    const container = tabsRef.current;
-    const ro = container && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
-    if (container) ro?.observe(container);
-    window.addEventListener('resize', sync);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro?.disconnect();
-      window.removeEventListener('resize', sync);
-    };
-  }, [selectedTag, id, locale]);
   const isShowcaseHub = Boolean(hub && (hub.kind === 'showcase' || (hub.cases && hub.cases.length > 0 && hub.videos.length === 0)));
   const promoBadgeText = hub?.promoBadge ? t(hub.promoBadge) : undefined;
   const markBfPillCheckoutReturn = useCheckoutReturnRefresh('model_hub', 'model_hub_bf_pill');
@@ -604,13 +575,13 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
 
               <div className="om-hub-editorial-controls">
                 {showcaseTags.length > 1 && (
-                  <div ref={tabsRef} className="om-hub-editorial-tabs" role="tablist" aria-label={t('Showcase categories')}>
+                  <div className="om-hub-editorial-tabs" data-category-variant="rounded" role="tablist" aria-label={t('Showcase categories')}>
                     <Button
                       type="button"
                       variant="plain"
                       role="tab"
                       aria-selected={selectedTag === 'all'}
-                      className="om-hub-editorial-tab"
+                      className="om-hub-editorial-tab om-filter-pill"
                       data-active={selectedTag === 'all' ? 'true' : undefined}
                       onClick={() => selectShowcaseCategory('all')}
                     >
@@ -623,23 +594,13 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
                         variant="plain"
                         role="tab"
                         aria-selected={selectedTag === tagKey}
-                        className="om-hub-editorial-tab"
+                        className="om-hub-editorial-tab om-filter-pill"
                         data-active={selectedTag === tagKey ? 'true' : undefined}
                         onClick={() => selectShowcaseCategory(tagKey)}
                       >
                         {tagLabel}
                       </Button>
                     ))}
-                    <span
-                      className="om-hub-editorial-indicator"
-                      aria-hidden="true"
-                      data-ready={tabIndicator.ready ? 'true' : undefined}
-                      style={{
-                        width: `${tabIndicator.width}px`,
-                        transform: `translate3d(${tabIndicator.left}px, ${tabIndicator.top}px, 0)`,
-                        opacity: tabIndicator.width > 0 ? 1 : 0,
-                      }}
-                    />
                   </div>
                 )}
 

@@ -204,13 +204,13 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
     ? t('{brands} brands · {works} works', { brands: series.length, works: series.reduce((total, group) => total + group.items.length, 0) })
     : count != null ? t('{count} templates', { count }) : null;
 
-  return <ExploreShelf<TemplateCollection | 'all'> title="Motion templates" categoriesLabel="Template categories" categories={categories} selected={collection ?? 'all'}
+  return <ExploreShelf<TemplateCollection | 'all'> title="Motion templates" categoriesLabel="Template categories" categoryVariant={maxItems ? 'rounded' : undefined} categories={categories} selected={collection ?? 'all'}
     renderCategory={value => value === 'all' && totalCount != null ? <>{t('All')}<span className="om-filter-pill-count" aria-hidden="true">{formatNumber(totalCount)}</span></>
       : value === 'top-100-brands' ? <TopBrandsLabel /> : undefined}
     onCategory={value => selectCollection(value === 'all' ? null : value, value === 'builtin' ? 'editable' : value === 'top-100-brands' ? 'brand' : 'uses')}
     filters={<div ref={controls} className="om-control-row om-motion-shelf-controls">
       <GallerySearchField label={t('Search templates')} value={query} onChange={changeQuery} />
-      <TemplateIndustryMenu industries={industries} selected={filters.industries} onSelect={selectIndustry} />
+      <TemplateIndustryMenu rounded={Boolean(maxItems)} industries={industries} selected={filters.industries} onSelect={selectIndustry} />
       <GalleryFilterPopover groups={groups} open={active && draft !== null} draft={draft ?? filters}
         onOpenChange={open => {
           setDraft(open ? filters : null);
@@ -225,7 +225,7 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
         onClear={() => setDraft({})} />
       <GallerySortMenu options={templateSortOptions} value={sort} onChange={value => { setSort(asSort(value)); resetBatch(); }} />
     </div>}
-    action="Template library" onOpen={openFullLibrary}>
+    roundedAction={Boolean(maxItems)} action="Template library" onOpen={openFullLibrary}>
     {!maxItems && countLabel && <span className="sr-only" role="status">{countLabel}</span>}
     {((!maxItems && countLabel && (topBrands || Boolean(keyword) || conditions.length > 0)) || conditions.length > 0) && <div className="om-control-row">
       {!maxItems && countLabel && <span className="om-muted">{countLabel}</span>}
@@ -291,7 +291,7 @@ export function MotionTemplateShelf({ root, active, maxItems, onOpenSkill, track
       }
       openFullLibrary(event.currentTarget);
     }}>
-      {t('View all')}<RemixIcon name="arrow-right-line" size={16} />
+      {t('View all')}<RemixIcon name="arrow-right-double-line" size={16} />
     </Button>}
     {emptySearch ? <div data-search-recovery="">
       <TemplateSearchRecovery visible expanded query={query} context={listContext()} reason="no_results"
