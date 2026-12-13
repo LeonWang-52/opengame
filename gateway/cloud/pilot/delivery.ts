@@ -210,6 +210,8 @@ type PilotDeliveryInput = {
   log?: (message: string, detail?: Record<string, unknown>) => void;
   /** Puts the game's changed media into the library (OPEND-6234); its failure never affects the delivery. */
   indexLibrary?: LibraryIndexer;
+  /** Observe the exact file list already fetched for this turn without affecting game promotion. */
+  onFiles?: (project: ShelfDigestExclusions & { projectId: string; filesDigest?: string }, revision: string, files: readonly ShelfFileEntry[]) => void;
   /** Immutable version of a changed, playable project after recording its delivery. */
   onDelivered?: (revision: string) => void;
   /** The revision Pilot committed for the game's Shelf project this turn; the latest one when absent. */
@@ -236,6 +238,12 @@ async function recordLatestDelivery(input: PilotDeliveryInput) {
   } catch (error) {
     log('Could not list the game files in Shelf', { gameId, projectId: project.projectId, error: (error as Error)?.message });
     return 'unreadable';
+  }
+  try {
+    input.onFiles?.(project, revision, files);
+  } catch {
+    // An unavailable measurement must not block promotion of a playable game.
+    log('Could not observe Pilot media delivery', { gameId });
   }
   const digest = shelfFilesDigest(files, project);
   if (digest === project.filesDigest) return 'unchanged';

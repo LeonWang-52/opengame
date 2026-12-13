@@ -3665,8 +3665,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
       // Business facts stay in the ledger. Never forward them to the v2 emitter.
       const pilotExternal = isExternalPilot(actor, event.isPilot);
       const saved = pilotExternal ? event.savedDelivery : undefined;
+      const declared = pilotExternal ? [...new Set(event.declaredKinds)].filter(
+        kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === '3d',
+      ) : [];
+      const confirmed = declared.filter(kind => saved?.kinds.includes(kind) && saved.confirmedKinds?.includes(kind));
       const delivery = saved ? {
         deliveryKinds: [...saved.kinds],
+        ...(confirmed.length ? { confirmedKinds: confirmed } : {}),
         ...(saved.kinds.length ? { deliveredAt: saved.savedAt } : {}),
       } : {};
       try {
@@ -3690,6 +3695,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             startedAt: startedAtFallback,
             pilotExternal,
             ...delivery,
+            ...(declared.length ? { declaredKinds: declared } : {}),
             heartbeatAt: now,
             settledAt: now,
           }))
@@ -3697,10 +3703,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
             target: trackingTurnRuns.turnId,
             set: asUpdate(trackingTurnRuns, {
               status: 'settled',
-              // A replay must not move a successful delivery past the 24h boundary.
+              // Freeze all facts on the first real settlement. Watchdog loss is provisional. A replay cannot
+              // move a successful delivery past the 24h boundary or relabel it as a new job.
+              ...(declared.length ? {
+                declaredKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.declared_kinds ELSE ${trackingTurnRuns.declaredKinds} END`,
+              } : {}),
               ...(saved ? {
-                deliveryKinds: sql`CASE WHEN ${trackingTurnRuns.deliveredAt} IS NULL THEN excluded.delivery_kinds ELSE ${trackingTurnRuns.deliveryKinds} END`,
-                deliveredAt: sql`coalesce(${trackingTurnRuns.deliveredAt}, excluded.delivered_at)`,
+                confirmedKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.confirmed_kinds ELSE ${trackingTurnRuns.confirmedKinds} END`,
+                deliveryKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.delivery_kinds ELSE ${trackingTurnRuns.deliveryKinds} END`,
+                deliveredAt: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.delivered_at ELSE ${trackingTurnRuns.deliveredAt} END`,
               } : {}),
               heartbeatAt: now,
               settledAt: now,
@@ -5394,11 +5405,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // Read-only scope. The reporting job must never need the internal admin token.
   app.get('/internal/tracking/pilot-delivery', async (c) => {
     const token = config.APP_TRACKING_PILOT_REPORT_TOKEN;
-    if (!token) return c.json({ code: 'SERVICE_UNAVAILABLE' }, 503);
+    const firstFullDay = config.APP_TRACKING_PILOT_FIRST_FULL_DAY;
+    if (!token || !firstFullDay) return c.json({ code: 'SERVICE_UNAVAILABLE' }, 503);
     const auth = c.req.header('authorization') ?? '';
     if (!timingSafeStringEqual(auth, `Bearer ${token}`)) return c.json({ code: 'UNAUTHORIZED' }, 401);
     c.header('Cache-Control', 'no-store');
-    return c.json(await pilotDeliveryReport(db));
+    return c.json(await pilotDeliveryReport(db, firstFullDay));
   });
 
   app.get('/internal/tracking/dimensions/works', async (c) => {

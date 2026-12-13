@@ -8,6 +8,7 @@
  */
 import type { SettledEvent, StreamUpdate, ToolProgress } from '@powerformer-internal/pilot-sdk';
 import type { AgentRunEvent } from '../../../shared/agent-runtimes.ts';
+import { isMountableProjectId, projectMountPath, SANDBOX_PROJECTS_DIR } from '../../../shared/agent-projects.ts';
 import type { SuperAgentFileOperation, SuperAgentLiveMediaModality } from '../../../shared/super-agent.ts';
 import { outputsRelativePath } from '../shelf/outputs.ts';
 
@@ -21,6 +22,12 @@ export type PilotMediaJobState = 'queued' | 'running' | 'completed' | 'failed' |
 
 export type PilotMediaJobUpdate = {
   id: string;
+  /** The service job's own ID. Unlike id, this never falls back to a polling or request ID. */
+  jobId?: string;
+  outputRole?: 'deliverable' | 'component' | 'invalid';
+  submitted?: boolean;
+  settledOk?: boolean;
+  gameSlot?: { gameId: string; path: string; mountedInTurn?: boolean };
   requestId?: string;
   remoteTaskId?: string;
   callId?: string;
@@ -237,12 +244,18 @@ function jobRecordToUpdate(
   const args = fallback?.args;
   const requestId = nonEmptyString(rec.requestId) ?? nonEmptyString(args?.requestId);
   const remoteTaskId = nonEmptyString(rec.remoteTaskId) ?? nonEmptyString(rec.taskId);
-  const id = nonEmptyString(rec.id) ?? nonEmptyString(rec.jobId) ?? requestId ?? remoteTaskId ?? fallback?.callId;
+  const jobId = nonEmptyString(rec.id) ?? nonEmptyString(rec.jobId);
+  const id = jobId ?? requestId ?? remoteTaskId ?? fallback?.callId;
   if (!id) return undefined;
 
   const capabilityId = nonEmptyString(rec.capabilityId) ?? nonEmptyString(args?.capabilityId);
   const targetFilename = nonEmptyString(rec.targetFilename) ?? nonEmptyString(args?.filename);
   const saved = generatedMediaLocation(rec.path, gameId, outputsFileUrl);
+  const slot = typeof rec.path === 'string' && rec.path.startsWith(SANDBOX_PROJECTS_DIR + '/')
+    ? rec.path.slice(SANDBOX_PROJECTS_DIR.length + 1).split('/', 1)[0] : undefined;
+  const gameSlot = !saved && slot && isMountableProjectId(slot) && isSafeMediaAssetPath(rec.projectPath)
+    && !rec.projectPath.includes('\\') && rec.path === projectMountPath(slot, 'rw') + rec.projectPath
+    ? { gameId: slot, path: rec.projectPath } : undefined;
   const assetPath = saved?.path;
   const modality = normalizePilotMediaModality(
     rec.modality ?? rec.kind ?? args?.modality ?? args?.kind,
@@ -277,6 +290,9 @@ function jobRecordToUpdate(
 
   return {
     id,
+    ...(jobId ? { jobId } : {}),
+    ...(rec.outputRole != null ? { outputRole: rec.outputRole === 'deliverable' || rec.outputRole === 'component' ? rec.outputRole : 'invalid' } : {}),
+    ...(gameSlot ? { gameSlot } : {}),
     ...(requestId ? { requestId } : {}),
     ...(remoteTaskId ? { remoteTaskId } : {}),
     ...(fallback?.callId ? { callId: fallback.callId } : {}),
@@ -451,6 +467,9 @@ function extractSettledMediaJobUpdates(
       return [{
         id: callId,
         callId,
+        jobId: `legacy:${callId}`,
+        submitted: Boolean(args) && rec.replayed !== true,
+        settledOk: true,
         state: 'completed',
         stage: 'completed',
         progress: 100,
@@ -487,7 +506,17 @@ function extractSettledMediaJobUpdates(
   }
 
   const fromJobs = extractJobsFromContainer(rec, gameId, { callId, args }, outputsFileUrl);
-  if (fromJobs.length > 0) return fromJobs;
+  if (fromJobs.length > 0) {
+    // Only the original run can establish ownership. A wait_all may return unrelated jobs and
+    // resume/retry_save calls have their own request IDs.
+    const requestId = toolName === 'opendesign_capability_run' && rec?.replayed !== true
+      ? nonEmptyString(args?.requestId) : undefined;
+    for (const update of fromJobs) {
+      if (requestId && requestId === update.requestId) update.submitted = true;
+      update.settledOk = ok && rec?.ok !== false;
+    }
+    return fromJobs;
+  }
 
   if (!ok && toolName === 'opendesign_capability_run') {
     const requestId = nonEmptyString(args?.requestId);
@@ -634,6 +663,7 @@ export function createPilotEventTranslator(
   const lastMediaProgressSig = new Map<string, string>();
   /** Dynamically discovered gameId when a turn creates or duplicates a game mid-turn. */
   let discoveredGameId: string | undefined;
+  const mountedGames = new Set<string>();
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
   const resolveGameId = (): string | undefined =>
@@ -758,6 +788,12 @@ export function createPilotEventTranslator(
       const outRec = asRecord(output);
       const createdId = nonEmptyString(outRec?.projectId) ?? nonEmptyString(asRecord(outRec?.game)?.id);
       if (createdId) discoveredGameId = createdId;
+      // Successful create/duplicate replies describe mounts added after the session snapshot.
+      const mount = asRecord(outRec?.mount);
+      if ((args.action === 'create' || args.action === 'duplicate') && outRec?.studio === 'game'
+        && createdId && isMountableProjectId(createdId) && mount?.writable === true && mount.path === projectMountPath(createdId, 'rw')) {
+        mountedGames.add(createdId);
+      }
     }
     const gameId = resolveGameId();
     const mediaFiles = generatedMediaFiles(event.name, ok, output, gameId, context.outputsFileUrl);
@@ -765,6 +801,9 @@ export function createPilotEventTranslator(
     if (context.onMediaJobs && PILOT_MEDIA_TOOLS.has(event.name)) {
       const updates = extractSettledMediaJobUpdates(event.name, event.callId, ok, output, args, gameId, context.outputsFileUrl);
       if (updates.length > 0) {
+        for (const update of updates) {
+          if (update.gameSlot && mountedGames.has(update.gameSlot.gameId)) update.gameSlot.mountedInTurn = true;
+        }
         await context.onMediaJobs(updates, 'finished');
       }
     }

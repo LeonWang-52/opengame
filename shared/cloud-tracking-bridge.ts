@@ -80,7 +80,13 @@ export type PilotDeliveryKind = 'game' | 'motion' | 'prototype' | 'ppt' | 'desig
 export interface CloudBridgeTurnFinishedEvent {
   /** Internal ledger only. Never forward to Tracking v2 event properties or the cold archive. */
   readonly isPilot?: boolean;
-  readonly savedDelivery?: { savedAt: Date; kinds: readonly PilotDeliveryKind[] };
+  readonly declaredKinds?: readonly PilotDeliveryKind[];
+  readonly savedDelivery?: {
+    savedAt: Date;
+    kinds: readonly PilotDeliveryKind[];
+    /** Subset matched to the very same declared and successfully saved jobs. */
+    confirmedKinds?: readonly PilotDeliveryKind[];
+  };
   readonly turnId: string;
   readonly chatId: string;
   readonly workId?: string;

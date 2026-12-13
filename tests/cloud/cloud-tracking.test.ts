@@ -1467,6 +1467,18 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
             inputText: 'edit by bob@company.com',
             outputText: `error ${['sk', 'live', '1234567890123456'].join('_')}`,
           },
+          {
+            toolName: 'other_tool',
+            status: 'completed',
+            inputText: '{"output_role":"deliverable","filename":"poster.png"}',
+            outputText: JSON.stringify({ text: '{"job":{"outputRole":"deliverable","state":"queued"}}' }),
+          },
+          {
+            toolName: 'other_tool',
+            status: 'completed',
+            inputText: '{"output_role":"component',
+            outputText: '{"job":{"outputRole":"comp',
+          },
         ],
         attachmentKinds: ['runtime_errors'],
         userText: 'Fix broken jump bug, email bob@company.com',
@@ -1479,7 +1491,10 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       assert.equal('workspace_id' in failedRec, false);
       assert.doesNotMatch(serializedRecord, /acct_1|bob@company\.com|sk_live_/);
       assert.match(failedRec.anon_session_key, /^anon_[0-9a-f]{32}$/);
-      assert.equal(failedRec.redacted_tool_calls?.length, 1);
+      assert.equal(failedRec.redacted_tool_calls?.length, 3);
+      assert.doesNotMatch(serializedRecord, /output_?role|deliverable|component/i);
+      assert.match(serializedRecord, /poster.png/);
+      assert.match(serializedRecord, /queued/);
       assert.equal(failedRec.redacted_tool_calls?.[0]?.tool_name, 'opendesign_edit');
 
       // Verify S3/Object-storage StoragePortColdArchiveBackend round-trip + prune

@@ -57,3 +57,15 @@ test('Pilot wait_all preserves per-job mount attribution across project switches
   ]);
   assert.deepEqual(poll('wait-2').map(event => event.generationId), events.map(event => event.generationId));
 });
+
+test('an unbound explicit project ID cannot inherit the currently writable game', () => {
+  const [event] = extractPilotMediaGenerationEvents({
+    chatId: 'chat-1', turnId: 'turn-3', callId: 'poll-3', tool: 'opendesign_job_read',
+    output: { job: { id: 'poster', projectId: 'deck-7', modality: 'image', state: 'completed', path: 'assets/hero.png' } },
+    ok: true, durationMs: 300,
+    boundProjects: [{ projectId: 'game-42', studio: 'game', access: 'rw' }],
+    activeArtifacts: [], touchedGameIds: new Set(['game-42']),
+  });
+  assert.equal(event?.workType, 'none');
+  assert.equal(event.workId, undefined);
+});

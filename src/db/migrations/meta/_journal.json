@@ -183,6 +183,13 @@
       "when": 1797667200000,
       "tag": "0025_pilot_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797753600000,
+      "tag": "0026_pilot_media_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -528,10 +528,7 @@ function resolvePilotMediaWorkContext(
     readString(outputObj, 'gameId') ??
     readString(args, 'projectId') ??
     readString(args, 'gameId');
-  if (explicitProjectId) {
-    const matched = findByProjectId(explicitProjectId);
-    if (matched) return matched;
-  }
+  if (explicitProjectId) return findByProjectId(explicitProjectId) ?? noWork;
 
   // 3. Relative project asset path (e.g. `assets/hero.png`) or early error without path:
   //    attribute to the active writable project in this conversation if one exists; otherwise standalone (`work_type='none'`).

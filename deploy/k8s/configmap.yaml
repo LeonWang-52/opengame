@@ -102,6 +102,7 @@ data:
   # Fails closed when APP_PUBLIC_ORIGIN is missing or invalid, and for loopback, non-HTTPS, and placeholder
   # example.com/org/net origins, so set this explicitly when a deployment runs on such an origin.
   APP_TRACKING_ENV: ""
+  APP_TRACKING_PILOT_FIRST_FULL_DAY: ""
   APP_TRACKING_PROD_HOSTS: ""
   APP_TRACKING_COLD_ARCHIVE_ENABLED: "false"
   APP_TRACKING_TEST_RUN_ID: ""

@@ -430,6 +430,12 @@ spec:
                   name: openmotion-config
                   key: APP_TRACKING_ENV
                   optional: true
+            - name: APP_TRACKING_PILOT_FIRST_FULL_DAY
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_PILOT_FIRST_FULL_DAY
+                  optional: true
             - name: APP_TRACKING_PROD_HOSTS
               valueFrom:
                 configMapKeyRef:

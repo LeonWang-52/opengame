@@ -15,7 +15,7 @@ const reportToken = randomUUID().replaceAll('-', '');
 const internalToken = randomUUID();
 
 function reportRuntime(t: TestContext, token?: string, db = {} as Database,
-  tracking: Pick<CreateApiAppDeps, 'trackingEnv' | 'trackingOptions'> = {}) {
+  tracking: Pick<CreateApiAppDeps, 'trackingEnv' | 'trackingOptions'> = {}, firstDay = '2026-12-27') {
   const config = parseConfig({
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
@@ -25,6 +25,7 @@ function reportRuntime(t: TestContext, token?: string, db = {} as Database,
     MODEL_GATEWAY_MODE: 'mock',
     OPENDESIGN_INTERNAL_API_TOKEN: internalToken,
     APP_TRACKING_PILOT_REPORT_TOKEN: token,
+    APP_TRACKING_PILOT_FIRST_FULL_DAY: firstDay,
     DATABASE_URL: 'postgres://localhost/openmotion',
     REDIS_URL: 'redis://localhost:6379',
   });
@@ -44,6 +45,9 @@ function reportRuntime(t: TestContext, token?: string, db = {} as Database,
 test('the Pilot report requires a dedicated read-only bearer credential', async t => {
   assert.throws(() => reportRuntime(t, reportToken.slice(1)), /APP_TRACKING_PILOT_REPORT_TOKEN/);
   assert.throws(() => reportRuntime(t, internalToken), /APP_TRACKING_PILOT_REPORT_TOKEN/);
+  assert.throws(() => reportRuntime(t, reportToken, undefined, {}, '2026-02-30'), /APP_TRACKING_PILOT_FIRST_FULL_DAY/);
+  const incomplete = reportRuntime(t, reportToken, undefined, {}, '').app;
+  assert.equal((await incomplete.request(route, { headers: { Authorization: `Bearer ${reportToken}` } })).status, 503);
   const disabled = reportRuntime(t).app;
   assert.equal((await disabled.request(route, { headers: { Authorization: `Bearer ${internalToken}` } })).status, 503);
   const { app } = reportRuntime(t, reportToken);
@@ -98,12 +102,13 @@ test('Pilot hooks settle a saved delivery once in PostgreSQL without extending T
     const finish = {
       ...start, outcome: 'success', isWorkModified: true, isUsableAfterTurn: false, isWorkUsableBeforeTurn: false,
       modelId: 'fixture-model', durationMs: 1000, toolCallCount: 0, toolFailureCount: 0, toolSequence: [], occurredAt: savedAt,
-      savedDelivery: { savedAt, kinds: ['game', 'image'] },
+      declaredKinds: ['image', 'video', 'image', 'game'],
+      savedDelivery: { savedAt, kinds: ['game', 'image'], confirmedKinds: ['image', 'video', 'game'] },
     } as const;
     await hooks.onTurnFinished(actor, finish);
     const later = new Date(savedAt.getTime() + 86_400_000);
     await hooks.onTurnFinished({ ...actor, caller: 'user' }, {
-      ...finish, occurredAt: later, savedDelivery: { savedAt: later, kinds: ['video'] },
+      ...finish, occurredAt: later, declaredKinds: ['audio'], savedDelivery: { savedAt: later, kinds: ['audio'], confirmedKinds: ['audio'] },
     });
     const rows = await db.select().from(trackingTurnRuns);
     assert.equal(rows.length, 1);
@@ -111,6 +116,8 @@ test('Pilot hooks settle a saved delivery once in PostgreSQL without extending T
     assert.deepEqual(rows[0].startedAt, running.startedAt);
     assert.deepEqual(rows[0].deliveredAt, savedAt);
     assert.deepEqual(rows[0].deliveryKinds, ['game', 'image']);
+    assert.deepEqual(rows[0].declaredKinds, ['image', 'video']);
+    assert.deepEqual(rows[0].confirmedKinds, ['image']);
     await hooks.onTurnFinished({ ...actor, accountId: 'acct_staff_1' }, { ...finish, turnId: randomUUID() });
     await hooks.onTurnFinished({ ...actor, caller: 'external_client' }, { ...finish, turnId: randomUUID() });
     await hooks.onTurnFinished(actor, { ...finish, turnId: randomUUID(), isPilot: false });
@@ -120,12 +127,41 @@ test('Pilot hooks settle a saved delivery once in PostgreSQL without extending T
       assert.equal(row.pilotExternal, false);
       assert.equal(row.deliveredAt, null);
       assert.equal(row.deliveryKinds, null);
+      assert.equal(row.declaredKinds, null);
+      assert.equal(row.confirmedKinds, null);
     }
+    const failedTurn = randomUUID();
+    await hooks.onTurnFinished(actor, {
+      ...finish, turnId: failedTurn, declaredKinds: ['3d'], savedDelivery: undefined,
+    });
+    const failed = (await db.select().from(trackingTurnRuns)).find(row => row.turnId === failedTurn);
+    assert.deepEqual(failed?.declaredKinds, ['3d']);
+    assert.equal(failed?.deliveredAt, null);
+    assert.equal(failed?.confirmedKinds, null);
+    await hooks.onTurnFinished(actor, { ...finish, turnId: failedTurn });
+    const afterReplay = (await db.select().from(trackingTurnRuns)).find(row => row.turnId === failedTurn);
+    assert.deepEqual(afterReplay?.declaredKinds, ['3d']);
+    assert.equal(afterReplay?.deliveredAt, null);
+    assert.equal(afterReplay?.deliveryKinds, null);
+    assert.equal(afterReplay?.confirmedKinds, null);
+
+    // A provisional lost record must still accept the real settlement.
+    const lost = { ...start, turnId: randomUUID() };
+    await hooks.onTurnStarted(actor, lost);
+    await db.update(trackingTurnRuns).set({ status: 'lost', settledAt: savedAt })
+      .where(sql`turn_id = ${lost.turnId}`);
+    await hooks.onTurnFinished(actor, { ...finish, turnId: lost.turnId });
+    const recovered = (await db.select().from(trackingTurnRuns)).find(row => row.turnId === lost.turnId);
+    assert.equal(recovered?.status, 'settled');
+    assert.deepEqual(recovered?.declaredKinds, ['image', 'video']);
+    assert.deepEqual(recovered?.confirmedKinds, ['image']);
+    assert.deepEqual(recovered?.deliveryKinds, ['game', 'image']);
+    assert.deepEqual(recovered?.deliveredAt, savedAt);
     await cloudTracking.flush();
     assert.equal(events.filter(e => e.event === 'turn_finished' && e.properties.turn_id === start.turnId).length, 1);
     for (const { properties } of events) {
       for (const key of Object.keys(properties)) {
-        assert.doesNotMatch(key, /^(is_?pilot|pilot_?external|saved_?delivery|delivered_?at|delivery_?kinds)$/i);
+        assert.doesNotMatch(key, /^(is_?pilot|pilot_?external|saved_?delivery|delivered_?at|delivery_?kinds|confirmed_?kinds|declared_?kinds|output_?role)$/i);
       }
     }
   });
@@ -149,11 +185,13 @@ test('PostgreSQL counts first deliveries in closed Shanghai cohorts per account,
         row('pre-rollout', start - 3 * day, { pilotExternal: null }),
         row('partial-day', start - day - 1),
         row('no-delivery', start - 1, { deliveredAt: new Date(start), deliveryKinds: [] }),
-        row('same', start),
-        row('same', start, { accountId: 'b' }),
+        row('same', start, { declaredKinds: ['image', 'video'] }),
+        row('same', start, { accountId: 'b', declaredKinds: ['image'] }),
         row('same', start, { workspaceId: 'other' }),
         row('same', start + 100, { turnIndex: 2, deliveredAt: new Date(start + 200), deliveryKinds: ['game'] }),
-        row('same', start + 300, { turnIndex: 3, deliveredAt: new Date(start + 400), deliveryKinds: ['game', 'image'] }),
+        row('same', start + 300, { turnIndex: 3, deliveredAt: new Date(start + 400), deliveryKinds: ['game', 'image'],
+          declaredKinds: ['image'], confirmedKinds: ['image'] }),
+        row('same', start + day, { turnIndex: 4, declaredKinds: ['audio'] }),
         row('internal', start, { pilotExternal: false }),
         row('legacy', start, { pilotExternal: null }),
         row('orphan', start, { turnIndex: 2 }),
@@ -162,23 +200,30 @@ test('PostgreSQL counts first deliveries in closed Shanghai cohorts per account,
       const last = start + 2 * day - 1;
       const delivered = (delay: number) => row(String(delay), last, {
         workspaceId: null, deliveredAt: new Date(last + delay), deliveryKinds: ['image'],
+        declaredKinds: ['image'], confirmedKinds: ['image'],
       });
       await tx.insert(trackingTurnRuns).values([
         ...Array.from({ length: 10 }, (_, i) => delivered(i * 1000)),
         delivered(day - 1), delivered(day), delivered(-1),
       ]);
-      assert.deepEqual((await pilotDeliveryReport(tx, now)).daily, [
-        { day: '2026-12-27', sessions: 1, delivered: 0, p50Ms: null, p90Ms: null, byKind: {} },
-        { day: '2026-12-28', sessions: 3, delivered: 1, p50Ms: 200, p90Ms: 200, byKind: { game: 1, image: 1 } },
-        { day: '2026-12-29', sessions: 13, delivered: 11, p50Ms: 5000, p90Ms: 9000, byKind: { image: 11 } },
+      assert.deepEqual((await pilotDeliveryReport(tx, '2026-12-27', now)).daily, [
+        { day: '2026-12-27', sessions: 1, delivered: 0, p50Ms: null, p90Ms: null, byKind: {}, declaredByKind: {}, confirmedByKind: {} },
+        { day: '2026-12-28', sessions: 3, delivered: 1, p50Ms: 200, p90Ms: 200, byKind: { game: 1, image: 1, video: 0 },
+          declaredByKind: { image: 2, video: 1 }, confirmedByKind: { image: 1, video: 0 } },
+        { day: '2026-12-29', sessions: 13, delivered: 11, p50Ms: 5000, p90Ms: 9000, byKind: { image: 11 },
+          declaredByKind: { image: 13 }, confirmedByKind: { image: 11 } },
       ]);
       const earliest = start - 26 * day; // Shanghai Dec 2, 29 days before today
       await tx.insert(trackingTurnRuns).values([
-        row('rollout', earliest - 2 * day),
-        row('expired', earliest - 1),
-        row('included', earliest),
+        // No rows remain from the rollout or preceding day after retention.
+        row('included', earliest, { declaredKinds: ['image'] }),
+        row('included', earliest + 1, { turnIndex: 2, deliveryKinds: ['image'], deliveredAt: new Date(earliest + 10) }),
       ]);
-      assert.equal((await pilotDeliveryReport(tx, now)).daily[0]?.day, '2026-12-02');
+      // An unrelated legacy image later in the chat cannot confirm the failed declaration.
+      assert.deepEqual((await pilotDeliveryReport(tx, '2026-11-30', now)).daily[0], {
+        day: '2026-12-02', sessions: 1, delivered: 1, p50Ms: 10, p90Ms: 10,
+        byKind: { image: 1 }, declaredByKind: { image: 1 }, confirmedByKind: { image: 0 },
+      });
     });
     const { app } = reportRuntime(t, reportToken, handle.db);
     const response = await app.request(route, { headers: { Authorization: `Bearer ${reportToken}` } });

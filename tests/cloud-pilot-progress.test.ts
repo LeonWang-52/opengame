@@ -183,7 +183,8 @@ test('pilot progress: opendesign media jobs saved into the conversation outputs 
     { id: 'c-run', name: 'opendesign_capability_run', arguments: { requestId: 'req-tree', capabilityId: 'text-to-image', filename: 'assets/pixel_tree.jpg' } },
   ]) });
   await translator.apply({ kind: 'settled', event: settled('2', {
-    type: 'tool', entryId: 2, callId: 'c-run', name: 'opendesign_capability_run', outcome: 'ok', text: JSON.stringify({ ok: true, job: job('tree', 'queued') }),
+    type: 'tool', entryId: 2, callId: 'c-run', name: 'opendesign_capability_run', outcome: 'ok',
+    text: JSON.stringify({ ok: true, job: { ...job('tree', 'queued'), outputRole: 'deliverable' } }),
   }) });
   const progress = { kind: 'media_job_progress', jobs: [job('tree', 'completed', 'assets/pixel_tree.jpg')] };
   await translator.apply({ kind: 'draft', text: '', reset: false, tools: [
@@ -197,7 +198,11 @@ test('pilot progress: opendesign media jobs saved into the conversation outputs 
     text: JSON.stringify({ ok: true, jobs: [job('tree', 'completed', 'assets/pixel_tree.jpg'), job('escape', 'completed', '../secret.jpg')] }),
   }) });
 
+  const submitted = jobs.filter(update => update.submitted);
+  assert.deepEqual(submitted.map(update => [update.jobId, update.outputRole]), [['tree', 'deliverable']]);
   const live = jobs.filter(update => update.id === 'tree' && update.state === 'completed');
+  assert.deepEqual(live.map(update => [update.jobId, update.settledOk]), [['tree', undefined], ['tree', true]],
+    'a live progress frame may show a preview before the successful settled receipt');
   assert.ok(live.length > 0, 'the completed job reaches the conversation');
   for (const update of live) {
     assert.equal(update.path, 'assets/pixel_tree.jpg');
@@ -429,6 +434,20 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   const attached = fakeGames({ projectId: 'p-1', filesDigest: digest });
   const withAttachment = [`${SHELF_ATTACHMENTS_DIR}/u-1/hero.png`, ...files];
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: attached.games, shelf: shelfWith(withAttachment) }), 'unchanged');
+});
+
+test('pilot delivery: a failed analytics observer cannot interrupt game delivery or cause an extra listing', async () => {
+  const { games, recorded } = fakeGames({ projectId: 'p-1' });
+  const shelf = shelfWith(['index.html']);
+  let listings = 0;
+  const result = await checkPilotDelivery({
+    gameId: 'g', games,
+    shelf: { async list() { listings++; return shelf.list(); } },
+    onFiles() { throw new Error('Unavailable measurement'); },
+  });
+  assert.equal(result, 'delivered');
+  assert.equal(listings, 1);
+  assert.equal(recorded.length, 1);
 });
 
 test('pilot delivery: reads the revision Pilot committed this turn rather than the latest one', async () => {

@@ -210,6 +210,7 @@ const rawConfigSchema = z.object({
   APP_TRACKING_INTERNAL_ACCOUNTS: optionalNonEmptyString,
   APP_TRACKING_INTERNAL_DEVICES: optionalNonEmptyString,
   APP_TRACKING_INTERNAL_EMAIL_DOMAINS: optionalNonEmptyString,
+  APP_TRACKING_PILOT_FIRST_FULL_DAY: optionalNonEmptyString.pipe(z.iso.date().optional()),
   APP_TRACKING_PILOT_REPORT_TOKEN: optionalNonEmptyString.pipe(z.string().min(32).optional()),
   APP_COMMIT: optionalNonEmptyString,
   APP_TRACKING_PROD_API_KEY: optionalNonEmptyString,

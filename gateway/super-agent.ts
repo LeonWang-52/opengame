@@ -264,7 +264,15 @@ import {
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
-import { isMotionContentEdit, savedPilotDeliveryKinds, type PilotDeliveryEvidence } from './cloud/pilot/saved-delivery.ts';
+import {
+  confirmGameMedia,
+  declaredMediaKinds,
+  isMotionContentEdit,
+  recordMediaFile,
+  savedPilotDeliveryKinds,
+  submittedMedia,
+  type PilotDeliveryEvidence,
+} from './cloud/pilot/saved-delivery.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES, shouldNotifyPilotPresentFailure } from './cloud/pilot/delivery.ts';
 import { extractPilotMediaGenerationEvents, isPilotBuiltinMediaTool, type PilotMediaBoundProject } from './cloud/pilot/media-tracking.ts';
 import { chatProjectStoreFor } from './chat-project-bindings.ts';
@@ -5431,8 +5439,8 @@ export class SuperAgentConversations {
     this.scheduleNotify(active, true);
     if (saved === 'saved' && active.pilotDelivery?.savedArtifacts) {
       const projectWork = active.touchedGameIds?.size || active.touchedDesignIds?.size || active.touchedMotionIds?.size;
-      const outputsId = projectWork ? undefined : chatOutputsShelfProject(active.chat);
-      return { savedAt: new Date(), kinds: savedPilotDeliveryKinds(active.pilotDelivery, outputsId) };
+      const delivery = savedPilotDeliveryKinds(active.pilotDelivery, chatOutputsShelfProject(active.chat), Boolean(projectWork));
+      return { savedAt: new Date(), ...delivery };
     }
   }
 
@@ -5537,7 +5545,9 @@ export class SuperAgentConversations {
       attachedDesignComments: init.attachedDesignComments,
       runtime: init.runtime,
       runtimeId: init.runtimeId,
-      ...(init.runtimeId === PILOT_RUNTIME_ID ? { pilotDelivery: { candidates: new Map() } } : {}),
+      ...(init.runtimeId === PILOT_RUNTIME_ID ? {
+        pilotDelivery: { candidates: new Map(), media: new Map(), priorUrls: new Set(chat.artifacts.map(card => card.url)) },
+      } : {}),
       bin: init.bin,
       abortController: new AbortController(),
       timer: setTimeout(
@@ -7018,12 +7028,14 @@ export class SuperAgentConversations {
     source: 'started' | 'progress' | 'finished',
   ): Promise<void> {
     if (active.stopped || active.deleted || !updates.length) return;
-    const gameId = this.resolveActivePilotGameId(active);
+    const activeGameId = this.resolveActivePilotGameId(active);
     const keepGameFocus = active.chat.intent === 'game' || active.chat.artifacts.some(item => item.kind === 'game-project');
     let artifactsChanged = false;
     const now = Date.now();
 
     for (const update of updates) {
+      const job = source === 'finished' && active.pilotDelivery
+        ? submittedMedia(active.pilotDelivery, update, active.turnStartedAt) : undefined;
       const aliasList = [update.id, update.requestId, update.callId, update.remoteTaskId]
         .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
       const primaryKey = aliasList[0];
@@ -7053,7 +7065,19 @@ export class SuperAgentConversations {
             ? 'failed'
             : (update.stage || (state === 'queued' ? 'queued' : 'generating'));
 
-      const normalizedPath = update.path?.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+      // A component also writes a game file, but only an explicitly requested standalone
+      // output in a verified writable mount may gain a new preview card.
+      const slot = update.gameSlot;
+      const mountedSlot = slot && (slot.mountedInTurn
+        || active.chat.remote?.session?.mounts?.some(mount => mount.projectId === slot.gameId && mount.access === 'rw')) ? slot : undefined;
+      const inOutputs = update.path && update.previewUrl === chatOutputsFileUrl(active.chat.id, update.path);
+      const gameId = inOutputs ? undefined : mountedSlot?.gameId ?? activeGameId;
+      const filePath = update.path ?? mountedSlot?.path;
+      if (active.pilotDelivery && job && update.settledOk && state === 'completed' && filePath && (gameId || inOutputs)) {
+        recordMediaFile(active.pilotDelivery, job, update, gameId, filePath);
+      }
+      const slotPath = job?.role === 'deliverable' && update.settledOk ? mountedSlot?.path : undefined;
+      const normalizedPath = (update.path ?? slotPath)?.trim().replace(/\\/g, '/').replace(/^\.\//, '');
       const filePreviewUrl = update.previewUrl
         ?? (gameId && normalizedPath ? pilotGameAssetPlayUrl(gameId, normalizedPath) : undefined);
       // A job that overwrites a file another job saved gets its own preview URL, so the card shows the new file
@@ -7072,13 +7096,20 @@ export class SuperAgentConversations {
               ? 'asset-3d'
               : 'asset-image';
         artifactId = `pilot-asset:${gameId ?? active.chat.id}:${normalizedPath}`;
+        // Older chats sometimes keyed an _outputs card by the active game. Preserve references
+        // to that card, but never reuse it for a game file with the same relative path.
+        const outputsUrl = chatOutputsFileUrl(active.chat.id, normalizedPath);
+        const priorOutput = active.chat.artifacts.find(item => item.id.startsWith('pilot-asset:')
+          && item.filePath === normalizedPath && item.url?.startsWith(outputsUrl + '&v='));
+        if (priorOutput && inOutputs) artifactId = priorOutput.id;
+        if (gameId && priorOutput?.id === artifactId) artifactId = `pilot-asset:game:${gameId}:${normalizedPath}`;
         const existingArtifact = active.chat.artifacts.find(item => item.id === artifactId);
         const draft: SuperAgentArtifact = {
           id: artifactId,
           kind: artifactKind,
           title: update.title || existingArtifact?.title || humanizeAssetTitle(normalizedPath) || 'Media asset',
           ...(update.capabilityId ? { capabilityId: update.capabilityId } : {}),
-          ...(gameId ? { projectId: gameId } : {}),
+          projectId: gameId,
           filePath: normalizedPath,
           url: resolvedPreviewUrl,
           ...(update.modality !== '3d' ? { previewUrl: resolvedPreviewUrl } : {}),
@@ -7088,19 +7119,21 @@ export class SuperAgentConversations {
           createdAt: existingArtifact?.createdAt ?? now,
           updatedAt: now,
         };
-        if (active.pilotDelivery?.mediaRequests?.has(key)
-          && update.previewUrl === chatOutputsFileUrl(active.chat.id, normalizedPath)
-          && existingArtifact?.url !== resolvedPreviewUrl && update.bytes !== 0) {
-          active.pilotDelivery.candidates.set(artifactId, resolvedPreviewUrl);
+        if (job?.file?.path === normalizedPath && job.file.gameId === gameId && update.settledOk
+          && update.bytes !== 0 && !active.pilotDelivery?.priorUrls.has(resolvedPreviewUrl)) {
+          job.card = { id: artifactId, url: resolvedPreviewUrl };
+          // A writable mount may belong to a design or an inactive game. Only materialize a
+          // new slot card once the game's existing delivery check verifies this exact file.
+          if (slotPath) job.slotCard = draft;
         }
-        if (!keepGameFocus && update.modality !== '3d' && !existingArtifact?.presentedAt) {
-          this.presentChatArtifactSync(active, draft);
-        } else {
-          this.upsertTurnArtifact(active, draft, false);
-        }
-        artifactsChanged = true;
-        if (gameId) {
-          (active.touchedGameIds ??= new Set()).add(gameId);
+        if (!slotPath) {
+          if (!keepGameFocus && update.modality !== '3d' && !existingArtifact?.presentedAt) {
+            this.presentChatArtifactSync(active, draft);
+          } else {
+            this.upsertTurnArtifact(active, draft, false);
+          }
+          artifactsChanged = true;
+          if (gameId) (active.touchedGameIds ??= new Set()).add(gameId);
         }
       }
 
@@ -7121,8 +7154,8 @@ export class SuperAgentConversations {
           stage,
           ...(update.progress !== undefined ? { progress: update.progress } : {}),
           ...(update.createdAt !== undefined ? { startedAt: update.createdAt } : {}),
-          ...(artifactId ? { artifactId } : {}),
-          ...(resolvedPreviewUrl && update.modality !== '3d' ? { previewUrl: resolvedPreviewUrl } : {}),
+          ...(artifactId && !slotPath ? { artifactId } : {}),
+          ...(resolvedPreviewUrl && !slotPath && update.modality !== '3d' ? { previewUrl: resolvedPreviewUrl } : {}),
           ...(update.mimeType ? { mimeType: update.mimeType } : {}),
           ...(update.state === 'cancelled' ? { superseded: true } : {}),
           ...(errorSummary ? { errorSummary } : {}),
@@ -8578,6 +8611,12 @@ export class SuperAgentConversations {
       checkPilotDelivery({
         gameId,
         ...(revision ? { revision } : {}),
+        onFiles: (project, revision, files) => {
+          if (!active.pilotDelivery?.media.size || active.stopped || active.deleted) return;
+          for (const card of confirmGameMedia(active.pilotDelivery, gameId, project, revision, files)) {
+            this.upsertTurnArtifact(active, card, false);
+          }
+        },
         onDelivered: revision => {
           (active.deliveredGameRevisions ??= new Map()).set(gameId, revision);
           if (selection?.id === gameId && selection.publishAction === 'fix' && isHostedPackageTarget(selection.publishTarget)) {
@@ -8836,7 +8875,6 @@ export class SuperAgentConversations {
               ? toolArgs.requestId.trim()
               : ev.callId;
             const resolvedKey = active.mediaJobAliases?.get(reqKey) ?? active.mediaJobAliases?.get(ev.callId) ?? reqKey;
-            if (active.pilotDelivery) (active.pilotDelivery.mediaRequests ??= new Set()).add(resolvedKey);
             if (!active.liveMediaJobs?.has(resolvedKey)) {
               const inferredModality = inferLiveMediaModality(
                 {
@@ -12449,7 +12487,7 @@ export class SuperAgentConversations {
         if (isReady) readyGameIds.add(gameId);
         if (isReady && game.shelfProjectId && deliveredRevision && deliveredRevision !== game.shelfRevision
           && active.pilotDelivery?.committed?.[game.shelfProjectId] === deliveredRevision
-          && !revalidate && existing?.buildPhase !== 'ready') {
+          && !active.pilotDelivery.mediaOnlyGames?.has(gameId) && !revalidate && existing?.buildPhase !== 'ready') {
           active.pilotDelivery.candidates.set(artifactId, deliveredRevision);
         }
         const updatedThisTurn = Boolean(active.turnArtifactIds?.has(artifactId));
@@ -12828,6 +12866,7 @@ export class SuperAgentConversations {
 
       finishEvent = {
         isPilot: active.pilotDelivery !== undefined,
+        ...(active.pilotDelivery ? { declaredKinds: declaredMediaKinds(active.pilotDelivery) } : {}),
         turnId,
         chatId: active.chat.id,
         ...(workId ? { workId } : {}),
