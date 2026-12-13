@@ -23,7 +23,7 @@ import {
   safeJson,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
 import { PLAY_SHELL_BRIDGE_CHANNEL } from './play-shell.ts';
-import { cloudImportMap } from './cloud-esm.ts';
+import { cloudImportMap, localCloudImportMap } from './cloud-esm.ts';
 import { GAME_SDK_CONFIG } from './config.ts';
 
 // This runs before the first game script, inside an opaque-origin sandbox. Only the
@@ -117,6 +117,8 @@ export interface WebFallbackSdkOptions {
   namespace?: string;
   analytics?: WebFallbackAnalyticsOptions;
   runtime?: WebFallbackRuntimeOptions;
+  /** The share server also hosts the SDK modules for local-only games. */
+  localCloudModule?: boolean;
   isExternalCallsSupported?: boolean;
   isExternalLinksAllowed?: boolean;
 }
@@ -371,12 +373,14 @@ export function injectWebFallbackSdkHtml(
   const html = buf.toString('utf8');
   const existing = hasExecutableFallbackScript(html);
   const runtime = cloudRuntimeConfig(options);
-  if (existing && (!runtime || html.includes(cloudImportMap))) return buf;
+  const map = runtime ? cloudImportMap : options.localCloudModule ? localCloudImportMap : '';
+  if (existing && (!map || html.includes(map))) return buf;
   // A project may already include the web fallback. Keep its adapter and install
   // the official publication bridge independently, before any game modules run.
-  const script = (runtime ? cloudImportMap : '') + (existing && runtime
+  const bridge = runtime && existing
     ? `<script>(function(root){${buildCloudBridgeScript(runtime)}})(globalThis);</script>`
-    : buildWebFallbackSdkScript(options));
+    : '';
+  const script = map + (existing ? bridge : buildWebFallbackSdkScript(options));
   const anchors = [
     /<head\b[^>]*>/i,
     /<body\b[^>]*>/i,

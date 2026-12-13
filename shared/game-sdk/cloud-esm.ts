@@ -8,7 +8,21 @@ const prefix = '__opengame_cloud/';
 const sources = new Set(['index', 'cloud-client', 'runtime-client', 'local-store', 'preview-bridge', 'sanitize']);
 const compiled = new Map<string, Buffer>();
 
-export const cloudImportMap = `<script type="importmap">{"imports":{"@opendesignai/game-sdk/cloud":"./${prefix}index.js"}}</script>`;
+const importMap = (entry: string) =>
+  `<script type="importmap">{"imports":{"@opendesignai/game-sdk/cloud":"./${prefix}${entry}.js"}}</script>`;
+export const cloudImportMap = importMap('index');
+export const localCloudImportMap = importMap('local');
+
+// Published games can retain the SDK import after opting out. Keep their
+// saves local to this share even if stale game code supplied a runtime URL.
+const localEntry = Buffer.from(`
+  export * from './index.js';
+  import { createCloudClient as createClient } from './index.js';
+  export function createCloudClient(options = {}) {
+    return createClient({ ...options, gameId: new URL('.', import.meta.url).pathname,
+      shellBridge: undefined, isExternalCallsSupported: () => false });
+  }
+`);
 
 export function hasGameCloud(cloud?: GameCloudCapabilities): boolean {
   return Boolean(cloud?.auth || cloud?.cloudSave || cloud?.customAnalytics);
@@ -19,6 +33,7 @@ export function hasGameCloud(cloud?: GameCloudCapabilities): boolean {
 export async function readCloudModule(path: string, revision = '') {
   if (!path.startsWith(prefix) || !path.endsWith('.js')) return null;
   const name = path.slice(prefix.length, -3);
+  if (name === 'local') return { path, data: localEntry, mime: 'text/javascript; charset=utf-8', revision };
   if (!sources.has(name)) return null;
   let data = compiled.get(name);
   if (!data) {

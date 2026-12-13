@@ -6886,7 +6886,7 @@ describe('Cloud API Entrypoint — OpenDesign Console URL', () => {
 });
 
 describe('Cloud game publication', () => {
-  const sharedHtml = (source: string) => injectWebFallbackSdkHtml(source, { gameId: 'arcade' }).toString();
+  const sharedHtml = (source: string) => injectWebFallbackSdkHtml(source, { gameId: 'arcade', localCloudModule: true }).toString();
   async function setup(t: import('node:test').TestContext, preview?: string, shelf = false, wechatCiRunner?: CreateApiAppDeps['wechatCiRunner']) {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'game-publication-test-'));
     t.after(() => rm(dataDir, { recursive: true, force: true }));
@@ -7566,7 +7566,13 @@ describe('Cloud game publication', () => {
       await writeFile(path.join(f.root, 'index.html'), 'updated');
       await writeFile(path.join(f.root, 'late.txt'), 'draft only');
       const shared = await f.request(url + '?revision=latest', { headers: { Cookie: 'om_session=expired' } });
-      assert.equal(await shared.text(), sharedHtml('old'));
+      const served = await shared.text();
+      assert.equal(served, sharedHtml('old'));
+      assert.match(served, /__opengame_cloud\/local\.js/);
+      assert.doesNotMatch(served, /__OPENGAME_RUNTIME_CONFIG__/);
+      const localSdk = await f.request(new URL('__opengame_cloud/local.js', url).href);
+      assert.equal(localSdk.status, 200);
+      assert.match(localSdk.headers.get('content-type') ?? '', /javascript/);
       assert.equal(shared.headers.get('set-cookie'), null);
       assert.match(shared.headers.get('content-security-policy') ?? '', /sandbox allow-scripts/);
       assert.doesNotMatch(shared.headers.get('content-security-policy') ?? '', /allow-same-origin/);

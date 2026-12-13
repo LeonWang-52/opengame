@@ -114,3 +114,49 @@ test('official game shell signs in, resolves a conflict, restores, and signs out
   assert.equal(tickets, 2);
   assert.deepEqual(errors, []);
 });
+
+test('an opted-out share still runs its SDK import locally without cloud requests', async t => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.HYPERFRAMES_BROWSER_PATH || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const unexpected = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const html = injectWebFallbackSdkHtml(`<html><head><script type="module">
+    import { createCloudClient } from '@opendesignai/game-sdk/cloud';
+    window.attempts = 0;
+    window.client = createCloudClient({
+      runtimeOrigin: 'https://stale.invalid',
+      fetchFn() { window.attempts++; throw new Error('Unexpected SDK request'); }
+    });
+  </script></head></html>`, { localCloudModule: true });
+  const origin = 'https://share.invalid';
+  const app = new Hono();
+  app.route('/share/game', publicPreviewRoutes('game', {
+    origin,
+    async readShare(_slug, name) {
+      return name === 'index.html' ? html : (await readCloudModule(name)).data;
+    },
+  }, origin));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || !url.pathname.startsWith('/share/game/local/')) {
+      unexpected.push(url.pathname);
+      return route.abort();
+    }
+    const response = await app.request(url.href);
+    return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()) });
+  });
+  await page.goto(origin + '/share/game/local/index.html');
+  assert.deepEqual(errors, []);
+  const state = await page.evaluate(async () => {
+    const profile = await client.auth.ready();
+    const save = await client.storage.setJson('progress', { level: 3 }, { immediate: true });
+    const read = await client.storage.getJson('progress', null);
+    const login = await client.auth.signIn();
+    return [self.origin, profile.playerType, read, save.provider, login.ok, window.attempts];
+  });
+  assert.deepEqual(state, ['null', 'guest', { level: 3 }, 'local', false, 0]);
+  assert.deepEqual(unexpected, []);
+});

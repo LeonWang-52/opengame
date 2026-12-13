@@ -310,12 +310,13 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
     if (snapshot.location.shelfProjectId && !this.files.shelf) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.');
     const asset = normalizeGamePlayAssetPath(path);
     if (!isGameWebFile(asset)) throw notFound();
-    const sdkModule = snapshot.cloud && await readCloudModule(asset, snapshot.revision);
+    const sdkModule = snapshot.webSdkFallback && await readCloudModule(asset, snapshot.revision);
     if (sdkModule) return { ...sdkModule, gameId: snapshot.gameId, etag: undefined };
     const { data: rawData, etag: rawEtag } = await this.readCachedFrozenAsset(snapshot.location, asset, snapshot.revision);
     const shouldInjectFallback = asset === 'index.html' && snapshot.webSdkFallback;
     const data = shouldInjectFallback
       ? injectWebFallbackSdkHtml(rawData, {
+          localCloudModule: !snapshot.cloud,
           gameId: snapshot.gameId,
           ...(this.analytics || (snapshot.cloud && this.shellOrigin) ? {
             publicationId: snapshot.slug,

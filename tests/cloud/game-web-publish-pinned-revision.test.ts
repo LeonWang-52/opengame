@@ -508,4 +508,21 @@ test('cloud opt-in is frozen per publication and the proxy scopes every player o
   await service.change(auth, game.id, 'stop');
   assert.equal((await request('/api/v1/bootstrap', { headers })).status, 404);
   assert.equal(calls.length, 5);
+
+  // Republish the same revision without auth or saves. The game still imports
+  // the package, even though the host no longer provides a session or proxy.
+  await service.change(auth, game.id, 'publish', '19');
+  const localHtml = (await service.readShare(slug, 'index.html')).toString();
+  const localMap = /<script type="importmap">([^<]+)<\/script>/.exec(localHtml);
+  assert.ok(localMap && localMap.index < localHtml.indexOf('<script type="module">'));
+  const localPath = JSON.parse(localMap[1]!).imports['@opendesignai/game-sdk/cloud'];
+  assert.notEqual(localPath, sdkPath);
+  for (const modulePath of [localPath, sdkPath]) {
+    const file = await service.readFile(slug, modulePath.slice(2));
+    assert.match(file?.mime ?? '', /javascript/);
+  }
+  assert.doesNotMatch(localHtml, /__OPENGAME_RUNTIME_CONFIG__/);
+  assert.equal((await request('/api/v1/bootstrap', { headers })).status, 404);
+  assert.equal((await request('/session', { method: 'POST', headers: { origin: shellOrigin, 'x-opengame-shell': '1' } })).status, 404);
+  assert.equal(calls.length, 5);
 });
