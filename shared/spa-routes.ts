@@ -30,6 +30,8 @@ export const RESERVED_BACKEND_PREFIXES = [
 export const SPA_ROUTE_PREFIXES = [
   '/',
   '/explore',
+  '/html',
+  '/profile',
   '/agent',
   '/create',
   '/motion',
@@ -138,6 +140,14 @@ export function spaPathnameToSearch(pathname: string, search = ''): string {
       case 'explore':
         query.set('page', 'explore');
         if (second && !query.has('community')) query.set('community', second);
+        break;
+      case 'html':
+        query.set('page', 'html');
+        if (second && !query.has('item')) query.set('item', second);
+        break;
+      case 'profile':
+        query.set('page', 'profile');
+        if (second && !query.has('tab')) query.set('tab', second);
         break;
       case 'agent':
         query.set('page', 'agent');

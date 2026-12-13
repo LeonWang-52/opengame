@@ -303,7 +303,7 @@ export function resolveYearEndArcadeHeroCopy(t: Translate, productId: ProductId 
     offerNote: t('Up to 60% off annual'),
     primaryCta: t('Claim Up to 60% Off'),
     scrollHintAria: t('Collapse hero to explore'),
-    promptPlaceholder: t('Describe the game you want to build (e.g. pixel platformer, 3D racer)...'),
+    promptPlaceholder: t('Describe anything'),
     promptSubmit: t('Start creating'),
     switchChannelAria: t('Switch Year-End perk channel'),
     crtScreenTitle: t('Click to switch campaign perk channel'),

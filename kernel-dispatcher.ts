@@ -31,7 +31,8 @@ import { AssetLibrary } from './gateway/asset-library.ts';
 import { brandKitOperation } from './gateway/brand-kit-operation.ts';
 import { brandKitsFor } from './gateway/brand-kits.ts';
 import { webPublishOperation } from './gateway/web-publish-ops.ts';
-import type { WebPublishService } from './gateway/web-publish.ts';
+import { htmlCommunityFor } from './gateway/html-community.ts';
+import { webPublishFor, type WebPublishService } from './gateway/web-publish.ts';
 import { scenarioOperation, scenarioRunsFor } from './gateway/scenario-runs.ts';
 import { contentBatchOperation, contentBatchesFor } from './gateway/content-batch.ts';
 import { triggerOperation, triggersFor } from './gateway/triggers.ts';
@@ -144,6 +145,7 @@ const FLAT_VERIFY_FIELDS = [
 const FLAT_WECHAT_FIELDS = ['appid', 'step', 'version', 'desc', 'confirmMissing', 'present'] as const;
 const WECHAT_SUB_ACTIONS = new Set(['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload']);
 const CLOUD_WEB_ACTIONS = new Set(['publish', 'deploy', 'deploy_status', 'status', 'unpublish', 'list']);
+const HTML_COMMUNITY_ACTIONS = new Set(['submit', 'withdraw', 'status', 'list', 'review']);
 const BRAND_KIT_WRITE_OPERATIONS = new Set(['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove']);
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
 const PRE_SUBMIT_RETRY_SAFE_CAPABILITY_CODES = new Set([
@@ -1554,6 +1556,100 @@ export async function dispatchKernelTool(
           }
         });
       }
+      if (args.target === 'html_community') {
+        const { value: sub, rest } = resolveValidatedSubAction(params, {
+          topLevel: args.action,
+          allowedKeys: ['subAction', 'action', 'command'],
+          allowedValues: HTML_COMMUNITY_ACTIONS,
+          defaultValue: 'list',
+          context: 'opendesign_publish(target=html_community)',
+        });
+        const rootDir = (store.workspaceStore ?? store).directory;
+        const community = htmlCommunityFor(rootDir, { webPublishService: options.webPublishService });
+        if (sub === 'list') {
+          return phase1.runSerialized(async () => {
+            const snap = await community.getUserProfileSnapshot();
+            return {
+              profile: snap.profile,
+              metrics: snap.metrics,
+              publications: snap.publications,
+            };
+          });
+        }
+        const submissionId = typeof rest.submissionId === 'string'
+          ? rest.submissionId.trim()
+          : typeof args.projectId === 'string' && args.projectId.startsWith('sub-')
+            ? args.projectId.trim()
+            : undefined;
+        if (sub === 'status') {
+          if (submissionId) {
+            return phase1.runSerialized(() => community.getItem(submissionId));
+          }
+          return phase1.runSerialized(() => community.listModerationQueue(
+            typeof rest.status === 'string' ? rest.status as any : 'all',
+          ));
+        }
+        if (sub === 'withdraw') {
+          if (!submissionId) throw new ToolInputError('params.submissionId is required for html_community withdraw', 'params.submissionId', 'missing');
+          return phase1.runSerialized(() => community.withdrawSubmission(submissionId));
+        }
+        if (sub === 'review') {
+          if (!submissionId) throw new ToolInputError('params.submissionId is required for html_community review', 'params.submissionId', 'missing');
+          const decision = rest.decision as 'approve' | 'feature' | 'reject';
+          return phase1.runSerialized(() => community.reviewModeration(submissionId, {
+            decision,
+            reason: typeof rest.reason === 'string' ? rest.reason : undefined,
+          }));
+        }
+        // sub === 'submit': either deploy+submit raw HTML/ZIP/dir or submit an existing publication.
+        if (rest.sourcePath || rest.zipPath || rest.htmlContent) {
+          return phase1.runSerialized(() => webPublishOperation(
+            store,
+            {
+              ...rest,
+              command: 'publish',
+              targetKind: 'html',
+              publishToCommunity: true,
+              requestId: args.requestId,
+            },
+            origin,
+            options.webPublishService,
+          ));
+        }
+        const targetKind = rest.targetKind ?? args.studio;
+        const targetId = rest.targetId ?? args.projectId;
+        return phase1.runSerialized(async () => {
+          const service = options.webPublishService ?? webPublishFor(rootDir);
+          const { requireLocalPublishApproval } = await import('./gateway/publish-approval.ts');
+          const approval = await requireLocalPublishApproval(service, origin, {
+            kind: (targetKind as any) || 'html',
+            project: submissionId || targetId || 'community',
+            action: 'deploy',
+            parameters: {
+              submissionId,
+              targetKind,
+              targetId,
+              title: rest.title,
+              category: rest.category,
+            },
+          }, rest.approvalId);
+          if (approval.required) return approval.required;
+          const record = await community.submitExistingToCommunity({
+            submissionId,
+            targetKind: targetKind as any,
+            targetId,
+            title: typeof rest.title === 'string' ? rest.title : undefined,
+            description: typeof rest.description === 'string' ? rest.description : undefined,
+            category: typeof rest.category === 'string' ? rest.category as any : undefined,
+            tags: Array.isArray(rest.tags) ? rest.tags : undefined,
+            allowRemix: typeof rest.allowRemix === 'boolean' ? rest.allowRemix : undefined,
+          });
+          return {
+            submission: record,
+            notice: 'Submitted to HTML Community moderation queue. Public visibility begins after review approval.',
+          };
+        });
+      }
       // target === 'cloud_web'
       const { value: sub, rest } = resolveValidatedSubAction(params, {
         topLevel: args.action,
@@ -1570,7 +1666,7 @@ export async function dispatchKernelTool(
           options.webPublishService,
         ));
       }
-      const targetKind = rest.targetKind ?? args.studio;
+      const targetKind = rest.targetKind ?? args.studio ?? ((rest.htmlContent || rest.zipPath || rest.sourcePath) ? 'html' : undefined);
       const targetId = rest.targetId ?? args.projectId;
       if (targetKind === 'design' && targetId) {
         const designAction = sub === 'publish' ? 'deploy' : sub === 'status' ? 'deploy_status' : sub;

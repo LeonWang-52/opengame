@@ -63,7 +63,7 @@ function pageNavLayout(page: string, community: string | null | undefined, mediu
   if (typeof window === 'undefined' || window.innerWidth < 768) return NAV_LAYOUT;
   const path = window.location.pathname.replace(/\/$/, '');
   if (page === 'explore' && !community && (!medium || medium === 'all')) return 'top';
-  if (path.startsWith('/create/') || path.startsWith('/mcp-setup') || path.startsWith('/skills') || path.startsWith('/plugins') || path === '/explore/community') return 'top';
+  if (path.startsWith('/create/') || path.startsWith('/mcp-setup') || path.startsWith('/skills') || path.startsWith('/plugins') || path === '/explore/community' || path === '/html' || path.startsWith('/html/') || path === '/profile' || path.startsWith('/profile/')) return 'top';
   return NAV_LAYOUT;
 }
 

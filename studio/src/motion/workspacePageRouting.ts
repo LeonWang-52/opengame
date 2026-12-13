@@ -61,10 +61,11 @@ export function supportsStudioCommunity(studio: StudioDestination | null | undef
   );
 }
 
-export type WorkspacePage = ExploreFilters & { motion: boolean; superAgent: boolean; superAgentChat: string | null; superAgentMode?: SuperAgentRouteMode | null; superAgentDesignModule?: SuperAgentDesignModuleId | null; cinemaLanding?: true; cinemaTemplate?: string | null; designScene?: DesignSceneTarget | null; designProject?: string | null; soundTab?: SoundTabId | null; studioTab?: StudioRouteTab | null; communityHub?: MediaShowcaseHubId | null; specialty: TechniqueStudio | null; gameId?: string | null; gameTemplates?: boolean; assetId: string | null; assetVersion: string | null; explore: boolean; scenarioHub: boolean; scenarioCategory: ScenarioCategory | null; scenario: ScenarioId | null; scenarioEntry?: 'design'; scenarioRun: string | null; scenarioStep: string | null; scenarioMode: ScenarioWorkspaceMode | null; studio: StudioDestination | null; settings: SettingsSection | null; assets: boolean; skills: boolean; plugins: boolean; skillCategory: SkillCategory | null; skill: string | null; templates: boolean; templateCollection: TemplateCollection | null; modelOverview: string | null; modelHub: string | null; creators: boolean; creator: string | null; mcpInSettings: boolean; mcpExample?: string | null; client: McpClient; setup: 'agent' | 'manual'; provider: string | null; template: string | null; brandKit: string | null };
+export type ProfileRouteTab = 'links' | 'saved' | 'following';
+export type WorkspacePage = ExploreFilters & { htmlCommunity?: boolean; htmlCommunityItem?: string | null; profile?: boolean; profileTab?: ProfileRouteTab | null; motion: boolean; superAgent: boolean; superAgentChat: string | null; superAgentMode?: SuperAgentRouteMode | null; superAgentDesignModule?: SuperAgentDesignModuleId | null; cinemaLanding?: true; cinemaTemplate?: string | null; designScene?: DesignSceneTarget | null; designProject?: string | null; soundTab?: SoundTabId | null; studioTab?: StudioRouteTab | null; communityHub?: MediaShowcaseHubId | null; specialty: TechniqueStudio | null; gameId?: string | null; gameTemplates?: boolean; assetId: string | null; assetVersion: string | null; explore: boolean; scenarioHub: boolean; scenarioCategory: ScenarioCategory | null; scenario: ScenarioId | null; scenarioEntry?: 'design'; scenarioRun: string | null; scenarioStep: string | null; scenarioMode: ScenarioWorkspaceMode | null; studio: StudioDestination | null; settings: SettingsSection | null; assets: boolean; skills: boolean; plugins: boolean; skillCategory: SkillCategory | null; skill: string | null; templates: boolean; templateCollection: TemplateCollection | null; modelOverview: string | null; modelHub: string | null; creators: boolean; creator: string | null; mcpInSettings: boolean; mcpExample?: string | null; client: McpClient; setup: 'agent' | 'manual'; provider: string | null; template: string | null; brandKit: string | null };
 
 export function changesWorkspaceDestination(patch: Partial<WorkspacePage>): boolean {
-  return ['explore', 'motion', 'superAgent', 'cinemaLanding', 'designScene', 'scenario', 'scenarioHub', 'studio', 'modelOverview', 'modelHub', 'specialty', 'assets', 'skills', 'plugins', 'settings'].some(key => key in patch);
+  return ['explore', 'htmlCommunity', 'profile', 'motion', 'superAgent', 'cinemaLanding', 'designScene', 'scenario', 'scenarioHub', 'studio', 'modelOverview', 'modelHub', 'specialty', 'assets', 'skills', 'plugins', 'settings'].some(key => key in patch);
 }
 
 export function unresolvedCreateSceneId(search: string, hash = '', pathname = ''): string | null {
@@ -152,7 +153,12 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const communityHub: MediaShowcaseHubId | null = rawCommunityHub && studio && rawCommunityHub.modality === studio.scene.modality
     ? rawCommunityHub.id
     : null;
-  return { motion: page === 'motion', superAgent: page === 'agent', superAgentChat: page === 'agent' ? query.get('chat') || null : null, ...(superAgentMode ? { superAgentMode } : {}), ...(superAgentDesignModule ? { superAgentDesignModule } : {}), ...(cinemaLanding && { cinemaLanding: true }), ...(cinemaTemplate && { cinemaTemplate }),
+  const rawProfileTab = query.get('tab');
+  const profileTab: ProfileRouteTab | null = page === 'profile' && (rawProfileTab === 'links' || rawProfileTab === 'saved' || rawProfileTab === 'following')
+    ? rawProfileTab
+    : null;
+  const htmlCommunityItem = page === 'html' ? (query.get('item') || null) : null;
+  return { ...(page === 'html' ? { htmlCommunity: true } : {}), ...(htmlCommunityItem ? { htmlCommunityItem } : {}), ...(page === 'profile' ? { profile: true } : {}), ...(profileTab ? { profileTab } : {}), motion: page === 'motion', superAgent: page === 'agent', superAgentChat: page === 'agent' ? query.get('chat') || null : null, ...(superAgentMode ? { superAgentMode } : {}), ...(superAgentDesignModule ? { superAgentDesignModule } : {}), ...(cinemaLanding && { cinemaLanding: true }), ...(cinemaTemplate && { cinemaTemplate }),
     ...(designScene ? { designScene } : {}), ...(designProject ? { designProject } : {}), ...(extendedSoundTab ? { soundTab: extendedSoundTab.id } : {}),
     ...(studioTab ? { studioTab } : {}), ...(communityHub ? { communityHub } : {}),
     modelOverview: page === 'model' ? model : null, modelHub, creators, creator: creators ? query.get('creator')?.trim() || null : null, specialty, ...(gameId ? { gameId } : {}), ...(gameTemplates ? { gameTemplates } : {}), community, medium, assetId: page === 'assets' ? query.get('asset') || null : null,
@@ -187,7 +193,7 @@ export function workspacePageHref(
   // `community=real` is not an Explore community: it switches the game Community tab to recorded counts only, for
   // checking, and has to survive navigation (for example the root page redirecting to the game page).
   const realCommunityCounts = url.searchParams.get('community') === 'real';
-  for (const key of ['page', 'home', 'section', 'templates', 'host', 'setup', 'provider', 'template', 'skill', 'skillCategory', 'kit', 'community', 'medium', 'collection', 'hub', 'tab', 'designProject', 'cinemaTemplate', 'scenario', 'run', 'step', 'mode', 'category', 'entry']) url.searchParams.delete(key);
+  for (const key of ['page', 'home', 'section', 'templates', 'host', 'setup', 'provider', 'template', 'skill', 'skillCategory', 'kit', 'community', 'medium', 'collection', 'hub', 'tab', 'item', 'designProject', 'cinemaTemplate', 'scenario', 'run', 'step', 'mode', 'category', 'entry']) url.searchParams.delete(key);
   if (realCommunityCounts) url.searchParams.set('community', 'real');
   if (current.settings === 'mcp' || page.settings === 'mcp') url.searchParams.delete('example');
   if (currentSearchPage === 'api') url.searchParams.delete('tool');
@@ -215,6 +221,10 @@ export function workspacePageHref(
     page.designScene = patch.designScene ?? null;
     page.designProject = patch.designScene ? (patch.designProject ?? null) : null;
     page.explore = Boolean(patch.explore);
+    page.htmlCommunity = Boolean(patch.htmlCommunity);
+    page.htmlCommunityItem = page.htmlCommunity ? (patch.htmlCommunityItem ?? null) : null;
+    page.profile = Boolean(patch.profile);
+    page.profileTab = page.profile ? (patch.profileTab ?? null) : null;
     page.scenarioHub = Boolean(patch.scenarioHub);
     page.scenarioCategory = patch.scenarioHub ? (patch.scenarioCategory ?? null) : null;
     page.scenario = patch.scenario ?? null;
@@ -297,6 +307,10 @@ export function workspacePageHref(
   }
   if (page.explore) {
     url.pathname = '/explore';
+  } else if (page.htmlCommunity) {
+    url.pathname = page.htmlCommunityItem ? `/html/${encodeURIComponent(page.htmlCommunityItem)}` : '/html';
+  } else if (page.profile) {
+    url.pathname = page.profileTab ? `/profile/${encodeURIComponent(page.profileTab)}` : '/profile';
   } else if (page.motion) {
     url.pathname = '/motion';
   } else if (page.superAgent) {

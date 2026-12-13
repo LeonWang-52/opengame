@@ -9,6 +9,8 @@ import type { McpEntry } from './pageTracking';
 
 export type WorkspaceSurfaceKey =
   | 'explore'
+  | 'html-community'
+  | 'profile'
   | 'agent'
   | 'design'
   | 'motion'
@@ -34,6 +36,8 @@ export type WorkspaceChrome = {
   openAccountSettings?: () => void;
   openSubscriptionSettings?: () => void;
   openHome: () => void;
+  openHtmlCommunity?: () => void;
+  openProfile?: (tab?: 'links' | 'saved' | 'following') => void;
   openAssets: () => void;
   openInSuperAgent?: (payload: SuperAgentHandoffPayload) => void;
   /** Opens one existing Super Agent conversation. */

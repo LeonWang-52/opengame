@@ -1826,3 +1826,35 @@ test('Deploy approval binds the bundle and link state, and a changed account can
   await assert.rejects(dispatch(store, { ...args, deployMode: 'invalid' }, origin, service), /INVALID_ARGUMENT/);
   await assert.rejects(dispatch(store, { ...args, filePath: 42 }, origin, service), /INVALID_ARGUMENT/);
 }));
+
+test('buildPublishBundle prunes unreferenced files from html directories', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-html-prune-pub-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const sourcePath = path.join(root, 'site');
+  await mkdir(path.join(sourcePath, 'assets'), { recursive: true });
+  await writeFile(
+    path.join(sourcePath, 'index.html'),
+    '<!doctype html><link rel="stylesheet" href="./app.css"><script src="./main.js"></script>',
+  );
+  await writeFile(path.join(sourcePath, 'app.css'), 'body { background: url("./assets/bg.png"); }');
+  await writeFile(path.join(sourcePath, 'main.js'), 'console.log("ok");');
+  await writeFile(path.join(sourcePath, 'assets', 'bg.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+  await writeFile(path.join(sourcePath, 'assets', 'unused-large.png'), Buffer.alloc(4096, 3));
+  await writeFile(path.join(sourcePath, 'README.md'), 'docs that should be pruned');
+  await writeFile(path.join(sourcePath, 'mockup.psd'), '8BPS-unused-design');
+
+  const bundle = await buildPublishBundle({
+    dataDirectory: root,
+    kind: 'html',
+    targetId: 'html-prune-test',
+    sourcePath,
+    entryPath: 'index.html',
+  });
+
+  assert.deepEqual(
+    bundle.files.map(f => f.file).sort(),
+    ['app.css', 'assets/bg.png', 'index.html', 'main.js'],
+  );
+  assert.ok(bundle.sizeBreakdown.savedBytes > 4096, 'Expected sizeBreakdown.savedBytes to reflect pruned files');
+});

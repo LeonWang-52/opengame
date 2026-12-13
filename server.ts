@@ -17,6 +17,7 @@ import { triggersFor } from './gateway/triggers.ts';
 import { wechatMinigameFor } from './gateway/wechat-minigame.ts';
 import { closeWebPublishFor, webPublishFor } from './gateway/web-publish.ts';
 import { closeDesignDeployFor } from './gateway/design-deploy.ts';
+import { closeHtmlCommunityFor, htmlCommunityHttp } from './gateway/html-community.ts';
 import { AdaptivePoller } from './shared/lifecycle.ts';
 import { mapWebPublishError, resolveWebPublishTarget } from './gateway/web-publish-ops.ts';
 import { webPublishTargetKinds, type WebPublishMode, type WebPublishTargetKind } from './shared/web-publish.ts';
@@ -1014,6 +1015,16 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         return res.end(result.data);
       }
       return json(res, result.status, result.data);
+    }
+    if (url.pathname === '/api/html-community' || url.pathname.startsWith('/api/html-community/')) {
+      const rootStore = store.workspaceStore ?? store;
+      const acct = gatewayFor(store, context.tracking).account;
+      const publishService = webPublishFor(rootStore.directory, acct);
+      const handled = await htmlCommunityHttp(req, res, url, rootStore.directory, originUrl, input, {
+        accountSummary: () => acct.summary().catch(() => null),
+        webPublishService: publishService,
+      });
+      if (handled) return;
     }
     if (motionRequest && (url.pathname === '/api/web-publish' || url.pathname.startsWith('/api/web-publish/'))) {
       const rootStore = store.workspaceStore ?? store;
@@ -2488,6 +2499,7 @@ export async function startServer(store = sharedStore, port = Number(process.env
       closeLocalAgentsFor(rootDir);
       closeWebPublishFor(rootDir);
       closeDesignDeployFor(rootDir);
+      closeHtmlCommunityFor(rootDir);
       server.close();
       server.closeAllConnections();
       localGamePreview?.close();

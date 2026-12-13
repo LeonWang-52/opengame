@@ -21,6 +21,7 @@ import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import { isUltraPlanTier } from './yearEndFlagships';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { preloadWorkspacePage } from '../router/lazyPages';
+import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 
 const avatarSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const themeLabels = { light: 'Light', dark: 'Dark', system: 'System' } as const;
@@ -54,6 +55,7 @@ export function ApplicationAccountMenu({
 }) {
   const { t, locale, setLocale } = useI18n();
   const desktopApp = isDesktopApp();
+  const chrome = useOptionalWorkspaceChrome();
   const { account, refresh } = useAccountSummary();
   const theme = useStudioThemePreference();
   const accountState = account?.state, previousState = useRef<string | undefined>(undefined);
@@ -91,6 +93,11 @@ export function ApplicationAccountMenu({
   const menuBody = (
     <>
       <MenuItem onClick={() => { if (trackingPage) send('ui_click', { page_name: trackingPage, area: 'header', element: 'open_account' }); openSettings('account'); }}><span className="om-menu-label"><RemixIcon name="user-3-line" size={16} /><span className={balanceStyles.identity}><strong>{userName}</strong>{planText && <span className={balanceStyles.plan}>{planText}</span>}</span></span></MenuItem>
+      {chrome?.openProfile && (
+        <MenuItem onClick={() => { chrome.openProfile?.('links'); }}>
+          <span className="om-menu-label"><RemixIcon name="link" size={16} />{t('My Profile & Links')}</span>
+        </MenuItem>
+      )}
       {canUpgrade && <MenuItem className="om-account-upgrade" onClick={() => { if (trackingPage) send('ui_click', { page_name: trackingPage, area: 'header', element: 'open_upgrade' }); openSettings('subscription'); }}><span className="om-menu-label"><RemixIcon name="sparkling-line" size={16} />{t('Upgrade')}</span></MenuItem>}
       {(balance !== null || share !== null) && <BalanceMenuItem balance={balance} quota={quota} trackingPage={trackingPage} openUsage={() => openSettings('subscription')} />}
       {showYearEndMenuItem && <YearEndAccountMenuItem plan={account.plan} billingInterval={account.billingInterval} share={share} trackingPage={trackingPage} onCheckout={markYearEndCheckoutReturn} />}

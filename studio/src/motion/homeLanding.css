@@ -117,18 +117,18 @@
 @media (max-width: 1520px) {
   .om-home-topnav,
   .om-home-topnav-placeholder {
-    gap: 8px;
-    padding: 0 12px;
+    gap: var(--motion-space-6);
+    padding: 0 var(--motion-space-10);
   }
   .om-home-topnav-link {
-    padding: 0 8px;
-    font-size: 13px;
+    padding: 0 var(--motion-space-6);
+    font-size: var(--motion-text-sm);
   }
   .om-home-topnav-divider {
-    margin: 0 4px;
+    margin: 0 var(--motion-space-4);
   }
   .om-home-topnav-actions {
-    gap: 6px;
+    gap: var(--motion-space-6);
   }
 }
 

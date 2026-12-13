@@ -37,3 +37,4 @@ Read the exact matching channel guide **before modifying any files**:
 | CrazyGames Basic Launch or SDK v3 web portal submission | [CrazyGames Publish](references/crazygames.md) |
 | Playgama Bridge v2 ZIP packaging & QA Tool handoff | [Playgama Publish](references/playgama.md) |
 | SUD OpenPaaS Runtime 3 port (`openpaas-minigame/`) & PinK signing handoff | [SUD OpenPaaS Runtime 3](references/openpaas-runtime3.md) |
+| Standalone HTML/ZIP cloud deploy, share links & HTML Community moderation | [HTML Cloud & Community](references/html-community.md) |

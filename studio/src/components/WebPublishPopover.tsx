@@ -22,6 +22,7 @@ import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
 import { normalizeWebPublishStats } from './webPublishStats';
+import { htmlCommunityClient } from '../motion/html-community/htmlCommunityClient';
 import './webPublishPopover.css';
 
 export interface WebPublishPopoverProps {
@@ -221,6 +222,8 @@ export function WebPublishPopover({
   const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [communitySubmitted, setCommunitySubmitted] = useState(false);
+  const [submittingCommunity, setSubmittingCommunity] = useState(false);
   const [publishNotice, setPublishNotice] = useState<PublishNoticeState>(null);
   const [prepublishEnabled, setPrepublishEnabled] = useState(true);
   const currentTargetKey = `${targetKind}:${targetId}:${filePath ?? ''}`;
@@ -717,6 +720,31 @@ export function WebPublishPopover({
                   <RemixIcon name="share-forward-line" size={15} />
                   <span>{t('Share on X')}</span>
                 </a>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="om-button om-web-publish-full"
+                  disabled={submittingCommunity || communitySubmitted}
+                  onClick={async () => {
+                    setSubmittingCommunity(true);
+                    try {
+                      await htmlCommunityClient.submitExisting({
+                        targetKind,
+                        targetId,
+                        title: title || status?.title || pub.name,
+                      });
+                      setCommunitySubmitted(true);
+                      onNotify?.(t('Submitted to HTML Community for review.'), 'info');
+                    } catch (err) {
+                      onNotify?.(err instanceof Error ? err.message : t('Could not submit to community.'), 'error');
+                    } finally {
+                      setSubmittingCommunity(false);
+                    }
+                  }}
+                >
+                  <RemixIcon name={communitySubmitted ? 'check-line' : 'apps-2-line'} size={15} />
+                  <span>{t(communitySubmitted ? 'Submitted · Pending review' : 'Submit to HTML Community')}</span>
+                </Button>
                 {status?.freshness === 'outdated' && (
                   <Button
                     variant="ghost"

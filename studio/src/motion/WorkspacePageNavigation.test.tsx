@@ -1579,7 +1579,7 @@ it('lists primary destinations in the browse top bar and switches to the Super A
   await mount();
   const topNav = container.querySelector('.om-home-topnav nav.om-home-topnav-links')!;
   const topDestinations = [...topNav.querySelectorAll('button')].map(node => node.textContent?.trim());
-  expect(topDestinations).toEqual(['Explore', 'Game Studio', 'Motion Studio', 'Design Studio', 'Image', 'Video', 'Audio', 'Community', 'MCP', 'Plugins']);
+  expect(topDestinations).toEqual(['Explore', 'Game Studio', 'Motion Studio', 'Design Studio', 'Image', 'Video', 'Audio', 'HTML Hub', 'Community', 'MCP', 'Plugins']);
   expect(container.querySelector('.om-app-sidebar')).toBeNull();
 
   // Clicking a studio from the top bar enters Studio Mode: top bar hides, Super Agent sidebar docks with 4 studio switchers.
@@ -1588,7 +1588,7 @@ it('lists primary destinations in the browse top bar and switches to the Super A
   expect(container.querySelector('.om-app-sidebar-drawer-title')?.textContent?.trim()).toBe('Super Agent');
   const railNav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const railDestinations = [...railNav.querySelectorAll('button')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim());
-  expect(railDestinations).toEqual(['Library', 'Game Studio', 'OpenAds', 'Motion Studio', 'Design Studio']);
+  expect(railDestinations).toEqual(['HTML Hub', 'My Profile', 'Library', 'Game Studio', 'OpenAds', 'Motion Studio', 'Design Studio']);
   expect(container.querySelector('.om-app-sidebar .om-app-sidebar-new-task .om-app-sidebar-item-label')?.textContent?.trim()).toBe('New task');
 
   // Switching to OpenAds from the workspace sidebar opens /studios/ads while keeping Studio Mode docked.
@@ -1641,12 +1641,12 @@ it('localizes every top navigation destination and workspace rail label in Chine
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const topNav = container.querySelector('.om-home-topnav nav.om-home-topnav-links')!;
   const topDestinations = [...topNav.querySelectorAll('button')].map(node => node.textContent?.trim());
-  expect(topDestinations).toEqual(['探索', '游戏工作室', 'Motion 工作室', '设计工作室', '图片', '视频', '音频', '社区', 'MCP', '插件']);
+  expect(topDestinations).toEqual(['探索', '游戏工作室', 'Motion 工作室', '设计工作室', '图片', '视频', '音频', 'HTML 广场', '社区', 'MCP', '插件']);
   await click('游戏工作室');
   expect(container.querySelector('.om-home-topnav')).toBeNull();
   const railNav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const railDestinations = [...railNav.querySelectorAll('button')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim());
-  expect(railDestinations).toEqual(['库', '游戏工作室', '宣发工作室', 'Motion 工作室', '设计工作室']);
+  expect(railDestinations).toEqual(['HTML 广场', '我的主页', '库', '游戏工作室', '宣发工作室', 'Motion 工作室', '设计工作室']);
   expect(container.querySelector('.om-app-sidebar .om-app-sidebar-new-task .om-app-sidebar-item-label')?.textContent?.trim()).toBe('新任务');
 });
 

@@ -548,7 +548,7 @@ export async function webPublishOperation(
   }
 
   if (command === 'publish' || command === 'unpublish') {
-    for (const key of ['targetId', 'sourcePath', 'filePath', 'title', 'embedUrl', 'workspaceId', 'deployMode']) {
+    for (const key of ['targetId', 'sourcePath', 'zipPath', 'htmlContent', 'filePath', 'title', 'description', 'category', 'embedUrl', 'workspaceId', 'deployMode']) {
       if (input[key] !== undefined && typeof input[key] !== 'string') throw new Error('INVALID_ARGUMENT: ' + key + ' must be a string');
     }
     if (input.deployMode !== undefined && !['publish', 'resume', 'new_link'].includes(input.deployMode as string)) {
@@ -557,16 +557,36 @@ export async function webPublishOperation(
   }
 
   if (command === 'publish') {
+    let effectiveSourcePath = sourcePath;
+    let stagedEntryPath = filePath;
+    let stagedTitle = title;
+    const zipPath = typeof input.zipPath === 'string' ? input.zipPath.trim() : undefined;
+    const htmlContent = typeof input.htmlContent === 'string' ? input.htmlContent : undefined;
+
+    const sourceIsZip = Boolean(effectiveSourcePath && /\.zip$/i.test(effectiveSourcePath));
+    if (targetKind === 'html' && (((zipPath || htmlContent) && !effectiveSourcePath) || sourceIsZip)) {
+      const { htmlCommunityFor } = await import('./html-community.ts');
+      const communitySvc = htmlCommunityFor(rootStore.directory, { webPublishService: service });
+      const staged = await communitySvc.stageHtmlUpload({
+        zipPath: zipPath || (sourceIsZip ? effectiveSourcePath : undefined),
+        htmlContent,
+        entryPath: filePath,
+      });
+      effectiveSourcePath = staged.uploadDir;
+      stagedEntryPath = staged.entryPath;
+      if (!stagedTitle && staged.inferredTitle) stagedTitle = staged.inferredTitle;
+    }
+
     const resolved = await resolveWebPublishTarget(
       store,
-      { targetKind, targetId, sourcePath, filePath, title, embedUrl },
+      { targetKind, targetId, sourcePath: effectiveSourcePath, filePath: stagedEntryPath, title: stagedTitle, embedUrl },
       origin,
     );
     await requireLocalPublishIdentity(service, targetKind);
-    const selection = await service.publishSelection(resolved, filePath);
+    const selection = await service.publishSelection(resolved, stagedEntryPath);
     const approval = await requireLocalPublishApproval(service, origin, {
       kind: targetKind, project: resolved.id, action: 'deploy',
-      parameters: { sourcePath, filePath: selection.filePath, title, embedUrl,
+      parameters: { sourcePath: effectiveSourcePath, filePath: selection.filePath, title: stagedTitle, embedUrl,
         projectTitle: resolved.title, revision: selection.contentFingerprint,
         publication: selection.publication, publicationDigest: selection.digest,
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
@@ -574,13 +594,42 @@ export async function webPublishOperation(
     }, input.approvalId);
     if (approval.required) return approval.required;
     try {
-      return await service.publish(resolved, {
-        filePath,
+      const result = await service.publish(resolved, {
+        filePath: stagedEntryPath,
         workspaceId: typeof input.workspaceId === 'string' ? input.workspaceId : undefined,
         mode: typeof input.deployMode === 'string' ? (input.deployMode as WebPublishMode) : undefined,
-        name: title,
+        name: stagedTitle,
         authorization: { identity: approval.identity, publicationDigest: selection.digest, contentFingerprint: selection.contentFingerprint },
       });
+
+      if (input.publishToCommunity === true && result.publication) {
+        const { htmlCommunityFor } = await import('./html-community.ts');
+        const communitySvc = htmlCommunityFor(rootStore.directory, { webPublishService: service });
+        const tags = Array.isArray(input.tags)
+          ? input.tags.filter((item): item is string => typeof item === 'string')
+          : undefined;
+        const submission = await communitySvc.submitExistingToCommunity({
+          targetKind: result.publication.targetKind,
+          targetId: result.publication.targetId,
+          title: stagedTitle || result.publication.name,
+          description: typeof input.description === 'string' ? input.description : undefined,
+          category: typeof input.category === 'string' ? (input.category as any) : undefined,
+          tags,
+          allowRemix: typeof input.allowRemix === 'boolean' ? input.allowRemix : true,
+        });
+        return {
+          ...result,
+          communitySubmission: {
+            id: submission.id,
+            moderationStatus: submission.moderationStatus,
+            visibility: submission.visibility,
+            category: submission.category,
+            notice: 'Submitted to HTML Community moderation queue. Your direct share link is live immediately.',
+          },
+        };
+      }
+
+      return result;
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
       if (raw.startsWith('OPENDESIGN_SIGN_IN_REQUIRED') || (error as { code?: unknown })?.code === 'OPENDESIGN_SIGN_IN_REQUIRED') {

@@ -25,6 +25,9 @@ const usage = `Usage:
   openmotion diagnose --host <${hosts.join('|')}|AGENT> [--home DIR] [host options]
   openmotion tools --host HOST [--home DIR]
   openmotion call TOOL --args-file FILE.json --host HOST [--home DIR]
+  openmotion deploy <html-file|dir|zip> [--title NAME] [--community] [--category CAT] [--tags a,b] [--description TEXT] [--approval-id ID] [--host HOST] [--home DIR]
+  openmotion community [--category CAT] [--query Q] [--sort for_you|trending|latest] [--limit N] [--host HOST] [--home DIR]
+  openmotion profile [--host HOST] [--home DIR]
   openmotion diagnostics [--home DIR] [--data-dir DIR] [--output FILE.zip]
   openmotion --version
 
@@ -341,11 +344,13 @@ async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     manifest: { type: 'string' }, home: { type: 'string' }, 'data-dir': { type: 'string' }, 'skills-dir': { type: 'string' }, host: { type: 'string' }, codex: { type: 'string' }, claude: { type: 'string' }, dsh: { type: 'string' }, profile: { type: 'string' }, 'utm-source': { type: 'string' },
     help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, output: { type: 'string' }, 'args-file': { type: 'string' }, 'onboarding-output': { type: 'string' },
+    title: { type: 'string' }, community: { type: 'boolean' }, category: { type: 'string' }, tags: { type: 'string' }, description: { type: 'string' },
+    query: { type: 'string' }, sort: { type: 'string' }, limit: { type: 'string' }, 'approval-id': { type: 'string' },
   } });
   if (values.help) { console.log(usage); return; }
   if (values.version) { console.log((await readJSON(new URL('../package.json', import.meta.url))).version); return; }
   const [command] = positionals;
-  assert(positionals.length === (command === 'call' ? 2 : 1), usage);
+  assert(positionals.length === (command === 'call' || command === 'deploy' ? 2 : 1), usage);
   if (command === 'setup') {
     try {
       console.log(JSON.stringify(await setup({ manifest: values.manifest, home: values.home, dataDirectory: values['data-dir'], skillsDirectory: values['skills-dir'], host: values.host, codex: values.codex, claude: values.claude, dsh: values.dsh, profile: values.profile, utmSource: values['utm-source'], onboardingOutput: values['onboarding-output'] }), null, 2));
@@ -375,12 +380,45 @@ async function main() {
     const result = await diagnose({ home: values.home, host: values.host, codex: values.codex, claude: values.claude, dsh: values.dsh, profile: values.profile });
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== 'passed') process.exitCode = 1;
+  } else if (command === 'deploy') {
+    const targetPath = path.resolve(positionals[1]);
+    const isZip = /\.zip$/i.test(targetPath);
+    const params = {
+      targetKind: 'html',
+      ...(isZip ? { zipPath: targetPath } : { sourcePath: targetPath }),
+      ...(values.title ? { title: values.title } : {}),
+      ...(values.community ? { publishToCommunity: true } : {}),
+      ...(values.category ? { category: values.category } : {}),
+      ...(values.description ? { description: values.description } : {}),
+      ...(values.tags ? { tags: values.tags.split(',').map(s => s.trim()).filter(Boolean) } : {}),
+      ...(values['approval-id'] ? { approvalId: values['approval-id'] } : {}),
+    };
+    const result = await callInstalled(values, 'opendesign_publish', { target: 'cloud_web', action: 'publish', params });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.isError) process.exitCode = 1;
+  } else if (command === 'community') {
+    const parsedLimit = values.limit ? Number.parseInt(values.limit, 10) : undefined;
+    const args = {
+      kind: 'html_community',
+      action: values.query ? 'search' : 'list',
+      ...(values.category ? { category: values.category } : {}),
+      ...(values.query ? { query: values.query } : {}),
+      ...(Number.isFinite(parsedLimit) ? { limit: parsedLimit } : {}),
+      ...(values.sort ? { filters: { sort: values.sort } } : {}),
+    };
+    const result = await callInstalled(values, 'opendesign_catalog', args);
+    console.log(JSON.stringify(result, null, 2));
+    if (result.isError) process.exitCode = 1;
+  } else if (command === 'profile') {
+    const result = await callInstalled(values, 'opendesign_publish', { target: 'html_community', action: 'list' });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.isError) process.exitCode = 1;
   } else if (command === 'diagnostics') {
     const environment = (await readJSON(bundledManifest))?.templateEnvironment;
     const home = path.resolve(values.home || defaultHome(environment));
     const state = await readJSON(path.join(home, 'install.json')).catch(() => null);
     const dataDirectory = values['data-dir'] || state?.dataDirectory || path.join(home, 'data');
     console.log(JSON.stringify(await exportDiagnostics({ appRoot: state?.appRoot || fileURLToPath(new URL('../', import.meta.url)), installHome: home, dataDirectory, output: values.output }), null, 2));
-  } else throw new Error('Supported commands: setup, prepare, tools, call, diagnose, diagnostics');
+  } else throw new Error('Supported commands: setup, prepare, tools, call, deploy, community, profile, diagnose, diagnostics');
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main().catch(error => { console.error(error.message + '\nRun openmotion --help for supported hosts and installation options.'); process.exitCode = 1; });

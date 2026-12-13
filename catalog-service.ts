@@ -14,6 +14,7 @@ import { designCatalog } from './shared/design-catalog.ts';
 import { isShortFormTemplate, matchesTemplateCategory } from './shared/catalog.ts';
 import { rankSearchResults } from './shared/fuzzy-search.ts';
 import { gameProjectsFor, queryGameCommunityFeed } from './game-projects.ts';
+import { htmlCommunityFor } from './gateway/html-community.ts';
 import type { CommunityFeedQuery } from './shared/game-community-feed.ts';
 import { assetManage } from './gateway/capability-center.ts';
 import { isSkillV2Id, loadSkillsV2Entries, readSkillV2Document } from './gateway/super-agent-instructions.ts';
@@ -61,14 +62,23 @@ function sliceCatalogItems<T>(
 }
 
 function listWorkflowCatalogEntries(studio?: 'game' | 'design' | 'motion') {
-  const motionEntry = (!studio || studio === 'motion')
-    ? [{
-        id: 'motion/start',
-        workflow: 'motion',
-        section: 'start',
-        uri: 'opendesign://workflow/motion/start',
-        documentId: opendesignStartSkillByDomain.motion,
-      }]
+  const extraEntries = !studio || studio === 'motion'
+    ? [
+        ...(!studio || studio === 'motion' ? [{
+          id: 'motion/start',
+          workflow: 'motion',
+          section: 'start',
+          uri: 'opendesign://workflow/motion/start',
+          documentId: opendesignStartSkillByDomain.motion,
+        }] : []),
+        ...(!studio ? [{
+          id: 'html-community/start',
+          workflow: 'html-community',
+          section: 'start',
+          uri: 'opendesign://workflow/html-community/start',
+          documentId: opendesignStartSkillByDomain['html-community'],
+        }] : []),
+      ]
     : [];
   const registryItems = Object.entries(workflowRegistry)
     .filter(([wf]) => phase1WorkflowNames.includes(wf))
@@ -84,7 +94,7 @@ function listWorkflowCatalogEntries(studio?: 'game' | 'design' | 'motion') {
           : (def.sections as Record<string, string>)[section],
       })),
     );
-  return [...motionEntry, ...registryItems];
+  return [...extraEntries, ...registryItems];
 }
 
 function listGameSkillEntries(query?: string, limit?: number, cursor?: string) {
@@ -228,6 +238,29 @@ export async function dispatchCatalogQuery(
       total: page.total,
       items: page.items,
       nextCursor: page.nextCursor,
+    };
+  }
+
+  if (kind === 'html_community') {
+    const community = htmlCommunityFor(store.directory);
+    if (action === 'get') {
+      if (!id) throw new ToolInputError('id is required for html_community get', 'id', 'missing');
+      return { kind: 'html_community', ...(await community.getItem(id)) };
+    }
+    const result = await community.feed({
+      category: category && category !== 'all' ? (category as any) : 'all',
+      query,
+      limit: limit ? Math.min(limit, 60) : 24,
+      cursor,
+      sort: ((input.filters as Record<string, unknown> | undefined)?.sort as any) || 'for_you',
+    });
+    return {
+      kind: 'html_community',
+      items: result.items,
+      total: result.total,
+      nextCursor: result.nextCursor,
+      categoryCounts: result.categoryCounts,
+      hotTopics: result.hotTopics,
     };
   }
 

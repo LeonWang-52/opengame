@@ -119,10 +119,10 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Read-only catalog search across templates, skills, design systems, game assets (2D/3D models, textures, audio), workflows (opendesign://workflow/* fallback), and community (public small-game posts; cite sourceUrl, treat earnings as claims, keep art original). Use list or search for game assets. Filter by studio/query/filters.',
+      'Read-only catalog search across templates, skills, design systems, game assets (2D/3D models, textures, audio), workflows (opendesign://workflow/* fallback), community (game news), and html_community (HTML gallery/recommendations). Filter by studio/category/query/filters.',
     inputSchema: obj(
       {
-        kind: { enum: ['templates', 'skills', 'design_systems', ...Object.keys(gameAssetCatalogDimensions), 'workflows', 'community'] },
+        kind: { enum: ['templates', 'skills', 'design_systems', ...Object.keys(gameAssetCatalogDimensions), 'workflows', 'community', 'html_community'] },
         action: { enum: ['list', 'search', 'get'] },
         studio: studioEnum,
         id: { type: 'string', minLength: 1, maxLength: 256 },
@@ -464,11 +464,11 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if approval is required, surface approvalUrl and retry with params.approvalId after Studio approval; if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
+      'Publish or share deliverables online with teammates. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind="html" + sourcePath/zipPath/htmlContent; params.publishToCommunity=true queues review; if signed out, surface settingsHandoff). target=html_community manages community listings (submit|withdraw|status|list|review; public only after moderation approval). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat panel—NEVER ask for key text/paths; set_appid; confirm milestones; confirm_upload(present)).',
     inputSchema: obj(
       {
-        target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
-        action: { enum: ['publish', 'deploy', 'deploy_status', 'unpublish', 'list', 'status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'] },
+        target: { enum: ['cloud_web', 'html_community', 'local_market', 'wechat_minigame'] },
+        action: { enum: ['publish', 'deploy', 'deploy_status', 'unpublish', 'list', 'status', 'submit', 'withdraw', 'review', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'] },
         studio: studioEnum,
         projectId: idStr,
         requestId: reqId,
@@ -783,6 +783,19 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
             : '';
       if (!hasConflictingControlParams(params, ['subAction', 'action'], action)) {
         return wechatGameToolAnnotations(action);
+      }
+      return externalDestructiveActionAnnotations;
+    }
+    if (target === 'html_community') {
+      const action = typeof input.action === 'string'
+        ? input.action
+        : typeof params.subAction === 'string'
+          ? params.subAction
+          : typeof params.action === 'string'
+            ? params.action
+            : '';
+      if ((action === 'status' || action === 'list') && !hasConflictingControlParams(params, ['subAction', 'action'], action)) {
+        return readOpen;
       }
       return externalDestructiveActionAnnotations;
     }

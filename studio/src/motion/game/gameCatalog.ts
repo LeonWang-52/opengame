@@ -43,6 +43,10 @@ const folder = (path: string) => path.split('/').slice(-2, -1)[0];
 // Original browser games shared publicly by their creators. They open on the creator's page and are not
 // copied into OpenMotion; covers are frames from the creators' own posts, credited on each card.
 const communityCovers = import.meta.glob('./community/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+export function resolveCommunityGameCover(slug: string): string | null {
+  const clean = slug.trim().replace(/^curated-/, '').replace(/^community-/, '');
+  return communityCovers[`./community/${clean}.jpg`] ?? null;
+}
 const communityCard = (item: CommunityShowcaseEntry): GameCard =>
   buildCommunityGameCard(item, communityCovers[`./community/${item.id}.jpg`] ?? null);
 export const communityGames: GameCard[] = CURATED_COMMUNITY_SHOWCASE.map(communityCard);

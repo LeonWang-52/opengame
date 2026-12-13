@@ -442,7 +442,7 @@ const SidebarTasksSection = memo(function SidebarTasksSection({
 });
 
 export type AppNavigationProps = {
-  currentPage: 'explore' | 'mcp' | 'plugins' | 'agent' | null;
+  currentPage: 'explore' | 'html-community' | 'profile' | 'mcp' | 'plugins' | 'agent' | null;
   activeChatId: string | null;
   activeGameId?: string | null;
   destination: StudioDestination | null;
@@ -457,7 +457,7 @@ export type AppNavigationProps = {
   onNewTask: () => void;
   onOpenAgentStart?: (mode: SuperAgentRouteMode | null) => void;
   onSelectChat: (chatId: string) => void;
-  onOpenPage: (page: 'explore' | 'mcp' | 'plugins' | 'agent', client?: McpClient) => void;
+  onOpenPage: (page: 'explore' | 'html-community' | 'profile' | 'mcp' | 'plugins' | 'agent', client?: McpClient) => void;
   onNavigate: (destination: StudioDestination | null) => void;
   onNavigateSound?: (destination: StudioDestination, soundTab?: SoundTabId | null) => void;
   onChooseStudio: (studio: CreativeStudio, kind?: Modality) => void;
@@ -586,7 +586,7 @@ export function useEffectiveStudioContext({
   soundTab,
   activeChatIntent,
 }: {
-  currentPage: 'explore' | 'mcp' | 'plugins' | 'agent' | null;
+  currentPage: 'explore' | 'html-community' | 'profile' | 'mcp' | 'plugins' | 'agent' | null;
   activeChatId?: string | null;
   specialty?: { id: string } | null;
   motionActive?: boolean;
@@ -1361,6 +1361,42 @@ export function AppSidebar({
               </Button>
             )}
 
+              <Button
+                variant="plain"
+                type="button"
+                className="om-app-sidebar-item"
+                data-active={currentPage === 'html-community' || undefined}
+                aria-current={currentPage === 'html-community' ? 'page' : undefined}
+                onPointerEnter={() => preloadWorkspacePage('htmlCommunity')}
+                onFocus={() => preloadWorkspacePage('htmlCommunity')}
+                onClick={() => {
+                  reportCreativeClick(trackingPage, 'creative_nav', 'nav_more', { navTarget: 'html_community', inOverflow: false });
+                  navigateAndClose(() => onOpenPage('html-community'));
+                }}
+              >
+                <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                  <RemixIcon name="code-s-slash-line" size={16} />
+                </span>
+                <span className="om-app-sidebar-item-label">{t('HTML Hub')}</span>
+              </Button>
+            <Button
+              variant="plain"
+              type="button"
+              className="om-app-sidebar-item"
+              data-active={currentPage === 'profile' || undefined}
+              aria-current={currentPage === 'profile' ? 'page' : undefined}
+              onPointerEnter={() => preloadWorkspacePage('profile')}
+              onFocus={() => preloadWorkspacePage('profile')}
+              onClick={() => {
+                reportCreativeClick(trackingPage, 'creative_nav', 'nav_more', { navTarget: 'profile', inOverflow: false });
+                navigateAndClose(() => onOpenPage('profile'));
+              }}
+            >
+              <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                <RemixIcon name="user-3-line" size={16} />
+              </span>
+              <span className="om-app-sidebar-item-label">{t('My Profile')}</span>
+            </Button>
             <Button
               variant="plain"
               type="button"

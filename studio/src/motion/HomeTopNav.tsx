@@ -83,6 +83,8 @@ export function HomeTopNav({
   const agentTasks = useOptionalAgentTasks();
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const isOnCommunity = pathname === HOME_COMMUNITY_PATH;
+  const onHtmlCommunity = currentPage === 'html-community' || pathname === '/html' || pathname.startsWith('/html/');
+  const onProfile = currentPage === 'profile' || pathname === '/profile' || pathname.startsWith('/profile/');
   const onMcp = currentPage === 'mcp' || pathname.startsWith('/mcp-setup');
   const onPlugins = currentPage === 'plugins' || pathname.startsWith('/plugins');
   const onSkills = pathname.startsWith('/skills');
@@ -119,7 +121,7 @@ export function HomeTopNav({
   const onAudio = Boolean(soundTab) || destination?.scene.modality === 'audio';
   const onImage = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && destination?.scene.modality === 'image';
   const onVideo = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && (destination?.scene.modality === 'video' || Boolean(cinemaActive));
-  const onExplore = currentPage === 'explore' && !isOnCommunity && !onMcp && !onPlugins && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !assetsOpen && !settings;
+  const onExplore = currentPage === 'explore' && !isOnCommunity && !onHtmlCommunity && !onProfile && !onMcp && !onPlugins && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !assetsOpen && !settings;
 
   const activeStudioId = primary.find(isStudioActive)?.id;
   const activeNavKey = onExplore
@@ -132,13 +134,15 @@ export function HomeTopNav({
           ? 'video'
           : onAudio
             ? 'audio'
-            : isOnCommunity
-              ? 'community'
-              : onMcp
-                ? 'mcp'
-                : onPlugins
-                  ? 'plugins'
-                  : '';
+            : onHtmlCommunity
+              ? 'html-community'
+              : isOnCommunity
+                ? 'community'
+                : onMcp
+                  ? 'mcp'
+                  : onPlugins
+                    ? 'plugins'
+                    : '';
 
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -250,6 +254,9 @@ export function HomeTopNav({
           </Button>
         )}
         <span className="om-home-topnav-divider" aria-hidden="true" />
+        <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onHtmlCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'html_community'); onOpenPage('html-community'); }}>
+          {t('HTML Hub')}
+        </Button>
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={isOnCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'community'); writeWorkspaceHistory(communityTarget()); }}>
           {t('Community', undefined, 'home nav')}
         </Button>
