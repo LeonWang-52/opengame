@@ -180,7 +180,7 @@ export interface CloudTrackingBridgeHooks {
 /** Maps a Design Studio scenario identifier to its canonical OpenDesign Tracking v2 `work_type`. */
 export function designScenarioToV2WorkType(scenario: string | null | undefined): V2WorkType {
   const normalized = (scenario ?? '').trim().toLowerCase();
-  if (normalized === 'deck' || normalized === 'ppt' || normalized === 'ppt' || normalized === 'presentation') {
+  if (normalized === 'deck' || normalized === 'slides' || normalized === 'ppt' || normalized === 'presentation') {
     return 'ppt';
   }
   if (normalized === 'web-clone' || normalized === 'website') {
