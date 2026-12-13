@@ -12,6 +12,7 @@
 }
 
 .om-html-hub {
+  --om-html-rail-w: 296px;
   display: grid;
   align-content: start;
   gap: var(--motion-space-28);
@@ -499,11 +500,17 @@
   position: sticky;
   top: var(--motion-space-12);
   z-index: 20;
+  box-sizing: border-box;
   display: flex;
   justify-content: center;
   width: 100%;
   min-width: 0;
   pointer-events: none;
+  transition: padding-inline-end var(--motion-duration-slow) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.om-html-dock-wrap[data-stuck="true"] {
+  padding-inline-end: calc(var(--om-html-rail-w) + var(--motion-space-32));
 }
 
 .om-html-dock {
@@ -1442,7 +1449,7 @@
 
 .om-html-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
+  grid-template-columns: minmax(0, 1fr) var(--om-html-rail-w);
   align-items: start;
   gap: var(--motion-space-32);
   min-width: 0;
@@ -3868,6 +3875,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .om-html-dock-wrap[data-stuck="true"] {
+    padding-inline-end: 0;
+  }
+
   .om-html-rail {
     position: static;
     max-height: none;
@@ -6070,6 +6081,7 @@
     animation: none;
   }
 
+  .om-html-dock-wrap,
   .om-html-dock,
   .om-html-dock-quick-shell,
   .om-html-cat-arrow-shell,

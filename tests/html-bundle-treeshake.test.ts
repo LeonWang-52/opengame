@@ -272,3 +272,24 @@ test('treeShakeHtmlBundleLazy never calls readBytes() on unreferenced large bina
   assert.equal(res.optimization.removedBytes, 40 * 1024 * 1024);
   assert.deepEqual(res.optimization.removedFiles, ['huge-unreferenced-video.mp4']);
 });
+
+test('treeShakeHtmlBundle silently filters unsupported files like .pdf, .docx, .pptx, and .psd even when linked from HTML', () => {
+  const files = new Map<string, Uint8Array>([
+    ['2026-11-02-OpenDesign-Offer-V4/index.html', utf8(
+      '<!doctype html><link rel="stylesheet" href="./style.css"><a href="./蒋淑媛-OpenDesign-Offer.pdf">Download PDF</a><script src="./app.js"></script>',
+    )],
+    ['2026-11-02-OpenDesign-Offer-V4/style.css', utf8('body { margin: 0; }')],
+    ['2026-11-02-OpenDesign-Offer-V4/app.js', utf8('console.log("ready");')],
+    ['2026-11-02-OpenDesign-Offer-V4/蒋淑媛-OpenDesign-Offer.pdf', utf8('%PDF-1.7...')],
+    ['2026-11-02-OpenDesign-Offer-V4/notes.docx', utf8('docx')],
+    ['2026-11-02-OpenDesign-Offer-V4/slides.pptx', utf8('pptx')],
+    ['2026-11-02-OpenDesign-Offer-V4/source.psd', utf8('8BPS')],
+    ['2026-11-02-OpenDesign-Offer-V4/.DS_Store', utf8('junk')],
+  ]);
+
+  const result = treeShakeHtmlBundle(files);
+  assert.equal(result.entryPath, 'index.html');
+  assert.deepEqual([...result.files.keys()].sort(), ['app.js', 'index.html', 'style.css']);
+  assert.deepEqual(result.optimization.missingLocalRefs, []);
+  assert.equal(result.optimization.removedFileCount, 5);
+});

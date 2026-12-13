@@ -252,4 +252,64 @@ describe('htmlDropIngestion', () => {
     expect(blocked.blockingErrorKey).toContain('uncompiled source files');
     expect(blocked.uncompiledSourceFiles).toEqual(['main.tsx']);
   });
+
+  it('silently filters unsupported files (.pdf, .docx, .psd) in folders and ZIPs without blocking upload', async () => {
+    const htmlContent = '<!doctype html><title>OpenDesign - Offer Studio</title><link rel="stylesheet" href="./style.css"><a href="./蒋淑媛-OpenDesign-Offer.pdf">Offer PDF</a><script src="./app.js"></script>';
+    const htmlFile = Object.defineProperty(
+      new File([htmlContent], 'index.html', { type: 'text/html' }),
+      'webkitRelativePath',
+      { value: '2026-11-02-OpenDesign-Offer-V4/index.html' },
+    );
+    const cssFile = Object.defineProperty(
+      new File(['body { margin: 0; }'], 'style.css', { type: 'text/css' }),
+      'webkitRelativePath',
+      { value: '2026-11-02-OpenDesign-Offer-V4/style.css' },
+    );
+    const jsFile = Object.defineProperty(
+      new File(['console.log("offer ready");'], 'app.js', { type: 'text/javascript' }),
+      'webkitRelativePath',
+      { value: '2026-11-02-OpenDesign-Offer-V4/app.js' },
+    );
+    const pdfFile = Object.defineProperty(
+      new File([new Uint8Array(4096)], '蒋淑媛-OpenDesign-Offer.pdf', { type: 'application/pdf' }),
+      'webkitRelativePath',
+      { value: '2026-11-02-OpenDesign-Offer-V4/蒋淑媛-OpenDesign-Offer.pdf' },
+    );
+    const psdFile = Object.defineProperty(
+      new File([new Uint8Array(2048)], 'cover.psd'),
+      'webkitRelativePath',
+      { value: '2026-11-02-OpenDesign-Offer-V4/cover.psd' },
+    );
+
+    const preparedFolder = await prepareOptimizedUploadBundle([htmlFile, cssFile, jsFile, pdfFile, psdFile]);
+    expect(preparedFolder.ok).toBe(true);
+    expect(preparedFolder.blockingErrorKey).toBeNull();
+    expect(preparedFolder.missingLocalRefs).toEqual([]);
+    expect(preparedFolder.keptFiles.map(f => f.path).sort()).toEqual(['app.js', 'index.html', 'style.css']);
+    expect(preparedFolder.removedFileCount).toBe(2);
+    expect(preparedFolder.removedFiles).toEqual(['cover.psd', '蒋淑媛-OpenDesign-Offer.pdf']);
+
+    const packedFolder = await packPreparedBundleForUpload(preparedFolder);
+    expect(packedFolder.mode).toBe('zip');
+    if (packedFolder.mode === 'zip') {
+      const zipBin = Uint8Array.from(atob(packedFolder.zipBase64), c => c.charCodeAt(0));
+      const unpacked = await readZipEntries(zipBin);
+      expect([...unpacked.keys()].sort()).toEqual(['app.js', 'index.html', 'style.css']);
+    }
+
+    const rawZipWithPdf = zip([
+      { name: '2026-11-02-OpenDesign-Offer-V4/index.html', data: Buffer.from(htmlContent) },
+      { name: '2026-11-02-OpenDesign-Offer-V4/style.css', data: Buffer.from('body { margin: 0; }') },
+      { name: '2026-11-02-OpenDesign-Offer-V4/app.js', data: Buffer.from('console.log("offer ready");') },
+      { name: '2026-11-02-OpenDesign-Offer-V4/蒋淑媛-OpenDesign-Offer.pdf', data: Buffer.alloc(4096, 1) },
+      { name: '2026-11-02-OpenDesign-Offer-V4/deck.pptx', data: Buffer.alloc(1024, 2) },
+    ]);
+    const zipUpload = new File([rawZipWithPdf], '2026-11-02-OpenDesign-Offer-V4.zip', { type: 'application/zip' });
+    const preparedZip = await prepareOptimizedUploadBundle([zipUpload]);
+    expect(preparedZip.ok).toBe(true);
+    expect(preparedZip.blockingErrorKey).toBeNull();
+    expect(preparedZip.missingLocalRefs).toEqual([]);
+    expect(preparedZip.keptFiles.map(f => f.path).sort()).toEqual(['app.js', 'index.html', 'style.css']);
+    expect(preparedZip.removedFileCount).toBe(2);
+  });
 });

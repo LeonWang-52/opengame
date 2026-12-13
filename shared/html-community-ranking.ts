@@ -22,7 +22,7 @@ export const HTML_RANKING_WEIGHTS = Object.freeze({
   remix: 3.2,
   share: 2.2,
   negative: -4.5,
-  featuredBoost: 1.1,
+  featuredBoost: 0.35,
   inNetworkBonus: 0.45,
 });
 
@@ -42,12 +42,14 @@ export type HydratedUserContext = {
   bookmarkedIds: Set<string>;
   notInterestedIds: Set<string>;
   remixedIds: Set<string>;
+  viewedIds: Set<string>;
   categoryAffinity: Map<HtmlCommunityCategory, number>;
   topicAffinity: Map<string, number>;
   authorAffinity: Map<string, number>;
   negativeCategoryPenalty: Map<HtmlCommunityCategory, number>;
   negativeTopicPenalty: Map<string, number>;
   hasExplicitFollows: boolean;
+  personalizationAlpha: number;
   normAffinityMagnitude: number;
 };
 
@@ -67,6 +69,7 @@ export type ScoredCandidate = RetrievedCandidate & {
     pNegative: number;
   };
   baseScore: number;
+  negativePenalty: number;
   recommendReason: HtmlRecommendReason;
 };
 
@@ -74,15 +77,15 @@ const HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ACTION_STRENGTH: Record<HtmlUserEngagementAction, number> = {
-  view: 0.25,
-  dwell: 0.9,
-  like: 1.5,
-  reaction: 1.4,
-  bookmark: 1.8,
-  comment: 1.7,
-  share: 2.0,
-  remix: 2.6,
-  not_interested: 3.0,
+  view: 0.9,
+  dwell: 1.5,
+  like: 1.8,
+  reaction: 1.5,
+  bookmark: 2.0,
+  comment: 1.8,
+  share: 2.1,
+  remix: 2.8,
+  not_interested: 3.5,
 };
 
 function rotl32(value: number, shift: number): number {
@@ -168,21 +171,26 @@ export function hydrateRankingContext(
   const bookmarkedIds = new Set<string>(profile?.bookmarkedIds ?? []);
   const notInterestedIds = new Set<string>(profile?.notInterestedIds ?? []);
   const remixedIds = new Set<string>();
+  const viewedIds = new Set<string>();
 
   const categoryAffinity = new Map<HtmlCommunityCategory, number>();
   const topicAffinity = new Map<string, number>();
   const authorAffinity = new Map<string, number>();
   const negativeCategoryPenalty = new Map<HtmlCommunityCategory, number>();
   const negativeTopicPenalty = new Map<string, number>();
+  let positiveSignalMass = 0;
 
   for (const cat of followedCategories) {
     categoryAffinity.set(cat, (categoryAffinity.get(cat) ?? 0) + 2.4);
+    positiveSignalMass += 2.2;
   }
   for (const topic of followedTopics) {
     addMap(topicAffinity, topic, 2.2);
+    positiveSignalMass += 1.6;
   }
   for (const author of followedAuthors) {
     addMap(authorAffinity, author, 2.5);
+    positiveSignalMass += 2.0;
   }
 
   for (const studio of options.studioHints ?? []) {
@@ -191,6 +199,7 @@ export function hydrateRankingContext(
     else if (studio === 'deck' || studio === 'document') categoryAffinity.set('decks-reports', (categoryAffinity.get('decks-reports') ?? 0) + 0.8);
     else if (studio === 'visualization') categoryAffinity.set('tools-dashboards', (categoryAffinity.get('tools-dashboards') ?? 0) + 0.8);
     else if (studio === 'motion') categoryAffinity.set('motion-3d', (categoryAffinity.get('motion-3d') ?? 0) + 0.8);
+    positiveSignalMass += 0.6;
   }
 
   if (options.itemIndex) {
@@ -200,12 +209,14 @@ export function hydrateRankingContext(
       categoryAffinity.set(item.category, (categoryAffinity.get(item.category) ?? 0) + 0.9);
       for (const tag of item.tags) addMap(topicAffinity, tag.toLowerCase(), 0.7);
       addMap(authorAffinity, item.authorId, 0.8);
+      positiveSignalMass += 1.2;
     }
     for (const id of bookmarkedIds) {
       const item = options.itemIndex.get(id);
       if (!item) continue;
       categoryAffinity.set(item.category, (categoryAffinity.get(item.category) ?? 0) + 1.1);
       for (const tag of item.tags) addMap(topicAffinity, tag.toLowerCase(), 0.9);
+      positiveSignalMass += 1.4;
     }
     for (const id of notInterestedIds) {
       const item = options.itemIndex.get(id);
@@ -224,11 +235,15 @@ export function hydrateRankingContext(
       for (const tag of ev.tags) addMap(negativeTopicPenalty, tag.toLowerCase(), baseStrength * 0.85);
       continue;
     }
+    if (ev.action === 'view' || ev.action === 'dwell') {
+      viewedIds.add(ev.itemId);
+    }
     if (ev.action === 'remix') {
       remixedIds.add(ev.itemId);
     }
     const dwellFactor = ev.action === 'dwell' && ev.dwellMs ? Math.min(2.0, 0.6 + ev.dwellMs / 30_000) : 1;
     const weight = baseStrength * dwellFactor;
+    positiveSignalMass += weight;
     categoryAffinity.set(ev.category, (categoryAffinity.get(ev.category) ?? 0) + weight);
     for (const tag of ev.tags) addMap(topicAffinity, tag.toLowerCase(), weight * 0.8);
     addMap(authorAffinity, ev.authorId, weight * 0.75);
@@ -248,12 +263,14 @@ export function hydrateRankingContext(
     bookmarkedIds,
     notInterestedIds,
     remixedIds,
+    viewedIds,
     categoryAffinity,
     topicAffinity,
     authorAffinity,
     negativeCategoryPenalty,
     negativeTopicPenalty,
     hasExplicitFollows: followedCategories.size > 0 || followedTopics.size > 0 || followedAuthors.size > 0,
+    personalizationAlpha: clamp01(1 - Math.exp(-positiveSignalMass / 4.5)),
     normAffinityMagnitude: Math.sqrt(sqSum) || 1,
   };
 }
@@ -372,26 +389,34 @@ export function scoreCandidate(
   const negTopic = item.tags.reduce((acc, t) => acc + (ctx.negativeTopicPenalty.get(t.toLowerCase()) ?? 0), 0);
 
   const qualityPrior = clamp01(item.qualityScore / 100);
-  const views = Math.max(20, item.stats.views + item.stats.plays);
-  const likeRate = clamp01((item.stats.likes + Object.values(item.stats.reactions).reduce((a, b) => a + b, 0) * 0.5) / views);
-  const remixRate = clamp01(item.stats.remixes / views);
-  const shareRate = clamp01((item.stats.shares + item.stats.comments * 0.7) / views);
+  const views = Math.max(0, item.stats.views + item.stats.plays);
+  const reactionSum = Object.values(item.stats.reactions).reduce((a, b) => a + b, 0);
+  // Bayesian-smoothed rates prevent low-view synthetic templates from skewing pLike/pRemix.
+  const likeRate = clamp01((item.stats.likes + reactionSum * 0.5 + 12) / (views + 250));
+  const remixRate = clamp01((item.stats.remixes + 4) / (views + 250));
+  const shareRate = clamp01((item.stats.shares + item.stats.comments * 0.7 + 4) / (views + 250));
 
   const pClick = clamp01(
-    sigmoid(-0.8 + qualityPrior * 1.1 + similarityScore * 1.8 + Math.min(catAff, 4) * 0.35)
-    + queryMatchBonus(item, options.query),
+    sigmoid(
+      -0.8
+      + qualityPrior * 1.0
+      + similarityScore * 2.4
+      + Math.min(catAff, 6) * 0.55
+      + Math.min(topicAff, 6) * 0.3
+      + Math.min(authorAff, 5) * 0.35,
+    ) + queryMatchBonus(item, options.query),
   );
   const pDwell = clamp01(
-    sigmoid(-0.9 + qualityPrior * 1.0 + Math.min(catAff + topicAff * 0.4, 5) * 0.32),
+    sigmoid(-0.9 + qualityPrior * 0.95 + Math.min(catAff * 0.55 + topicAff * 0.42, 6) * 0.45),
   );
   const pLike = clamp01(
-    sigmoid(-1.2 + likeRate * 4.5 + Math.min(topicAff + authorAff, 5) * 0.3 + qualityPrior * 0.5),
+    sigmoid(-1.2 + likeRate * 4.5 + Math.min(topicAff * 0.42 + authorAff * 0.48, 6) * 0.4 + qualityPrior * 0.45),
   );
   const pRemix = item.allowRemix
-    ? clamp01(sigmoid(-1.35 + remixRate * 5.0 + Math.min(catAff * 0.35 + topicAff * 0.25, 4) * 0.35 + (item.sourceKind !== 'curated-game' ? 0.2 : 0)))
+    ? clamp01(sigmoid(-1.35 + remixRate * 5.0 + Math.min(catAff * 0.5 + topicAff * 0.4, 5) * 0.4))
     : 0.02;
   const pShare = clamp01(
-    sigmoid(-1.5 + shareRate * 4.8 + Math.min(authorAff, 4) * 0.3 + qualityPrior * 0.4),
+    sigmoid(-1.5 + shareRate * 4.8 + Math.min(authorAff, 5) * 0.45 + qualityPrior * 0.4),
   );
   const pNegative = clamp01(sigmoid(-2.4 + negCat * 0.9 + negTopic * 0.65) - (negCat === 0 && negTopic === 0 ? 0.08 : 0));
 
@@ -399,6 +424,8 @@ export function scoreCandidate(
   const freshnessBoost = 0.45 * Math.exp(-ageDays / 21);
   const featuredBoost = item.moderationStatus === 'featured' ? HTML_RANKING_WEIGHTS.featuredBoost : 0;
   const inNetworkBonus = retrievalSource === 'in_network' || retrievalSource === 'both' ? HTML_RANKING_WEIGHTS.inNetworkBonus : 0;
+  const affinityBonus = Math.min(2.4, catAff * 0.35 + topicAff * 0.25 + authorAff * 0.25);
+  const negativePenalty = HTML_RANKING_WEIGHTS.negative * pNegative;
 
   const baseScore =
     HTML_RANKING_WEIGHTS.click * pClick
@@ -406,10 +433,11 @@ export function scoreCandidate(
     + HTML_RANKING_WEIGHTS.like * pLike
     + HTML_RANKING_WEIGHTS.remix * pRemix
     + HTML_RANKING_WEIGHTS.share * pShare
-    + HTML_RANKING_WEIGHTS.negative * pNegative
+    + negativePenalty
     + featuredBoost
     + freshnessBoost
-    + inNetworkBonus;
+    + inNetworkBonus
+    + affinityBonus;
 
   let recommendReason: HtmlRecommendReason = 'fresh_discovery';
   if (ctx.followedAuthors.has(item.authorId)) {
@@ -422,6 +450,8 @@ export function scoreCandidate(
     recommendReason = 'similar_to_remixed';
   } else if ((ctx.likedIds.size > 0 || ctx.bookmarkedIds.size > 0) && similarityScore >= 0.18) {
     recommendReason = 'similar_to_liked';
+  } else if (ctx.viewedIds.size > 0 && !ctx.viewedIds.has(item.id) && (catAff >= 0.7 || similarityScore >= 0.16)) {
+    recommendReason = 'similar_to_viewed';
   } else if (item.moderationStatus === 'featured') {
     recommendReason = 'featured';
   } else if (item.stats.likes + item.stats.remixes * 2 >= 20) {
@@ -432,6 +462,7 @@ export function scoreCandidate(
     ...candidate,
     predictions: { pClick, pDwell, pLike, pRemix, pShare, pNegative },
     baseScore,
+    negativePenalty,
     recommendReason,
   };
 }
@@ -449,6 +480,8 @@ export function selectRankedFeed(
     limit: number;
     offset?: number;
     seed?: string;
+    hasQuery?: boolean;
+    singleCategory?: boolean;
     now?: number;
   },
 ): { items: HtmlCommunityItem[]; total: number; nextOffset: number | null } {
@@ -492,80 +525,127 @@ export function selectRankedFeed(
     };
   }
 
-  // 'for_you' and 'following': apply PostFusionMultiplier + xoshiro128** tie-break + anti-clump.
+  // 'for_you' and 'following': adaptive Explore -> Exploit with xoshiro128** + multi-bucket diversity.
   const rng = seedXoshiro128ss(options.seed?.trim() || `${ctx.viewerId}:default`);
-  const jittered = scored.map((entry) => {
-    const jitter = 1 + (rng() - 0.5) * 0.06;
-    const oonMultiplier = entry.retrievalSource === 'out_of_network' && ctx.hasExplicitFollows ? 0.88 : 1.0;
-    return {
-      entry,
-      oonMultiplier,
-      jitteredScore: entry.baseScore * oonMultiplier * jitter,
-    };
-  });
+  const alpha = ctx.personalizationAlpha;
+  const exploitWeight = options.hasQuery ? 0.95 : 0.32 + 0.68 * alpha;
+  const exploreSpan = options.hasQuery ? 0.15 : 2.8 * (1 - 0.78 * alpha);
 
-  // Sort by initial OON-adjusted score descending before iterative author-diversity & anti-clump selection.
-  jittered.sort((a, b) => b.jitteredScore - a.jitteredScore);
+  type JitteredCandidate = {
+    entry: ScoredCandidate;
+    oonMultiplier: number;
+    jitteredScore: number;
+  };
 
-  const pool = [...jittered];
+  const buckets = new Map<HtmlCommunityCategory, JitteredCandidate[]>();
+  let totalRemaining = 0;
+
+  for (const entry of scored) {
+    const positiveCore = Math.max(0.05, entry.baseScore - entry.negativePenalty);
+    const oonMultiplier = entry.retrievalSource === 'out_of_network' && ctx.hasExplicitFollows ? 0.86 : 1.0;
+    const seenMultiplier = ctx.viewedIds.has(entry.item.id) ? 0.72 : 1.0;
+    const exploreTerm = rng() * exploreSpan;
+    const scaledPositive = Math.max(0.05, positiveCore * exploitWeight + exploreTerm) * oonMultiplier * seenMultiplier;
+    const jitteredScore = scaledPositive + entry.negativePenalty * 1.4;
+
+    const arr = buckets.get(entry.item.category);
+    const candidate: JitteredCandidate = { entry, oonMultiplier, jitteredScore };
+    if (arr) arr.push(candidate);
+    else buckets.set(entry.item.category, [candidate]);
+    totalRemaining += 1;
+  }
+
+  const bucketOrder: HtmlCommunityCategory[] = [];
+  for (const [cat, arr] of buckets.entries()) {
+    arr.sort((a, b) => b.jitteredScore - a.jitteredScore);
+    bucketOrder.push(cat);
+  }
+
   const ordered: HtmlCommunityItem[] = [];
   const authorCounts = new Map<string, number>();
   const categoryCounts = new Map<HtmlCommunityCategory, number>();
-  const targetCount = Math.min(pool.length, offset + limit);
+  const targetCount = Math.min(totalRemaining, offset + limit);
 
-  while (ordered.length < targetCount && pool.length > 0) {
-    const windowSize = Math.min(pool.length, 160);
+  while (ordered.length < targetCount && totalRemaining > 0) {
     const prev1 = ordered[ordered.length - 1];
     const prev2 = ordered[ordered.length - 2];
     const sameCatStreak = Boolean(prev1 && prev2 && prev1.category === prev2.category);
 
-    let bestIdx = 0;
+    let bestBucketCat: HtmlCommunityCategory | null = null;
+    let bestBucketIdx = 0;
+    let bestCandidate: JitteredCandidate | null = null;
     let bestEffective = -Infinity;
     let bestMultiplier: PostFusionMultiplier = { authorDiversity: 1, oon: 1 };
 
-    for (let i = 0; i < windowSize; i++) {
-      const cand = pool[i]!;
-      const seenAuthor = authorCounts.get(cand.entry.item.authorId) ?? 0;
-      const authorDiversity = 0.14 + 0.86 * Math.pow(0.45, seenAuthor);
-      const seenCategory = categoryCounts.get(cand.entry.item.category) ?? 0;
-      const categoryDiversity = 0.65 + 0.35 * Math.pow(0.75, seenCategory);
-      const multiplier: PostFusionMultiplier = {
-        authorDiversity,
-        oon: cand.oonMultiplier,
-      };
+    // Multi-bucket frontier ensures every category participates without Top-48 starvation.
+    for (const cat of bucketOrder) {
+      const arr = buckets.get(cat);
+      if (!arr || arr.length === 0) continue;
+      const sliceLimit = Math.min(arr.length, 12);
+      for (let i = 0; i < sliceLimit; i++) {
+        const cand = arr[i]!;
+        const seenAuthor = authorCounts.get(cand.entry.item.authorId) ?? 0;
+        const authorDiversity = 0.14 + 0.86 * Math.pow(0.45, seenAuthor);
+        const multiplier: PostFusionMultiplier = {
+          authorDiversity,
+          oon: cand.oonMultiplier,
+        };
 
-      let antiClumpPenalty = categoryDiversity;
-      if (prev1 && prev1.authorId === cand.entry.item.authorId) antiClumpPenalty *= 0.45;
-      if (ordered.slice(-3).some(prev => prev.authorId === cand.entry.item.authorId)) {
-        antiClumpPenalty *= 0.35;
-      }
-      if (ordered.length < 12 && seenAuthor > 0) {
-        antiClumpPenalty *= 0.14;
-      }
-      if (sameCatStreak && prev1!.category === cand.entry.item.category) antiClumpPenalty *= 0.55;
+        const seenCategory = !options.singleCategory ? (categoryCounts.get(cand.entry.item.category) ?? 0) : 0;
+        let penalty = prev1 && prev1.authorId === cand.entry.item.authorId ? 0.35 : 1.0;
+        if (ordered.slice(-3).some(prev => prev.authorId === cand.entry.item.authorId)) {
+          penalty *= 0.35;
+        }
+        if (ordered.length < 12 && seenAuthor > 0) {
+          penalty *= !options.singleCategory && seenCategory === 0 && alpha < 0.35 ? 0.55 : 0.14;
+        }
+        if (!options.singleCategory) {
+          if (alpha < 0.35) {
+            const categoryDiversity = seenCategory === 0 ? 1.85 : 0.30 + 0.70 * Math.pow(0.50, seenCategory);
+            penalty *= categoryDiversity;
+            if (prev1 && prev1.category === cand.entry.item.category) penalty *= 0.35;
+            if (sameCatStreak && prev1!.category === cand.entry.item.category) penalty *= 0.20;
+          } else {
+            const categoryDiversity = 0.55 + 0.45 * Math.pow(0.75, seenCategory);
+            penalty *= categoryDiversity;
+            if (prev1 && prev1.category === cand.entry.item.category) penalty *= 0.82;
+            if (sameCatStreak && prev1!.category === cand.entry.item.category) penalty *= 0.45;
+          }
+        }
 
-      const effectiveScore = multiplier.authorDiversity * cand.jitteredScore * antiClumpPenalty;
-      if (effectiveScore > bestEffective) {
-        bestEffective = effectiveScore;
-        bestIdx = i;
-        bestMultiplier = multiplier;
+        const effectiveScore =
+          cand.jitteredScore >= 0
+            ? cand.jitteredScore * multiplier.authorDiversity * penalty
+            : cand.jitteredScore / Math.max(0.1, multiplier.authorDiversity * penalty);
+
+        if (effectiveScore > bestEffective) {
+          bestEffective = effectiveScore;
+          bestBucketCat = cat;
+          bestBucketIdx = i;
+          bestCandidate = cand;
+          bestMultiplier = multiplier;
+        }
       }
     }
 
-    const [chosen] = pool.splice(bestIdx, 1);
-    if (!chosen) break;
+    if (!bestCandidate || !bestBucketCat) break;
+    buckets.get(bestBucketCat)!.splice(bestBucketIdx, 1);
+    totalRemaining -= 1;
+
     authorCounts.set(
-      chosen.entry.item.authorId,
-      (authorCounts.get(chosen.entry.item.authorId) ?? 0) + 1,
+      bestCandidate.entry.item.authorId,
+      (authorCounts.get(bestCandidate.entry.item.authorId) ?? 0) + 1,
     );
     categoryCounts.set(
-      chosen.entry.item.category,
-      (categoryCounts.get(chosen.entry.item.category) ?? 0) + 1,
+      bestCandidate.entry.item.category,
+      (categoryCounts.get(bestCandidate.entry.item.category) ?? 0) + 1,
     );
     ordered.push({
-      ...chosen.entry.item,
-      recommendReason: chosen.entry.recommendReason,
-      rankingScore: Number((chosen.entry.baseScore * bestMultiplier.authorDiversity * bestMultiplier.oon).toFixed(4)),
+      ...bestCandidate.entry.item,
+      recommendReason: bestCandidate.entry.recommendReason,
+      rankingScore: Number(
+        (bestCandidate.entry.baseScore * bestMultiplier.authorDiversity * bestMultiplier.oon).toFixed(4),
+      ),
     });
   }
 
@@ -640,6 +720,8 @@ export function rankHtmlCommunityFeed(
     limit: options.limit ?? 24,
     offset: options.offset ?? 0,
     seed: options.seed,
+    hasQuery: Boolean(options.query?.trim()),
+    singleCategory: Boolean(options.category && options.category !== 'all'),
     now,
   });
 
@@ -660,18 +742,24 @@ export function computeHotHtmlItems(
 
   const scored = visible.map(item => {
     const ageDays = Math.max(0, (now - item.publishedAt) / DAY_MS);
-    const hasCover = Boolean(item.coverUrl && item.coverUrl.trim());
+    const hasCover = Boolean(item.coverUrl && item.coverUrl.trim()) || item.sourceKind === 'curated-game';
     const reactionCount = Object.values(item.stats.reactions).reduce((a, b) => a + b, 0);
-    const weeklyScore = computeTrendingScore(item, now);
+    const weeklyEngagement =
+      item.stats.likes * 0.9
+      + item.stats.remixes * 8
+      + item.stats.comments * 5
+      + item.stats.shares * 4
+      + reactionCount * 2
+      + (item.stats.views + item.stats.plays) * 0.02;
+    const weeklyScore = (weeklyEngagement / Math.pow(ageDays + 1.5, 1.35)) + item.qualityScore * 0.35;
     const monthlyEngagement =
-      item.stats.likes * 1.15
-      + item.stats.remixes * 6.5
-      + item.stats.shares * 3.5
-      + item.stats.comments * 2.5
-      + reactionCount * 1.4
-      + (item.stats.views + item.stats.plays) * 0.04;
-    const monthlyDecay = Math.pow(ageDays + 5, 0.35);
-    const monthlyScore = (monthlyEngagement / monthlyDecay) + item.qualityScore * 0.45;
+      item.stats.likes * 2.2
+      + item.stats.remixes * 10
+      + item.stats.shares * 4
+      + item.stats.comments * 3
+      + reactionCount * 1.5
+      + (item.stats.views + item.stats.plays) * 0.05;
+    const monthlyScore = (monthlyEngagement / Math.pow(ageDays + 14, 0.25)) + item.qualityScore * 0.2;
     const score = Math.round(isMonthly ? monthlyScore : weeklyScore);
     return {
       item,

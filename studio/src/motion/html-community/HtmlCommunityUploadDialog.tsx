@@ -1547,11 +1547,14 @@ export function HtmlCommunityUploadDialog({
                         type="button"
                         variant="plain"
                         className="om-html-cat-chip"
+                        data-category={cat.id}
                         data-active={active || undefined}
                         aria-pressed={active}
                         onClick={() => setCategory(cat.id)}
                       >
-                        <RemixIcon name={active ? visual.fillIcon : visual.lineIcon} size={15} />
+                        <span className="om-html-cat-icon" aria-hidden="true">
+                          <RemixIcon name={active ? visual.fillIcon : visual.lineIcon} size={14} />
+                        </span>
                         <span className="truncate">{t(cat.label)}</span>
                       </Button>
                     );

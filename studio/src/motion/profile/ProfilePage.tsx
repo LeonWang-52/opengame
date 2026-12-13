@@ -9,6 +9,7 @@ import {
   type HtmlCommunityCategory,
   type HtmlCommunityItem,
   type HtmlProfileCoverPreset,
+  type HtmlUserProfile,
   type HtmlUserProfileResponse,
 } from '../../../../shared/html-community';
 import { Menu, MenuItem, MenuSeparator } from '../../components/ui/Menu';
@@ -283,7 +284,16 @@ export function ProfilePage({
     if (patch.avatarUrl !== undefined) setAvatarFailed(false);
     try {
       const res = await htmlCommunityClient.updateProfile(patch);
-      setData(prev => (prev ? { ...prev, profile: res.profile } : prev));
+      setData(prev => {
+        if (!prev) return prev;
+        const mergedProfile: HtmlUserProfile = {
+          ...prev.profile,
+          ...res.profile,
+          ...(patch.coverPreset !== undefined && !res.profile.coverPreset ? { coverPreset: patch.coverPreset } : {}),
+          ...(patch.coverUrl !== undefined && !('coverUrl' in res.profile) ? { coverUrl: patch.coverUrl } : {}),
+        };
+        return { ...prev, profile: mergedProfile };
+      });
       onNotify?.(notifyText ?? t('Profile updated'), 'info');
     } catch (err) {
       if (prevProfile) {
@@ -450,7 +460,44 @@ export function ProfilePage({
                 onError={() => setCoverFailed(true)}
               />
             ) : (
-              <div className="om-profile-cover-mesh" aria-hidden="true" />
+              <div className="om-profile-cover-mesh" aria-hidden="true">
+                <svg
+                  className="om-profile-cover-svg"
+                  viewBox="0 0 1200 220"
+                  preserveAspectRatio="xMidYMid slice"
+                  aria-hidden="true"
+                >
+                  <g fill="none" stroke="var(--motion-yearend-arcade-white)" strokeOpacity="0.16" strokeWidth="1">
+                    <path d="M 0 185 Q 600 95 1200 185" />
+                    <path d="M 90 220 Q 600 122 1110 220" />
+                    <path d="M 220 220 Q 600 148 980 220" />
+                    <line x1="600" y1="108" x2="600" y2="220" />
+                    <line x1="600" y1="108" x2="220" y2="220" />
+                    <line x1="600" y1="108" x2="980" y2="220" />
+                    <line x1="600" y1="108" x2="410" y2="220" />
+                    <line x1="600" y1="108" x2="790" y2="220" />
+                  </g>
+                  <g fill="none" stroke="var(--motion-yearend-arcade-orchid-bright)" strokeOpacity="0.24" strokeWidth="1.2">
+                    <circle cx="960" cy="72" r="54" />
+                    <circle cx="960" cy="72" r="96" strokeOpacity="0.12" />
+                    <circle cx="240" cy="148" r="78" strokeOpacity="0.12" />
+                  </g>
+                  <g fill="var(--motion-yearend-arcade-white)">
+                    <circle cx="142" cy="46" r="1.6" fillOpacity="0.7" />
+                    <circle cx="268" cy="88" r="1.1" fillOpacity="0.45" />
+                    <circle cx="384" cy="36" r="1.4" fillOpacity="0.6" />
+                    <circle cx="512" cy="64" r="1" fillOpacity="0.4" />
+                    <circle cx="718" cy="44" r="1.5" fillOpacity="0.65" />
+                    <circle cx="846" cy="96" r="1.1" fillOpacity="0.45" />
+                    <circle cx="960" cy="72" r="2.2" fillOpacity="0.85" />
+                    <circle cx="1074" cy="48" r="1.4" fillOpacity="0.6" />
+                    <circle cx="1132" cy="112" r="1.2" fillOpacity="0.5" />
+                  </g>
+                </svg>
+                <span className="om-profile-cover-orb-a" />
+                <span className="om-profile-cover-orb-b" />
+                <span className="om-profile-cover-orb-c" />
+              </div>
             )}
 
             <div className="om-profile-cover-actions">
@@ -474,10 +521,15 @@ export function ProfilePage({
                 {HTML_PROFILE_COVER_PRESETS.map(preset => (
                   <MenuItem
                     key={preset}
-                    icon={<RemixIcon name={!effectiveCoverUrl && coverPreset === preset ? 'check-line' : 'palette-line'} size={14} />}
+                    icon={<span className="om-profile-preset-swatch" data-preset={preset} aria-hidden="true" />}
                     onClick={() => void saveProfileFields({ coverPreset: preset, coverUrl: null }, t('Cover updated'))}
                   >
-                    {t(COVER_PRESET_LABELS[preset])}
+                    <span className="flex items-center justify-between gap-3">
+                      <span>{t(COVER_PRESET_LABELS[preset])}</span>
+                      {!effectiveCoverUrl && coverPreset === preset && (
+                        <RemixIcon name="check-line" size={14} />
+                      )}
+                    </span>
                   </MenuItem>
                 ))}
                 {coverPickCandidates.length > 0 && (
@@ -640,10 +692,11 @@ export function ProfilePage({
                 >
                   <RemixIcon name="upload-2-fill" size={15} />
                   <span>{t('Upload & Publish HTML')}</span>
+                  <span className="om-html-free-badge">{t('FREE')}</span>
                 </Button>
                 <Button type="button" size="lg" variant="plain" className="om-profile-tonal-btn" onClick={onOpenHtmlCommunity}>
                   <RemixIcon name="apps-2-fill" size={15} />
-                  <span>{t('HTML Community')}</span>
+                  <span>{t('Community', undefined, 'home nav')}</span>
                 </Button>
               </div>
             </div>
@@ -1009,7 +1062,7 @@ export function ProfilePage({
               </span>
               <Button type="button" size="lg" variant="plain" className="om-profile-tonal-btn" onClick={onOpenHtmlCommunity}>
                 <RemixIcon name="apps-2-fill" size={15} />
-                <span>{t('HTML Community')}</span>
+                <span>{t('Community', undefined, 'home nav')}</span>
               </Button>
             </div>
           ) : (

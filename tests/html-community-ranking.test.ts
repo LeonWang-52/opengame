@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { loadSeededHtmlCommunityCatalog } from '../gateway/html-community-catalog.ts';
 import {
   isVisibleInPublicHtmlCommunity,
   type HtmlCommunityCategory,
@@ -368,4 +369,68 @@ test('selectRankedFeed surfaces 12 unique authors up front ahead of prolific rep
 
   const first12Authors = res.items.slice(0, 12).map(item => item.authorId);
   assert.equal(new Set(first12Authors).size, 12);
+});
+
+test('cold-start real catalog initializes randomly across diverse categories with no decks-reports dominance', async () => {
+  const corpus = await loadSeededHtmlCommunityCatalog();
+  const coldA = rankHtmlCommunityFeed(corpus, makeProfile(), {
+    sort: 'for_you',
+    limit: 21,
+    seed: 'cold-refresh-alpha',
+  });
+  const coldB = rankHtmlCommunityFeed(corpus, makeProfile(), {
+    sort: 'for_you',
+    limit: 21,
+    seed: 'cold-refresh-beta',
+  });
+  const coldA2 = rankHtmlCommunityFeed(corpus, makeProfile(), {
+    sort: 'for_you',
+    limit: 21,
+    seed: 'cold-refresh-alpha',
+  });
+
+  // Identical seeds stay deterministic; distinct refresh seeds shuffle initial discovery
+  assert.deepEqual(coldA.items.slice(0, 6).map(i => i.id), coldA2.items.slice(0, 6).map(i => i.id));
+  assert.notDeepEqual(coldA.items.slice(0, 6).map(i => i.id), coldB.items.slice(0, 6).map(i => i.id));
+
+  for (const run of [coldA, coldB]) {
+    const top6Cats = run.items.slice(0, 6).map(i => i.category);
+    assert.ok(new Set(top6Cats).size >= 3, `Expected >= 3 distinct categories in top 6, got: ${top6Cats.join(', ')}`);
+    const decksCount = top6Cats.filter(c => c === 'decks-reports').length;
+    assert.ok(decksCount <= 2, `Expected at most 2 decks-reports in top 6, got ${decksCount}`);
+  }
+});
+
+test('click history shifts subsequent refresh toward viewed category while keeping exploration diversity', async () => {
+  const corpus = await loadSeededHtmlCommunityCatalog();
+  const now = Date.now();
+  const gameItems = corpus.filter(item => item.category === 'games').slice(0, 4);
+  assert.ok(gameItems.length >= 3);
+
+  const clickedIds = gameItems.slice(0, 3).map(i => i.id);
+  const profileAfterClicks = makeProfile({
+    engagements: clickedIds.map((itemId, idx) => ({
+      itemId,
+      category: 'games',
+      tags: gameItems[idx]!.tags,
+      authorId: gameItems[idx]!.authorId,
+      action: 'view',
+      at: now - (idx + 1) * 1000,
+    })),
+  });
+
+  const refreshed = rankHtmlCommunityFeed(corpus, profileAfterClicks, {
+    sort: 'for_you',
+    limit: 21,
+    seed: 'after-clicks-refresh-seed',
+    now,
+  });
+
+  const top6 = refreshed.items.slice(0, 6);
+  const unseenGamesInTop6 = top6.filter(item => item.category === 'games' && !clickedIds.includes(item.id));
+  const nonGamesInTop6 = top6.filter(item => item.category !== 'games');
+
+  assert.ok(unseenGamesInTop6.length >= 2, `Expected >= 2 unseen games in top 6 after clicking games, got ${unseenGamesInTop6.length}`);
+  assert.ok(nonGamesInTop6.length >= 1, 'Expected at least 1 non-games exploration slot in top 6');
+  assert.equal(unseenGamesInTop6[0]!.recommendReason, 'similar_to_viewed');
 });

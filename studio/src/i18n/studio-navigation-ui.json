@@ -482,7 +482,8 @@
     "Documentation": "文档",
     "Become a Partner": "成为合伙人",
     "Native 8K game characters with real layer split & clean Alpha": "游戏角色原生 8K 直出，真实拆层、Alpha透明底",
-    "A countdown video for our seasonal sale": "做一支大促倒计时视频"
+    "A countdown video for our seasonal sale": "做一支大促倒计时视频",
+    "Showcase (home nav)": "作品画廊"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -967,7 +968,8 @@
     "Documentation": "ドキュメント",
     "Become a Partner": "パートナーになる",
     "Native 8K game characters with real layer split & clean Alpha": "ゲームキャラをネイティブ8K直出し、リアルなレイヤー分割と透過Alpha背景",
-    "A countdown video for our seasonal sale": "季節セールのカウントダウン動画"
+    "A countdown video for our seasonal sale": "季節セールのカウントダウン動画",
+    "Showcase (home nav)": "ショーケース"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1452,7 +1454,8 @@
     "Documentation": "문서",
     "Become a Partner": "파트너 되기",
     "Native 8K game characters with real layer split & clean Alpha": "게임 캐릭터 네이티브 8K 출력, 실제 레이어 분리·깔끔한 Alpha 투명 배경",
-    "A countdown video for our seasonal sale": "시즌 세일 카운트다운 영상"
+    "A countdown video for our seasonal sale": "시즌 세일 카운트다운 영상",
+    "Showcase (home nav)": "쇼케이스"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1937,7 +1940,8 @@
     "Documentation": "Dokumentation",
     "Become a Partner": "Partner werden",
     "Native 8K game characters with real layer split & clean Alpha": "Native 8K-Spielcharaktere mit echter Ebenentrennung & sauberem Alpha-Hintergrund",
-    "A countdown video for our seasonal sale": "Ein Countdown-Video für unseren Saisonsale"
+    "A countdown video for our seasonal sale": "Ein Countdown-Video für unseren Saisonsale",
+    "Showcase (home nav)": "Showcase"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2422,7 +2426,8 @@
     "Documentation": "Documentation",
     "Become a Partner": "Devenir partenaire",
     "Native 8K game characters with real layer split & clean Alpha": "Personnages de jeu en 8K natif, calques réels séparés et fond Alpha propre",
-    "A countdown video for our seasonal sale": "Une vidéo compte à rebours pour nos soldes"
+    "A countdown video for our seasonal sale": "Une vidéo compte à rebours pour nos soldes",
+    "Showcase (home nav)": "Vitrine"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2907,7 +2912,8 @@
     "Documentation": "Документация",
     "Become a Partner": "Стать партнёром",
     "Native 8K game characters with real layer split & clean Alpha": "Игровые персонажи в нативном 8K, разделение на слои и чистый Alpha-фон",
-    "A countdown video for our seasonal sale": "Видео с обратным отсчётом для сезонной распродажи"
+    "A countdown video for our seasonal sale": "Видео с обратным отсчётом для сезонной распродажи",
+    "Showcase (home nav)": "Витрина"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3392,7 +3398,8 @@
     "Documentation": "Documentación",
     "Become a Partner": "Hazte socio",
     "Native 8K game characters with real layer split & clean Alpha": "Personajes de juego en 8K nativo, capas reales y fondo Alpha limpio",
-    "A countdown video for our seasonal sale": "Un vídeo de cuenta atrás para nuestra venta de temporada"
+    "A countdown video for our seasonal sale": "Un vídeo de cuenta atrás para nuestra venta de temporada",
+    "Showcase (home nav)": "Galería"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3877,7 +3884,8 @@
     "Documentation": "Documentação",
     "Become a Partner": "Torne-se parceiro",
     "Native 8K game characters with real layer split & clean Alpha": "Personagens de jogo em 8K nativo, camadas reais e fundo Alpha limpo",
-    "A countdown video for our seasonal sale": "Um vídeo de contagem regressiva para nossa liquidação"
+    "A countdown video for our seasonal sale": "Um vídeo de contagem regressiva para nossa liquidação",
+    "Showcase (home nav)": "Vitrine"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -4362,7 +4370,8 @@
     "Documentation": "Documentazione",
     "Become a Partner": "Diventa partner",
     "Native 8K game characters with real layer split & clean Alpha": "Personaggi di gioco in 8K nativo, livelli reali separati e sfondo Alpha pulito",
-    "A countdown video for our seasonal sale": "Un video conto alla rovescia per i nostri saldi"
+    "A countdown video for our seasonal sale": "Un video conto alla rovescia per i nostri saldi",
+    "Showcase (home nav)": "Vetrina"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4847,6 +4856,7 @@
     "Documentation": "Belgeler",
     "Become a Partner": "İş ortağı olun",
     "Native 8K game characters with real layer split & clean Alpha": "Doğal 8K oyun karakterleri, gerçek katman ayrımı ve temiz Alpha şeffaf arka plan",
-    "A countdown video for our seasonal sale": "Sezon indirimimiz için geri sayım videosu"
+    "A countdown video for our seasonal sale": "Sezon indirimimiz için geri sayım videosu",
+    "Showcase (home nav)": "Vitrin"
   }
 }

@@ -190,6 +190,66 @@ test('stageHtmlUpload validates ZIP extraction, multi-file bundles, and rejects 
   );
 });
 
+test('stageHtmlUpload silently filters unsupported files (.pdf, .docx, .pptx, .psd) across files, zipBase64, and sourcePath folders', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'html-comm-filter-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const service = new HtmlCommunityService(dir, {
+    webPublishService: createMockWebPublishService(dir),
+  });
+
+  const html = Buffer.from(
+    '<!doctype html><title>OpenDesign Offer</title><link rel="stylesheet" href="./style.css"><a href="./蒋淑媛-OpenDesign-Offer.pdf">Offer PDF</a><script src="./app.js"></script>',
+  );
+  const css = Buffer.from('body { margin: 0; }');
+  const js = Buffer.from('console.log("ok");');
+  const pdf = Buffer.from('%PDF-1.7 fake offer pdf');
+
+  // 1. files[] upload with unsupported .pdf/.docx/.psd
+  const filesRes = await service.stageHtmlUpload({
+    files: [
+      { path: '2026-11-02-OpenDesign-Offer-V4/index.html', contentBase64: html.toString('base64') },
+      { path: '2026-11-02-OpenDesign-Offer-V4/style.css', contentBase64: css.toString('base64') },
+      { path: '2026-11-02-OpenDesign-Offer-V4/app.js', contentBase64: js.toString('base64') },
+      { path: '2026-11-02-OpenDesign-Offer-V4/蒋淑媛-OpenDesign-Offer.pdf', contentBase64: pdf.toString('base64') },
+      { path: '2026-11-02-OpenDesign-Offer-V4/deck.pptx', contentBase64: Buffer.from('pptx').toString('base64') },
+      { path: '2026-11-02-OpenDesign-Offer-V4/layout.psd', contentBase64: Buffer.from('8BPS').toString('base64') },
+    ],
+  });
+  assert.equal(filesRes.entryPath, 'index.html');
+  assert.equal(filesRes.fileCount, 3);
+  assert.equal(filesRes.optimization?.removedFileCount, 3);
+  assert.equal(await service.readStagedPreviewFile(filesRes.uploadId, '蒋淑媛-OpenDesign-Offer.pdf'), null);
+
+  // 2. zipBase64 upload with .pdf + .docx
+  const zipRes = await service.stageHtmlUpload({
+    zipBase64: zip([
+      { name: '2026-11-02-OpenDesign-Offer-V4/index.html', data: html },
+      { name: '2026-11-02-OpenDesign-Offer-V4/style.css', data: css },
+      { name: '2026-11-02-OpenDesign-Offer-V4/app.js', data: js },
+      { name: '2026-11-02-OpenDesign-Offer-V4/蒋淑媛-OpenDesign-Offer.pdf', data: pdf },
+      { name: '2026-11-02-OpenDesign-Offer-V4/notes.docx', data: Buffer.from('docx') },
+    ]).toString('base64'),
+  });
+  assert.equal(zipRes.entryPath, 'index.html');
+  assert.equal(zipRes.fileCount, 3);
+  assert.equal(zipRes.optimization?.removedFileCount, 2);
+
+  // 3. Local sourcePath directory with .pdf + .psd
+  const folder = path.join(dir, '2026-11-02-OpenDesign-Offer-V4');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'index.html'), html);
+  await writeFile(path.join(folder, 'style.css'), css);
+  await writeFile(path.join(folder, 'app.js'), js);
+  await writeFile(path.join(folder, '蒋淑媛-OpenDesign-Offer.pdf'), pdf);
+  await writeFile(path.join(folder, 'source.psd'), '8BPS');
+
+  const dirRes = await service.stageHtmlUpload({ sourcePath: folder });
+  assert.equal(dirRes.entryPath, 'index.html');
+  assert.equal(dirRes.fileCount, 3);
+  assert.equal(dirRes.optimization?.removedFileCount, 2);
+});
+
 test('cloud deploy + pending moderation gating + approve/reject + withdraw + profile snapshot', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'html-comm-mod-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -20,7 +20,7 @@ import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
 import { HtmlActiveFilterBar, HtmlCommunityDock } from './HtmlCommunityDock';
 import { HtmlCommunityUploadDialog } from './HtmlCommunityUploadDialog';
 import { HtmlItemThumb, hasRichHtmlVisual, resolveHtmlCoverSrc } from './HtmlItemThumb';
-import { htmlCommunityClient, localizeHtmlItem } from './htmlCommunityClient';
+import { htmlCommunityClient, createHtmlFeedSessionSeed, localizeHtmlItem } from './htmlCommunityClient';
 import { buildHtmlCommunityMcpSnippets, type HtmlMcpTabId } from './htmlCommunityMcp';
 import {
   assignUniquePixelAvatars,
@@ -93,6 +93,8 @@ const REASON_META: Partial<Record<HtmlRecommendReason, { label: string; icon: st
   followed_topic: { label: 'Topic match', icon: 'fire-line' },
   followed_author: { label: 'Followed creator', icon: 'user-3-line' },
   similar_to_remixed: { label: 'Similar to your remixes', icon: 'sparkling-fill' },
+  similar_to_liked: { label: 'Based on your likes', icon: 'thumb-up-line' },
+  similar_to_viewed: { label: 'Based on your recent views', icon: 'eye-line' },
 };
 
 export function HtmlCommunityPage({
@@ -145,6 +147,7 @@ export function HtmlCommunityPage({
   const loadingMoreRef = useRef(false);
   const inFlightCursorRef = useRef<string | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [feedSessionSeed] = useState(() => createHtmlFeedSessionSeed());
 
   useEffect(() => {
     setDetailIdState(initialItemId ?? null);
@@ -185,6 +188,7 @@ export function HtmlCommunityPage({
         query: debouncedQuery || undefined,
         limit: HTML_FEED_PAGE_SIZE,
         cursor,
+        seed: feedSessionSeed,
       });
       if (requestSeqRef.current !== seq) return;
       setFeed(res);
@@ -206,7 +210,7 @@ export function HtmlCommunityPage({
         inFlightCursorRef.current = null;
       }
     }
-  }, [sort, category, topic, debouncedQuery]);
+  }, [sort, category, topic, debouncedQuery, feedSessionSeed]);
 
   useEffect(() => {
     void loadFeed(null);

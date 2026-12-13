@@ -79,6 +79,7 @@ export type HtmlRecommendReason =
   | 'followed_author'
   | 'similar_to_remixed'
   | 'similar_to_liked'
+  | 'similar_to_viewed'
   | 'featured'
   | 'trending'
   | 'fresh_discovery';

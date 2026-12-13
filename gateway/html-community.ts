@@ -117,6 +117,7 @@ function normalizeProfileMediaUrl(raw: unknown): string | null | undefined {
     clean.startsWith('/motion-api/html-community/media/')
     || clean.startsWith('/motion-api/html-community/pub-asset/')
     || clean.startsWith('/motion-api/games/')
+    || ((clean.startsWith('/src/') || clean.startsWith('/assets/')) && !clean.includes('..'))
     || /^https:\/\/[^\s]+$/i.test(clean)
   ) {
     return clean;

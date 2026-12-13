@@ -691,7 +691,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (navPage.assets && !navSettings && !navTemplatesPage) return t('Library');
     if (navPage.modelHub) return t('Model Hub');
     if (navPage.modelOverview) return t('Models');
-    if (navCurrentPage === 'html-community') return t('HTML Community');
+    if (navCurrentPage === 'html-community') return t('Community', undefined, 'home nav');
     if (navCurrentPage === 'profile') return t('My Profile');
     if (navCurrentPage === 'explore') return t('Explore');
     if (navCurrentPage === 'mcp') return 'MCP';

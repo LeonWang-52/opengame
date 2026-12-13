@@ -235,6 +235,9 @@ export function HtmlCommunityDock({
       <div
         className="om-html-dock-wrap"
         data-stuck={stuck || undefined}
+        onTransitionEnd={e => {
+          if (e.target === e.currentTarget) syncRailMetrics(false);
+        }}
       >
         <div ref={dockRef} className="om-html-dock">
           <div
@@ -274,13 +277,16 @@ export function HtmlCommunityDock({
                 type="button"
                 variant="plain"
                 className="om-html-cat-chip"
+                data-category="all"
                 data-active={category === 'all' || undefined}
                 onClick={() => {
                   setSortOpen(false);
                   onSelectCategory('all');
                 }}
               >
-                <RemixIcon name="apps-2-line" size={14} />
+                <span className="om-html-cat-icon" aria-hidden="true">
+                  <RemixIcon name="apps-2-line" size={14} />
+                </span>
                 <span>{t('All')}</span>
               </Button>
               {HTML_COMMUNITY_CATEGORY_META.map(cat => {
@@ -444,6 +450,7 @@ export function HtmlCommunityDock({
                 >
                   <RemixIcon name="upload-2-line" size={14} />
                   <span>{t('Upload')}</span>
+                  <span className="om-html-free-badge">{t('FREE')}</span>
                 </Button>
                 <IconButton
                   type="button"

@@ -1377,7 +1377,7 @@ export function AppSidebar({
                 <span className="om-app-sidebar-item-icon" aria-hidden="true">
                   <RemixIcon name="code-s-slash-line" size={16} />
                 </span>
-                <span className="om-app-sidebar-item-label">{t('HTML Hub')}</span>
+                <span className="om-app-sidebar-item-label">{t('Community', undefined, 'home nav')}</span>
               </Button>
             <Button
               variant="plain"

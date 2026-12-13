@@ -255,10 +255,10 @@ export function HomeTopNav({
         )}
         <span className="om-home-topnav-divider" aria-hidden="true" />
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onHtmlCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'html_community'); onOpenPage('html-community'); }}>
-          {t('HTML Hub')}
+          {t('Community', undefined, 'home nav')}
         </Button>
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={isOnCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'community'); writeWorkspaceHistory(communityTarget()); }}>
-          {t('Community', undefined, 'home nav')}
+          {t('Showcase', undefined, 'home nav')}
         </Button>
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onMcp ? 'page' : undefined} onClick={() => { click('nav_mcp', 'mcp'); onOpenPage('mcp'); }}>
           MCP

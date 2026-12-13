@@ -30,6 +30,12 @@ export function getHtmlVisitorSeed(): string {
   }
 }
 
+export function createHtmlFeedSessionSeed(): string {
+  const base = getHtmlVisitorSeed();
+  if (typeof window === 'undefined') return base;
+  return `${base}:s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export class HtmlCommunityApiError extends Error {
   status: number;
   code: string;
