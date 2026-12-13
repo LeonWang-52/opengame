@@ -10,7 +10,7 @@
 5. **Private by Default**: Omit `visibility` (defaults to `'private'`). Only set `visibility: 'public'` for intentionally public player cards/ghosts.
 6. **Zero Credential Forms**: NEVER render `<input type="password">` or custom email/password forms inside game HTML/JS. Always delegate authentication to `cloud.auth.signIn()`.
 7. **Plain-Text Summaries**: Keep `summary` plain text (`<= 120` chars, zero HTML tags), e.g. `"Level 5 · 420 coins"`.
-8. **Silent Degradation**: When exported to third-party portals (Playgama, Poki, WeChat/Douyin) or when offline/quota-limited, `createCloudClient()` automatically falls back to local storage with zero external HTTP calls and zero thrown errors.
+8. **Silent Degradation**: Restricted hosts and preview use local storage only. An official share may retry failed network requests. Inspect the result before showing a cloud confirmation.
 
 ---
 
@@ -19,65 +19,69 @@
 ```ts
 import { createCloudClient } from '@opendesignai/game-sdk/cloud';
 
-const cloud = createCloudClient({
-  // Automatically reads window.__OPENGAME_RUNTIME_CONFIG__ in OpenDesign share & preview
-  analytics: sdk.analytics, // Auto-binds identity.user_id on login/logout without resetting anonymous_id
-});
+import type { GameBridgeAnalytics } from '@opendesignai/game-sdk/analytics';
 
-const player = await cloud.auth.ready(); // Zero server writes for bounce traffic (Lazy Guest)
-const save = await cloud.storage.getJson('progress', { level: 1, coins: 0, bestScore: 0 });
+// The official shell injects gameId, runtimeOrigin and shellBridge via
+// window.__OPENGAME_RUNTIME_CONFIG__. Never hard-code a project slug or account token.
+const sdk = (globalThis as { OpenDesignGameSDK?: { analytics?: GameBridgeAnalytics } }).OpenDesignGameSDK;
+const cloud = createCloudClient({ analytics: sdk?.analytics });
+const emptySave = () => ({ bestScore: 0 });
+const player = await cloud.auth.ready();
+const save = await cloud.storage.getJson('progress', emptySave());
 
-cloud.auth.onAuthChange((nextPlayer) => {
-  updateAccountBadge(nextPlayer);
-});
-
-// Wire to an optional in-game "Save to Cloud" button (NEVER block boot)
-async function onClickSyncButton() {
-  const res = await cloud.auth.signIn();
-  if (res.ok && res.data) {
-    const latest = await cloud.storage.getJson('progress', save);
-    applyLoadedState(latest);
+// Replace all in-memory game state on identity changes, including shell button actions.
+cloud.auth.onAuthChange(async (nextPlayer) => {
+  const next = await cloud.storage.getJson('progress', emptySave());
+  if (cloud.auth.getPlayer()?.playerId === nextPlayer?.playerId) {
+    updateAccountBadge(nextPlayer);
+    applyLoadedState(next);
   }
+});
+
+async function onClickSyncButton() {
+  const result = await cloud.auth.signIn();
+  if (!result.ok) showSyncError(result.code);
 }
 
-// Wire to optional sign-out button (keeps cloud save intact, clears local shared-device state)
 async function onClickSignOut() {
-  await cloud.auth.signOut();
-  resetToFreshGuestSession();
+  const result = await cloud.auth.signOut();
+  if (!result.ok) {
+    // UNSYNCED_PROGRESS leaves the current account active. Retry after reconnecting.
+    showSyncError(result.code);
+  }
 }
 ```
 
 ---
 
-## Paradigm 2: Cross-Device Cloud Save + Smart Conflict Auto-Merge
+## Paradigm 2: Cross-Device Cloud Save and Game-Defined Conflicts
 
 ```ts
-// Handle both guest->registered merge and multi-device 409 CAS conflicts cleanly
-cloud.auth.onMergeConflict(({ cloud: cloudSnap, guest: localSnap }) => {
-  const c = (cloudSnap.progress?.value as { level?: number; coins?: number; unlocked?: string[] }) ?? {};
-  const g = (localSnap.progress?.value as { level?: number; coins?: number; unlocked?: string[] }) ?? {};
-
-  // Auto-merge when progress is strictly comparable (highest level/coins, union of unlocks)
-  return {
-    strategy: 'custom_merge',
-    entries: {
-      progress: {
-        level: Math.max(c.level ?? 1, g.level ?? 1),
-        coins: Math.max(c.coins ?? 0, g.coins ?? 0),
-        unlocked: Array.from(new Set([...(c.unlocked ?? []), ...(g.unlocked ?? [])])),
-      },
-    },
-  };
-  // Return null/undefined ONLY for mutually exclusive story branches so platform shows the 2-slot picker
+// This game has a single monotonic high score. Never apply this rule to
+// spendable balances, mutually exclusive story branches or unknown schemas.
+cloud.auth.onMergeConflict(({ cloud: remote, guest: local }) => {
+  const a = remote.progress?.value as { bestScore?: unknown } | undefined;
+  const b = local.progress?.value as { bestScore?: unknown } | undefined;
+  if (Object.keys(remote).length !== 1 || Object.keys(local).length !== 1 ||
+      !a || !b || Object.keys(a).length !== 1 || Object.keys(b).length !== 1 ||
+      typeof a.bestScore !== 'number' || typeof b.bestScore !== 'number') {
+    return null; // Ask the host to choose. Unresolved local writes stay pending.
+  }
+  return { strategy: a.bestScore >= b.bestScore ? 'keep_cloud' : 'keep_guest' };
 });
 
-// Save at discrete checkpoints (1.5s built-in debounce + automatic pagehide flush)
-async function onLevelComplete(state: { level: number; coins: number; unlocked: string[] }) {
-  await cloud.storage.setJson('progress', state, {
-    summary: `Level ${state.level} · ${state.coins} coins`,
+async function onRoundComplete(bestScore: number) {
+  const result = await cloud.storage.setJson('progress', { bestScore }, {
+    summary: `Best score ${bestScore}`,
+    immediate: true,
   });
+  if (!result.ok || result.provider !== 'opengame-runtime' || result.data?.version === undefined) {
+    showSyncError(result.code);
+  }
 }
 ```
+
+Default writes are debounced. A queued write does not confirm server persistence. Use `immediate: true` for a checkpoint requiring acknowledgement. Call `cloud.dispose()` when tearing down the game.
 
 ---
 
@@ -85,10 +89,10 @@ async function onLevelComplete(state: { level: number; coins: number; unlocked: 
 
 ```ts
 // 1. Emit flat primitive custom events (snake_case <= 48 chars, <= 16 primitive keys)
-sdk.analytics.track('weapon_selected', { weapon_id: 'plasma_bow', stage: 3 });
+sdk?.analytics?.track('weapon_selected', { weapon_id: 'plasma_bow', stage: 3 });
 
 // 2. Emit genre-agnostic funnel steps (stepIndex: integer 1..100)
-sdk.analytics.trackFunnel('level_progression', 1, 'stage_1_clear', { attempts: 2 });
+sdk?.analytics?.trackFunnel('level_progression', 1, 'stage_1_clear', { attempts: 2 });
 
 // 3. Declarative metric JSON stored in game metadata (hard cap: <= 10 metrics per game)
 // Allowed chartType: 'line' | 'funnel' | 'pie'

@@ -117,3 +117,11 @@ test('CLD004 blocks VibeScamming password inputs and external credential form ta
   assert.equal(cld004.length, 4);
   assert.equal(res.stats.phishingSignals, 4);
 });
+
+test('offline storage is exempt from cloud write restrictions while password forms stay blocked', () => {
+  const moduleSources = new Map([['main.js', 'function update() { storage.setJson(key, pos); }']]);
+  assert.equal(lintGameCloudSafety({ moduleSources, cloudStorageEnabled: false }).passed, true);
+  assert.equal(lintGameCloudSafety({ moduleSources, cloudStorageEnabled: true }).passed, false);
+  const unsafe = lintGameCloudSafety({ moduleSources, cloudStorageEnabled: false, indexHtml: '<input type="password">' });
+  assert.deepEqual(unsafe.diagnostics.map((d) => d.code), ['CLD004']);
+});

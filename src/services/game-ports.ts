@@ -1,7 +1,7 @@
 import type { GameAdsManifest } from '../../packages/opengame-sdk/src/modules/ads/types.ts';
 import { hasScope, type AuthContext } from '../contracts/auth.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
-import type { GameGenre, GameStyle } from '../../shared/game-contract.ts';
+import type { GameCloudCapabilities, GameGenre, GameStyle } from '../../shared/game-contract.ts';
 import type {
   HostedTemplateLoadPhase,
   HostedTemplateLoadStatus,
@@ -33,6 +33,7 @@ export interface GamePlayEntryResolution {
   readonly title?: string;
   readonly multiplayer?: boolean;
   readonly playableAd?: boolean;
+  readonly cloud?: GameCloudCapabilities;
   readonly ads?: GameAdsManifest;
   readonly externalUrl?: string;
   readonly embeddable?: boolean;
@@ -144,6 +145,7 @@ export interface GameTemplateCatalogPort {
 }
 
 export interface GameProjectRecord {
+  readonly cloud?: GameCloudCapabilities;
   readonly playableAd?: boolean;
   readonly ads?: GameAdsManifest;
   readonly controls?: string;

@@ -3967,7 +3967,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     origin: shareOrigin.origin,
     retire: fleetRetireWorkspace(),
     cloudTracking,
-    ...(config.GAME_RUNTIME_ORIGIN
+    ...(config.GAME_RUNTIME_ORIGIN && config.OG_RT_INTERNAL_TOKEN
       ? {
           runtimeOrigin: config.GAME_RUNTIME_ORIGIN,
           shellOrigin: appOriginUrl.origin,
@@ -4374,7 +4374,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     } else if (c.req.path.startsWith('/share/game/')) {
       if (!shareHost || !publication) return c.notFound();
     } else if (c.req.path.startsWith('/play/')) {
-      if (!publication) return c.notFound();
+      if (!publication || normalizeHostForOrigin(resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS), appOriginUrl) !== appOriginUrl.host.toLowerCase()) return c.notFound();
     } else if (c.req.path === GAME_RUNTIME_ANALYTICS_RELAY_PATH) {
       if (!shareHost || !gameRuntimeAnalytics) return c.notFound();
     } else if (shareHost && shareOrigin.host !== appOriginUrl.host && shareOrigin.host !== previewOriginUrl?.host) {
@@ -4407,7 +4407,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       publicPreviewRoutes('game', publication, appOriginUrl.origin, {
         ...sharePreviewTrackingOptions,
         analyticsEndpoint: gameRuntimeAnalytics?.relayUrl,
-        runtimeOrigin: config.GAME_RUNTIME_ORIGIN,
+        runtimeOrigin: config.GAME_RUNTIME_ORIGIN && config.OG_RT_INTERNAL_TOKEN ? appOriginUrl.origin : undefined,
       }),
     );
     app.route(
@@ -4416,6 +4416,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
         shareOrigin: shareOrigin.origin,
         appOrigin: appOriginUrl.origin,
         runtimeOrigin: config.GAME_RUNTIME_ORIGIN,
+        internalToken: config.OG_RT_INTERNAL_TOKEN,
+        rateLimiter: requestRateLimiter,
+        trustProxyHops: config.TRUST_PROXY_HOPS,
+        auth: authMiddleware,
       }),
     );
   }

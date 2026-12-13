@@ -110,6 +110,7 @@ export const workflowRegistry = {
       start: 'skills/openmotion-game/SKILL.md',
       provenance: 'skills/openmotion-game/PROVENANCE.md',
       sdk: 'skills/openmotion-game/references/game-sdk.md',
+      cloud: 'skills/openmotion-game/references/game-cloud-sdk.md',
       brief: 'skills/openmotion-game/references/game-brief.md',
       gates: 'skills/openmotion-game/references/game-gates.md',
       controls: 'skills/openmotion-game/references/game-3c-modules.md',

@@ -8,6 +8,7 @@
  * 3. Simulate a branch merge conflict modal
  * 4. Capture and stream preview-only custom metrics (`environment: 'preview'`)
  */
+import { generateLocalId } from './sanitize.ts';
 import type { SdkResult } from '../core/types.ts';
 import type {
   CloudSaveSnapshotEntry,
@@ -52,6 +53,7 @@ export interface PreviewSelfCheckController extends PreviewSelfCheckBridge {
   /** Read/write isolated in-memory saves for the currently active preview persona. */
   getPersonaSave<T>(key: string, fallback: T): T;
   setPersonaSave(key: string, value: unknown): void;
+  removePersonaSave(key: string): void;
   getAllPersonaSaves(): Record<string, unknown>;
   reset(): void;
 }
@@ -108,16 +110,21 @@ export function createPreviewSelfCheckBridge(
 
     async simulateMergeConflict(opts?: {
       cloudEntries?: Readonly<Record<string, CloudSaveSnapshotEntry>>;
+      choose?: MergeConflictHandler;
     }): Promise<SdkResult<CloudSignInResult>> {
       const isoNow = new Date(now()).toISOString();
-      const cloudEntries: Readonly<Record<string, CloudSaveSnapshotEntry>> = opts?.cloudEntries ?? {
-        progress: {
-          value: { level: 10, coins: 2450, branch: 'A' },
-          updatedAt: isoNow,
-          version: 12,
-          summary: 'Level 10 · 2,450 coins (Cloud)',
-        },
-      };
+      // Interactive Studio sessions compare the live persona. Standalone simulations
+      // keep the deterministic sample branch unless an explicit fixture is supplied.
+      const account = opts?.choose ? exportPersonaSnapshots('test_account_a') : null;
+      const cloudEntries: Readonly<Record<string, CloudSaveSnapshotEntry>> = opts?.cloudEntries ?? (
+        account && Object.keys(account).length ? account : {
+          progress: {
+            value: { level: 10, coins: 2450, branch: 'A' },
+            updatedAt: isoNow,
+            version: 12,
+            summary: 'Level 10 · 2,450 coins (Cloud)',
+          },
+        });
       const guestSnapshots = exportPersonaSnapshots('guest');
       const guestEntries: Readonly<Record<string, CloudSaveSnapshotEntry>> =
         Object.keys(guestSnapshots).length > 0
@@ -131,14 +138,14 @@ export function createPreviewSelfCheckBridge(
               },
             };
 
-      let resolution: MergeConflictResolution | null | undefined = null;
-      if (options.onMergeConflict) {
-        resolution = await options.onMergeConflict({
-          reason: 'sign_in_merge',
-          cloud: cloudEntries,
-          guest: guestEntries,
-        });
+      const conflict = { reason: 'sign_in_merge' as const, cloud: cloudEntries, guest: guestEntries };
+      let resolution: MergeConflictResolution | null | undefined;
+      try {
+        resolution = await options.onMergeConflict?.(conflict);
+      } catch {
+        // Match the published client: defer failed game handlers to the host.
       }
+      resolution ??= await opts?.choose?.(conflict);
       if (!resolution) {
         return { ok: false, provider: 'preview-self-check', code: 'MERGE_CONFLICT_CANCELLED' };
       }
@@ -185,6 +192,7 @@ export function createPreviewSelfCheckBridge(
         count: nextCount,
         occurredAt: new Date(now()).toISOString(),
       };
+      if (capturedMetrics.length >= 200) capturedMetrics.shift();
       capturedMetrics.push(event);
       for (const listener of metricListeners) {
         try {
@@ -220,6 +228,10 @@ export function createPreviewSelfCheckBridge(
       });
     },
 
+    removePersonaSave(key: string): void {
+      personaStores[currentMode].delete(key);
+    },
+
     getAllPersonaSaves(): Record<string, unknown> {
       return exportPersonaPlainValues(currentMode);
     },
@@ -232,5 +244,48 @@ export function createPreviewSelfCheckBridge(
       metricCounts.clear();
       capturedMetrics.length = 0;
     },
+  };
+}
+
+export const STUDIO_CLOUD_CHANNEL = 'opengame:studio-cloud:v1';
+
+// The sandbox has an opaque origin. Only its actual parent can answer this
+// instance's handshake. The bridge never carries account credentials or tokens.
+export function createStudioPreviewSession(scope: Record<string, unknown>, gameId: string) {
+  const frame = scope as unknown as Window;
+  if (!frame.parent || frame.parent === frame || typeof frame.addEventListener !== 'function') return null;
+  const id = generateLocalId('preview');
+  const request = { channel: STUDIO_CLOUD_CHANNEL, gameId, id };
+  let mode: PreviewSelfCheckMode | null = null;
+  let cancel = () => {};
+  return {
+    load() {
+      return new Promise<{ profile: GamePlayerProfile; entries: Record<string, unknown> } | null>(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          frame.removeEventListener('message', receive);
+        };
+        const receive = (event: MessageEvent) => {
+          const data = event.data;
+          if (event.source !== frame.parent || data?.channel !== request.channel || data.gameId !== gameId ||
+            data.id !== id || data.type !== 'snapshot' || !Object.prototype.hasOwnProperty.call(PERSONA_PROFILES, data.mode) ||
+            !data.entries || typeof data.entries !== 'object') return;
+          finish();
+          mode = data.mode as PreviewSelfCheckMode;
+          resolve({ profile: PERSONA_PROFILES[mode], entries: data.entries });
+        };
+        cancel = () => { finish(); resolve(null); };
+        const timer = setTimeout(cancel, 1500);
+        frame.addEventListener('message', receive);
+        frame.parent.postMessage({ ...request, type: 'load' }, '*');
+      });
+    },
+    save(key: string, value: unknown) {
+      if (mode) frame.parent.postMessage({ ...request, type: 'save', mode, key, value }, '*');
+    },
+    remove(key: string) {
+      if (mode) frame.parent.postMessage({ ...request, type: 'remove', mode, key }, '*');
+    },
+    dispose() { cancel(); mode = null; },
   };
 }

@@ -1,3 +1,4 @@
+import { Button } from 'open-design-ui/button';
 import React, { useEffect, useState } from 'react';
 import type {
   MergeConflictContext,
@@ -58,6 +59,8 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
     return off;
   }, [bridge]);
 
+  useEffect(() => () => pendingConflict?.resolve(null), [pendingConflict]);
+
   if (!hasAnyCapability) {
     return null;
   }
@@ -76,7 +79,9 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
   }
 
   async function handleSimulateConflict(): Promise<void> {
-    const res = await bridge.simulateMergeConflict();
+    const res = await bridge.simulateMergeConflict({
+      choose: ctx => new Promise(resolve => setPendingConflict({ ctx, resolve })),
+    });
     if (res.ok && res.data) {
       setMode(bridge.getMode());
       setStatusMessage(`Conflict preview complete (resolved via ${res.data.mergeStrategy ?? 'selected'}).`);
@@ -125,8 +130,9 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
           {(enabledCapabilities.auth || enabledCapabilities.cloudSave) && (
             <div style={{ display: 'inline-flex', gap: 4, background: '#e2e8f0', padding: 2, borderRadius: 8 }}>
               {PERSONA_OPTIONS.map((item) => (
-                <button
+                <Button
                   key={item.mode}
+                  disabled={Boolean(pendingConflict)}
                   type="button"
                   data-testid={`preview-persona-${item.mode}`}
                   onClick={() => void handleSwitchIdentity(item.mode)}
@@ -142,7 +148,7 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                   }}
                 >
                   {item.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -151,8 +157,9 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {enabledCapabilities.cloudSave && (
             <>
-              <button
+              <Button
                 type="button"
+                disabled={Boolean(pendingConflict)}
                 data-testid="preview-simulate-reopen"
                 onClick={() => void handleSimulateReopen()}
                 style={{
@@ -166,9 +173,10 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                 }}
               >
                 Simulate reopen
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                disabled={Boolean(pendingConflict)}
                 data-testid="preview-simulate-conflict"
                 onClick={() => void handleSimulateConflict()}
                 style={{
@@ -182,12 +190,12 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
                 }}
               >
                 Simulate conflict
-              </button>
+              </Button>
             </>
           )}
 
           {enabledCapabilities.customAnalytics && (
-            <button
+            <Button
               type="button"
               data-testid="preview-metrics-drawer-toggle"
               onClick={() => setDrawerOpen((prev) => !prev)}
@@ -203,7 +211,7 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
               }}
             >
               Preview metrics ({metrics.length})
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -257,21 +265,24 @@ export const CloudPreviewSelfCheckBar: React.FC<CloudPreviewSelfCheckBarProps> =
           }}
         >
           <div style={{ fontWeight: 600 }}>Two saves detected — choose which progress to keep</div>
+          <div>Cloud · {Object.values(pendingConflict.ctx.cloud)[0]?.summary ?? Object.keys(pendingConflict.ctx.cloud).join(', ')}</div>
+          <div>Guest · {Object.values(pendingConflict.ctx.guest)[0]?.summary ?? Object.keys(pendingConflict.ctx.guest).join(', ')}</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
+            <Button
               type="button"
               onClick={() => resolveConflictChoice({ strategy: 'keep_cloud' })}
               style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #0f172a', background: '#0f172a', color: '#fff', cursor: 'pointer' }}
             >
               Keep cloud save
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => resolveConflictChoice({ strategy: 'keep_guest' })}
               style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', cursor: 'pointer' }}
             >
               Keep local progress
-            </button>
+            </Button>
+            <Button type="button" variant="plain" onClick={() => resolveConflictChoice(null)}>Cancel</Button>
           </div>
         </div>
       )}

@@ -968,7 +968,7 @@ export function publicPreviewRoutes(
     }
     const scopedScripts = kind === 'motion' ? assets : assets + ' ' + GAME_CDN_ORIGINS;
     const analyticsConnect = kind === 'game' && analyticsEndpoint ? ` ${analyticsEndpoint}` : '';
-    const runtimeConnect = kind === 'game' && options?.runtimeOrigin ? ` ${new URL(options.runtimeOrigin).origin}` : '';
+    const runtimeConnect = kind === 'game' && options?.runtimeOrigin ? ` ${new URL(options.runtimeOrigin).origin}/play/${encodeURIComponent(slug)}/api/v1/` : '';
     const csp = [
       kind === 'motion' ? 'sandbox allow-scripts' : 'sandbox allow-scripts allow-pointer-lock', "default-src 'none'",
       `script-src 'unsafe-inline' 'unsafe-eval' ${scopedScripts}`,
@@ -1013,6 +1013,7 @@ export function publicPlayShellRoutes(
       slug: string;
       gameId: string;
       title: string;
+      cloud?: { gameId: string; creatorUserId: string; authEnabled: boolean; cloudSaveEnabled: boolean } | null;
       status: 'active' | 'revoked';
     } | null>;
   },
@@ -1020,11 +1021,118 @@ export function publicPlayShellRoutes(
     shareOrigin: string;
     appOrigin: string;
     runtimeOrigin?: string;
+    internalToken?: string;
+    auth?: MiddlewareHandler<AuthEnv>;
+    rateLimiter?: WindowedRateLimiter;
+    trustProxyHops?: number;
+    fetchFn?: typeof fetch;
   },
 ) {
   const router = publicationRouter();
   const shareOrigin = new URL(options.shareOrigin).origin;
   const runtimeOrigin = options.runtimeOrigin ? new URL(options.runtimeOrigin).origin : undefined;
+
+  const fetchFn = options.fetchFn ?? fetch;
+  const limiter = options.rateLimiter ?? new WindowedRateLimiter();
+  const appOrigin = new URL(options.appOrigin).origin;
+  const internalToken = options.internalToken;
+  const enabled = Boolean(runtimeOrigin && internalToken);
+
+  async function internal(path: string, body: unknown) {
+    if (!runtimeOrigin || !internalToken) return null;
+    return fetchFn(runtimeOrigin + '/internal/v1/' + path, {
+      method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(5000),
+      headers: { 'Content-Type': 'application/json', 'x-internal-token': internalToken },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+  }
+
+  // Only the trusted parent may exchange its HttpOnly browser session for a short-lived game ticket.
+  if (options.auth && enabled) router.post('/:slug/session', async (c, next) => {
+    if (c.req.header('origin') !== appOrigin || c.req.header('x-opengame-shell') !== '1') return c.notFound();
+    c.header('Cache-Control', 'no-store');
+    await next();
+  }, options.auth, async c => {
+    const auth = c.get('auth');
+    if (auth?.authMethod !== 'session_cookie' || !auth.authUserId) return c.json({ code: 'UNAUTHORIZED' }, 401);
+    const snapshot = await service.getShareSnapshot(c.req.param('slug'));
+    if (snapshot?.status !== 'active' || !snapshot.cloud?.authEnabled) return c.notFound();
+    const result = await internal('player-ticket', { gameId: snapshot.cloud.gameId, authUserId: auth.authUserId });
+    const ticket = result?.ok ? await result.json().catch(() => null) : null;
+    if (typeof ticket?.credential !== 'string' || !ticket.credential.startsWith('og_ticket_')) return c.json({ code: 'AUTH_UNAVAILABLE' }, 503);
+    return c.json({ credential: ticket.credential });
+  });
+
+  // The sandbox has an opaque origin. Only these cookie-free player operations accept Origin: null.
+  router.all('/:slug/api/v1/*', async c => {
+    if (!enabled || c.req.header('origin') !== 'null') return c.notFound();
+    const method = c.req.method === 'OPTIONS' ? c.req.header('access-control-request-method') : c.req.method;
+    const path = c.req.path.slice(c.req.path.indexOf('/api/v1/') + 4);
+    const bootstrap = method === 'GET' && path === '/v1/bootstrap';
+    const authPath = method === 'POST' && /^\/v1\/auth\/(guest|merge-guest|exchange)$/.test(path);
+    const kvRead = method === 'GET' && (path === '/v1/kv' || /^\/v1\/kv\/public\/[\w-]+\/[\w.:-]+$/.test(path));
+    const kvWrite = (method === 'PUT' || method === 'DELETE') && /^\/v1\/kv\/(?!\.{1,2}$)[\w.:-]+$/.test(path);
+    if (!bootstrap && !authPath && !kvRead && !kvWrite) return c.notFound();
+    c.header('Access-Control-Allow-Origin', 'null');
+    c.header('Cache-Control', 'no-store');
+    if (c.req.method === 'OPTIONS') {
+      c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
+      c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      return c.body(null, 204);
+    }
+    const ip = resolveTrustedClientIp(c.req.raw.headers, { trustProxyHops: options.trustProxyHops ?? 0, fallback: 'unknown' });
+    if (!await limiter.allow('game-cloud-ip', ip, { perKeyLimit: 600 })) return c.json({ code: 'RATE_LIMITED' }, 429);
+    const snapshot = await service.getShareSnapshot(c.req.param('slug'));
+    if (snapshot?.status !== 'active' || !snapshot.cloud) return c.notFound();
+    const { gameId, creatorUserId, authEnabled, cloudSaveEnabled } = snapshot.cloud;
+    if ((authPath && path !== '/v1/auth/guest' && !authEnabled) || ((kvRead || kvWrite) && !cloudSaveEnabled)) {
+      return c.json({ code: 'CAPABILITY_DISABLED' }, 403);
+    }
+    let body: string | undefined;
+    const headers = new Headers({ 'x-opengame-game-id': gameId, Accept: 'application/json' });
+    const bearer = c.req.header('authorization');
+    if (bearer?.startsWith('Bearer og_rt_')) headers.set('Authorization', bearer);
+    if (method === 'POST' || method === 'PUT') {
+      const bytes = await readBoundedRequestBody(c.req.raw, (path === '/v1/auth/merge-guest' ? 5 : 1) * 1024 * 1024);
+      if (!bytes) return c.json({ code: 'PAYLOAD_TOO_LARGE' }, 413);
+      let data;
+      try { data = JSON.parse(new TextDecoder().decode(bytes)); } catch { return c.json({ code: 'INVALID_ARGUMENT' }, 400); }
+      if (!data || Array.isArray(data) || typeof data !== 'object') return c.json({ code: 'INVALID_ARGUMENT' }, 400);
+      if (authPath && path !== '/v1/auth/guest' &&
+          (typeof data.credential !== 'string' || !data.credential.startsWith('og_ticket_'))) {
+        return c.json({ code: 'INVALID_CREDENTIAL' }, 400);
+      }
+      if (path === '/v1/auth/guest') {
+        body = JSON.stringify({ gameId, playerId: data.playerId, guestSecret: data.guestSecret });
+      } else {
+        body = JSON.stringify(authPath ? { ...data, gameId } : data);
+      }
+      headers.set('Content-Type', 'application/json');
+    }
+    if (bootstrap) {
+      const sync = await internal('entitlements/sync', { gameId, creatorUserId, authEnabled, cloudSaveEnabled, customAnalyticsEnabled: false });
+      if (!sync?.ok) return c.json({ code: 'OFFLINE_OR_UNAVAILABLE' }, 503);
+      await sync.body?.cancel();
+    }
+    const query = bootstrap ? '?gameId=' + encodeURIComponent(gameId) : '';
+    const result = await fetchFn(runtimeOrigin + path + query, {
+      method, headers, body, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (!result || result.status >= 500 || (result.status >= 300 && result.status < 400)) {
+      return c.json({ code: 'OFFLINE_OR_UNAVAILABLE' }, 503);
+    }
+    if (bootstrap && result.ok) {
+      const payload = await result.json().catch(() => null);
+      if (!payload) return c.json({ code: 'OFFLINE_OR_UNAVAILABLE' }, 503);
+      const { entitlementStatus, abuseSuspended, capabilities, limits } = payload;
+      return c.json({ gameId, entitlementStatus, abuseSuspended, capabilities, limits,
+        runtimeOrigin: appOrigin + '/play/' + encodeURIComponent(snapshot.slug) + '/api' });
+    }
+    return new Response(result.body, { status: result.status, headers: {
+      'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': 'null',
+    } });
+  });
 
   router.get('/:slug', async c => {
     const slug = c.req.param('slug');
@@ -1036,15 +1144,15 @@ export function publicPlayShellRoutes(
       return c.notFound();
     }
     const iframeSrc = `${shareOrigin}/share/game/${encodeURIComponent(slug)}/index.html`;
+    if (!enabled || !snapshot.cloud) return c.redirect(iframeSrc, 302);
     const html = buildPlayShellHtml({
-      gameId: snapshot.gameId,
+      gameId: snapshot.cloud.gameId,
       gameTitle: snapshot.title,
       iframeSrc,
-      runtimeOrigin,
-      authEnabled: Boolean(runtimeOrigin),
-      cloudSaveEnabled: Boolean(runtimeOrigin),
+      authEnabled: snapshot.cloud.authEnabled,
+      cloudSaveEnabled: snapshot.cloud.cloudSaveEnabled,
     });
-    const connectSrc = runtimeOrigin ? `'self' ${runtimeOrigin}` : "'self'";
+    const connectSrc = "'self'";
     const csp = [
       "default-src 'none'",
       "script-src 'unsafe-inline'",

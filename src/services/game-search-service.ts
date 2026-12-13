@@ -253,6 +253,8 @@ export class CatalogGameTemplateSearchPort implements GameTemplateCatalogPort {
 }
 
 type StoredUserGameMeta = {
+  cloud?: GameProjectRecord['cloud'];
+  playableAd?: boolean;
   id?: string;
   title?: string;
   description?: string;
@@ -348,6 +350,8 @@ export class CloudUserGameProjectReadPort implements GameProjectReadPort {
         style: normalizeStoredStyle(parsed.style),
         status: normalizeStoredStatus(parsed.status),
         cover: normalizeUserCover(gameId, parsed.cover, updatedAt),
+        ...(parsed.cloud ? { cloud: parsed.cloud } : {}),
+        ...(parsed.playableAd === true ? { playableAd: true } : {}),
         ...(ads ? { ads } : {}),
         revision: revisionFromUpdatedAt(updatedAt),
         updatedAt,

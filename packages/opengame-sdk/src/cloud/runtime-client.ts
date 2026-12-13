@@ -7,6 +7,7 @@
  * - Maps all business degradation responses (403/409/413/429) and network errors to typed
  *   discriminated objects; never throws unhandled exceptions into game code.
  */
+import { utf8ByteLength } from './sanitize.ts';
 import type {
   CloudFetchLike,
   CloudSaveSnapshotEntry,
@@ -57,6 +58,7 @@ export interface RuntimeClient {
   createOrRefreshGuest(
     gameId: string,
     guestSecret?: string,
+    playerId?: string,
   ): Promise<RuntimeAuthResponse | RuntimeErrorResponse>;
   exchangeAuth(
     gameId: string,
@@ -137,12 +139,13 @@ export function createRuntimeClient(opts: {
       if (init.token) {
         headers.Authorization = `Bearer ${init.token}`;
       }
+      const body = JSON.stringify(init.body);
       const res = await fetchFn(`${base}${path}`, {
         method: init.method,
         headers,
         credentials: 'omit',
-        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-        ...(init.keepalive ? { keepalive: true } : {}),
+        ...(body !== undefined ? { body } : {}),
+        ...(init.keepalive && body && utf8ByteLength(body) <= 65_536 ? { keepalive: true } : {}),
       });
       let parsed: Record<string, unknown> = {};
       try {
@@ -168,12 +171,13 @@ export function createRuntimeClient(opts: {
       return { ok: true, data: res.body as unknown as RuntimeBootstrapPayload };
     },
 
-    async createOrRefreshGuest(gameId: string, guestSecret?: string) {
+    async createOrRefreshGuest(gameId: string, guestSecret?: string, playerId?: string) {
       const res = await requestJson('/v1/auth/guest', {
         method: 'POST',
-        body: { gameId, ...(guestSecret ? { guestSecret } : {}) },
+        body: { gameId, ...(guestSecret && playerId ? { guestSecret, playerId } : {}) },
       });
-      if (!res.ok || typeof res.body.token !== 'string') {
+      if (!res.ok || typeof res.body.token !== 'string' || !res.body.token
+        || typeof (res.body.player as GamePlayerProfile | undefined)?.playerId !== 'string') {
         return { ok: false, status: res.status, code: mapStatusToDegradeCode(res.status, res.body.code) };
       }
       return {
@@ -190,7 +194,8 @@ export function createRuntimeClient(opts: {
         method: 'POST',
         body: { gameId, credential: amrCredential },
       });
-      if (!res.ok || typeof res.body.token !== 'string') {
+      if (!res.ok || typeof res.body.token !== 'string' || !res.body.token
+        || typeof (res.body.player as GamePlayerProfile | undefined)?.playerId !== 'string') {
         return { ok: false, status: res.status, code: mapStatusToDegradeCode(res.status, res.body.code) };
       }
       return {
@@ -220,7 +225,8 @@ export function createRuntimeClient(opts: {
           guest: (res.body.guest as Record<string, CloudSaveSnapshotEntry>) ?? {},
         };
       }
-      if (!res.ok || typeof res.body.token !== 'string') {
+      if (!res.ok || typeof res.body.token !== 'string' || !res.body.token
+        || typeof (res.body.player as GamePlayerProfile | undefined)?.playerId !== 'string') {
         return { ok: false, status: res.status, code: mapStatusToDegradeCode(res.status, res.body.code) };
       }
       return {
@@ -269,7 +275,7 @@ export function createRuntimeClient(opts: {
           latest: res.body.latest as CloudSaveSnapshotEntry,
         };
       }
-      if (!res.ok) {
+      if (!res.ok || typeof res.body.version !== 'number') {
         return {
           ok: false,
           status: res.status,
@@ -279,7 +285,7 @@ export function createRuntimeClient(opts: {
       }
       return {
         ok: true,
-        version: typeof res.body.version === 'number' ? res.body.version : 1,
+        version: res.body.version,
         updatedAt: typeof res.body.updatedAt === 'string' ? res.body.updatedAt : new Date().toISOString(),
       };
     },

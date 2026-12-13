@@ -144,6 +144,7 @@ export interface PreviewSelfCheckBridge {
   simulateReopen(): Promise<SdkResult>;
   simulateMergeConflict(opts?: {
     cloudEntries?: Readonly<Record<string, CloudSaveSnapshotEntry>>;
+    choose?: MergeConflictHandler;
   }): Promise<SdkResult<CloudSignInResult>>;
   recordPreviewMetric(name: string, properties?: Record<string, unknown>): void;
   getCapturedMetrics(): readonly PreviewMetricEvent[];
@@ -167,6 +168,8 @@ export interface RuntimeBootstrapPayload {
 }
 
 export interface OpenGameRuntimeInjectedConfig {
+  readonly studioPreview?: boolean;
+  readonly shellBridge?: ShellAuthBridge;
   readonly gameId: string;
   readonly runtimeOrigin?: string;
   readonly environment?: 'preview' | 'prod';
@@ -177,8 +180,12 @@ export interface OpenGameRuntimeInjectedConfig {
 }
 
 export interface ShellAuthBridge {
+  /** Connect host sign-in controls to this game instance. */
+  bindAuth?(auth: GameBridgeAuth): () => void;
   /** Prompts the trusted `/play/:slug` shell to complete AMR OIDC / Google One Tap sign-in. */
   requestSignIn(opts: { gameId: string }): Promise<{ ok: boolean; credential?: string; cancelled?: boolean; code?: string }>;
+  /** Obtain a fresh scoped credential from an existing host session without prompting. */
+  restoreSession?(opts: { gameId: string }): Promise<{ ok: boolean; credential?: string; code?: string }>;
   /** Optional fallback UI chooser when game code does not auto-merge a branch conflict. */
   requestConflictChoice?(ctx: MergeConflictContext): Promise<MergeConflictResolution | null>;
   /** Optional same-origin local storage proxy for strict null-origin iframes. */

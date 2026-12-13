@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import { gameHttp, GameProjects } from '../game-projects.ts';
 import { installStandardGameBridge } from '../packages/opengame-sdk/src/index.ts';
@@ -30,6 +31,7 @@ test('Game HTTP preview injects OpenDesignGameSDK MockAdapter without relaxing p
   const games = new GameProjects(workspace);
   const created = await games.create({ prompt: 'Test preview ads injection', multiplayer: false });
   await games.updateMeta(created.game.id, {
+    cloud: { auth: true, cloudSave: true },
     ads: {
       placements: [
         { id: 'revive', kind: 'rewarded', label: 'Revive once' },
@@ -38,7 +40,7 @@ test('Game HTTP preview injects OpenDesignGameSDK MockAdapter without relaxing p
     },
   });
   await games.write(created.game.id, [
-    { path: 'index.html', content: '<!doctype html><html><head><title>Preview</title></head><body><div id="game"></div></body></html>' },
+    { path: 'index.html', content: '<!doctype html><html><head><title>Preview</title><script type="module">import { createCloudClient } from "@opendesignai/game-sdk/cloud"; window.client = createCloudClient();</script></head><body><div id="game"></div></body></html>' },
   ]);
 
   const server = createServer((req, res) => {
@@ -62,13 +64,45 @@ test('Game HTTP preview injects OpenDesignGameSDK MockAdapter without relaxing p
     assert.match(html, /"id":"revive"/);
     assert.match(html, /"minIntervalSec":60/);
 
+    const document = new JSDOM(html).window.document;
+    const mapping = document.querySelector('script[type="importmap"]');
+    const game = document.querySelector('script[type="module"]');
+    assert.ok(mapping && game && mapping.compareDocumentPosition(game) & 4);
+    assert.ok(html.includes('"studioPreview":true'));
+    const imports = JSON.parse(mapping.textContent!).imports;
+    const baseUrl = res.url;
+    // Resolve the entire browser graph through the same sandbox URLs, with no
+    // access to npm, filesystem fallbacks or TypeScript transforms.
+    const result = await build({
+      stdin: { contents: game.textContent!, loader: 'js' },
+      bundle: true, write: false, platform: 'browser', format: 'esm',
+      plugins: [{
+        name: 'preview-modules',
+        setup(builder) {
+          builder.onResolve({ filter: /.*/ }, args => {
+            const url = new URL(imports[args.path] ?? args.path, args.importer === '<stdin>' ? baseUrl : args.importer);
+            assert.ok(url.href.startsWith(new URL('./', baseUrl).href));
+            return { path: url.href, namespace: 'preview' };
+          });
+          builder.onLoad({ filter: /.*/, namespace: 'preview' }, async args => {
+            const file = await fetch(args.path);
+            assert.equal(file.status, 200);
+            assert.match(file.headers.get('content-type') ?? '', /javascript/);
+            assert.equal(file.headers.get('access-control-allow-origin'), '*');
+            return { contents: await file.text(), loader: 'js' };
+          });
+        },
+      }],
+    });
+    assert.match(result.outputFiles[0]!.text, /createCloudClient/);
+
     // Raw fetch (`sec-fetch-dest: empty`, no preview flags) keeps source HTML untouched for code viewer/export.
     const rawRes = await fetch(`${base}/api/games/${encodeURIComponent(created.game.id)}/play/index.html`, {
       headers: { 'sec-fetch-dest': 'empty' },
     });
     assert.equal(rawRes.status, 200);
     const rawHtml = await rawRes.text();
-    assert.doesNotMatch(rawHtml, /data-om-game-ads-mock/);
+    assert.doesNotMatch(rawHtml, /data-om-game-ads-mock|importmap|__OPENGAME_RUNTIME_CONFIG__/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(workspace, { recursive: true, force: true });

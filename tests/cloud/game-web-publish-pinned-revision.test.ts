@@ -11,7 +11,7 @@ import { LocalPublishApprovalStore, PublishApprovals } from '../../shared/publis
 import type { AuthEnv } from '../../src/auth/index.ts';
 import type { AuthContext } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
-import { gameFileRoutes, webPublicationRoutes } from '../../src/routes/games/publication.ts';
+import { gameFileRoutes, publicPlayShellRoutes, webPublicationRoutes } from '../../src/routes/games/publication.ts';
 import { GameBundleFiles } from '../../src/services/game-bundle-files.ts';
 import type { GameProjectRecord } from '../../src/services/game-ports.ts';
 import type { GamePublication, GamePublicationStore } from '../../src/services/game-publication-store.ts';
@@ -414,4 +414,98 @@ test('OPEND-6667: GameWebPublishService scopes publications by (workspaceId, own
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+test('cloud opt-in is frozen per publication and the proxy scopes every player operation to that publication', async t => {
+  const origin = 'https://games.example.test';
+  const shellOrigin = 'https://app.example.test';
+  const runtimeOrigin = 'https://private.example.test';
+  const store = memoryPublicationStore();
+  const auth: AuthContext = {
+    userId: randomUUID(), workspaceId: randomUUID(), appUserId: 'creator-private',
+    authMethod: 'session_cookie', authMode: 'oidc', role: 'owner', scopes: ['projects:read', 'projects:write'],
+  };
+  const game: GameProjectRecord = {
+    id: 'same-project-name', title: 'Test', status: 'ready', description: '', genre: 'casual',
+    ownerUserId: auth.userId, workspaceId: auth.workspaceId, revision: '19', shelfProjectId: 'shelf',
+    updatedAt: '2026-12-02T00:00:00Z', cover: null, style: null,
+  };
+  let draft = game;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'opengame-cloud-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const files = new GameBundleFiles(dir, mockShelfForRevisions({ '19': { 'index.html': '<html><head><script data-om-game-sdk-fallback="1"></script><script type="module">import { createCloudClient } from "@opendesignai/game-sdk/cloud"; createCloudClient();</script></head></html>' } }, '19'));
+  const service = new GameWebPublishService({
+    origin, shellOrigin, runtimeOrigin, files, store,
+    projects: { async getProject() { return draft; }, async searchProjects() { return []; } },
+  });
+  const legacy = await service.change(auth, game.id, 'publish', '19');
+  const slug = legacy.publication.slug!;
+  assert.equal(legacy.url, origin + '/share/game/' + slug + '/index.html');
+  draft = { ...game, cloud: { cloudSave: true } };
+  assert.equal((await service.getShareSnapshot(slug))?.cloud, null);
+  assert.doesNotMatch((await service.readShare(slug, 'index.html')).toString(), /__OPENGAME_RUNTIME_CONFIG__/);
+  const enabled = await service.change(auth, game.id, 'publish', '19');
+  const gameId = enabled.publication.cloudProjectId;
+  assert.equal(enabled.url, shellOrigin + '/play/' + slug);
+  assert.equal((await service.status(auth, game.id)).active?.url, enabled.url);
+  assert.equal((await service.resolveEntry(slug))?.externalUrl, enabled.url);
+  const html = (await service.readShare(slug, 'index.html')).toString();
+  const map = /<script type="importmap">([^<]+)<\/script>/.exec(html);
+  assert.ok(map && map.index < html.indexOf('<script type="module">'));
+  const sdkPath = JSON.parse(map[1]!).imports['@opendesignai/game-sdk/cloud'];
+  assert.ok(sdkPath.startsWith('./'));
+  const sdk = await service.readFile(slug, sdkPath.slice(2));
+  assert.match(sdk?.mime ?? '', /javascript/);
+  assert.match(sdk?.data.toString() ?? '', /createCloudClient/);
+  assert.doesNotMatch(html, /"studioPreview":true/);
+  assert.ok(html.includes(shellOrigin + '/play/' + slug + '/api'));
+  assert.ok(html.includes(String(gameId)));
+  assert.doesNotMatch(html, /private\.example|creator-private/);
+  draft = game;
+  assert.equal((await service.getShareSnapshot(slug))?.cloud?.gameId, gameId);
+
+  const calls: Request[] = [];
+  const routes = publicPlayShellRoutes(service, {
+    shareOrigin: origin, appOrigin: shellOrigin, runtimeOrigin, internalToken: 'internal-test',
+    auth: async (c, next) => {
+      c.set('auth', { ...auth, authUserId: 'verified-player' });
+      await next();
+    },
+    fetchFn: async (input, init) => {
+      const req = new Request(input, init);
+      calls.push(req);
+      return Response.json({ credential: 'og_ticket_short', extra: 'skip' }, { headers: { 'Set-Cookie': 'never=forward' } });
+    },
+  });
+  const request = (suffix: string, init?: RequestInit) => routes.request(shellOrigin + '/' + slug + suffix, init);
+  const headers = { origin: 'null', cookie: 'test=never', 'x-internal-token': 'spoof', 'x-opengame-game-id': 'wrong' };
+  assert.equal((await request('/session', { method: 'POST', headers })).status, 404);
+  assert.equal((await request('/api/v1/internal/v1/player-ticket', { method: 'POST', headers })).status, 404);
+  assert.equal((await request('/api/v1/bootstrap', { headers: { origin: shellOrigin } })).status, 404);
+  assert.equal((await request('/api/v1/kv/progress', { method: 'OPTIONS', headers: { ...headers, 'access-control-request-method': 'PUT' } })).status, 204);
+  assert.equal((await request('/api/v1/auth/exchange', { method: 'POST', headers, body: '{"credential":"wrong"}' })).status, 400);
+  assert.equal(calls.length, 0);
+  const bootstrap = await request('/api/v1/bootstrap?gameId=wrong', { headers });
+  assert.equal(bootstrap.status, 200);
+  assert.equal(bootstrap.headers.get('access-control-allow-origin'), 'null');
+  assert.equal(bootstrap.headers.get('set-cookie'), null);
+  assert.equal(calls[0]!.url, runtimeOrigin + '/internal/v1/entitlements/sync');
+  assert.equal(calls[0]!.headers.get('x-internal-token'), 'internal-test');
+  assert.deepEqual(await calls[0]!.json(), { gameId, creatorUserId: auth.appUserId, authEnabled: true, cloudSaveEnabled: true, customAnalyticsEnabled: false });
+  assert.equal(calls[1]!.url, runtimeOrigin + '/v1/bootstrap?gameId=' + gameId);
+  await request('/api/v1/auth/guest', { method: 'POST', headers, body: '{"gameId":"wrong"}' });
+  assert.deepEqual(await calls[2]!.json(), { gameId });
+  await request('/api/v1/kv/progress', { method: 'PUT', headers: { ...headers, authorization: 'Bearer og_rt_test-player' }, body: '{"value":{"level":3}}' });
+  assert.equal(calls[3]!.headers.get('authorization'), 'Bearer og_rt_test-player');
+  for (const req of calls.slice(1)) {
+    assert.equal(req.headers.get('x-opengame-game-id'), gameId);
+    assert.equal(req.headers.get('x-internal-token'), null);
+    assert.equal(req.headers.get('cookie'), null);
+  }
+  const ticket = await request('/session', { method: 'POST', headers: { origin: shellOrigin, 'x-opengame-shell': '1' }, body: '{"authUserId":"wrong"}' });
+  assert.deepEqual(await ticket.json(), { credential: 'og_ticket_short' });
+  assert.deepEqual(await calls[4]!.json(), { gameId, authUserId: 'verified-player' });
+  await service.change(auth, game.id, 'stop');
+  assert.equal((await request('/api/v1/bootstrap', { headers })).status, 404);
+  assert.equal(calls.length, 5);
 });

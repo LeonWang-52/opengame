@@ -76,6 +76,7 @@ import {
   PLAYGAMA_MAX_ARCHIVE_MB,
   resolvePortRequire,
 } from './shared/game-sdk/index.ts';
+import { hasGameCloud, readCloudModule } from './shared/game-sdk/cloud-esm.ts';
 import { injectGameAdsMockHtml } from './shared/game-sdk/preview-mock-script.ts';
 import { normalizeGameAdsManifest, readGameAdsManifest } from './shared/game-sdk/schema.ts';
 import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/types.ts';
@@ -5758,6 +5759,7 @@ server.listen(port, '127.0.0.1', () => {
       }
     }
     const cloudAudit = lintGameCloudSafety({
+      cloudStorageEnabled: game.cloud?.cloudSave === true,
       moduleSources: moduleGraph.moduleSources,
       indexHtml: indexHtmlSource,
     });
@@ -8045,7 +8047,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       }
       let card;
       try {
-        card = options.isolatedPreview || entry ? await service.get(id, pin) : undefined;
+        card = options.isolatedPreview || entry || relative.startsWith('__opengame_cloud/') ? await service.get(id, pin) : undefined;
       } catch (error) {
         if (studioEntry) return writeStudioStartupFailure(error);
         throw error;
@@ -8072,11 +8074,13 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         const target=new URL(url);target.searchParams.set('room',randomUUID().replaceAll('-','').slice(0,8));
         res.writeHead(302,{'Location':target.pathname+target.search,'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'});res.end();return true;
       }
-      let file;
+      const cloudPreview = !card?.playableAd && hasGameCloud(card?.cloud);
+      let file: Awaited<ReturnType<GameProjects['staticFile']>>;
       try {
         // Keep revision parsing inside the guard: an invalid `revision` is a request failure too, so a
         // Studio startup iframe receives the sandboxed failure shell instead of raw JSON.
-        file = await service.staticFile(id, relative, pin, parseOptionalRevision());
+        const revision = parseOptionalRevision();
+        file = (cloudPreview && await readCloudModule(relative)) || await service.staticFile(id, relative, pin, revision);
       } catch (error) {
         if (!studioEntry) throw error;
         return writeStudioStartupFailure(error);
@@ -8103,7 +8107,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
         if (wantsAdsMock) {
           const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
-          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements, gameId: id } : { gameId: id });
+          payload = injectGameAdsMockHtml(payload, { placements: adsManifest?.placements, gameId: id, studioPreview: cloudPreview });
         }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);

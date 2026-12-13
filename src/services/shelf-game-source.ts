@@ -28,6 +28,7 @@ type StoredGameMeta = {
   status?: GameProjectRecord['status'];
   updatedAt?: string;
   multiplayer?: boolean;
+  cloud?: GameProjectRecord['cloud'];
   playableAd?: boolean;
   source?: string;
   shelfProjectId?: string;
@@ -98,6 +99,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       style: meta.style ?? null,
       status: meta.status ?? 'draft',
       cover: null,
+      ...(meta.cloud ? { cloud: meta.cloud } : {}),
       playableAd: Boolean(meta.playableAd),
       ...(readGameAdsManifest(meta) ? { ads: readGameAdsManifest(meta)! } : {}),
       revision: revisionOf(meta),
@@ -131,6 +133,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       ...(located.meta.title ? { title: located.meta.title } : {}),
       multiplayer: Boolean(located.meta.multiplayer),
       playableAd: Boolean(located.meta.playableAd),
+      cloud: located.meta.cloud,
       ads: readGameAdsManifest(located.meta) ?? undefined,
     };
   }

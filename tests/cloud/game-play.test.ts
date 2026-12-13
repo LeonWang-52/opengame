@@ -81,6 +81,7 @@ class FakeDraftSource implements GamePlayContentSource {
       id: 'draft-game-a',
       kind: 'project',
       revision: 'rev-42',
+      cloud: { cloudSave: true },
       workspaceId: USER_A.workspaceId,
       ownerUserId: USER_A.userId,
       title: 'Private Draft A',
@@ -398,6 +399,16 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     assert.equal(retryEntry.status, 200);
     const retryHtml = await retryEntry.text();
     assert.ok(retryHtml.includes('data-om-game-ads-mock="1"'));
+    assert.ok(retryHtml.includes('"studioPreview":true'));
+    assert.ok(retryHtml.includes('"environment":"preview"'));
+    const mapping = JSON.parse(/<script type="importmap">([^<]+)<\/script>/.exec(retryHtml)![1]!);
+    const sdkUrl = new URL(mapping.imports['@opendesignai/game-sdk/cloud'], previewData.url);
+    const sdk = await app.request(sdkUrl.href);
+    assert.equal(sdk.status, 200);
+    assert.match(sdk.headers.get('content-type') ?? '', /javascript/);
+    assert.match(await sdk.text(), /createCloudClient/);
+    const withoutToken = new URL(sdkUrl.href.replace(/\/~t\/[^/]+\//, '/'));
+    assert.notEqual((await app.request(withoutToken.href)).status, 200);
     assert.ok(retryHtml.includes('og_preview:draft-game-a:'));
     assert.ok(retryHtml.includes("type:'opengame:startup',state"));
   });

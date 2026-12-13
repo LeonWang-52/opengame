@@ -102,7 +102,7 @@ function createMockRuntimeServer(opts?: {
       };
     }
 
-    if (input.endsWith('/v1/auth/merge-guest')) {
+    if (input.endsWith('/v1/auth/merge-guest') || input.endsWith('/v1/auth/exchange')) {
       const strategy = body?.conflictStrategy;
       if (strategy === 'preview' && opts?.mergeConflictCloud) {
         const guestSnap: Record<string, CloudSaveSnapshotEntry> = {};
@@ -456,4 +456,247 @@ test('Studio PreviewSelfCheckBridge isolates personas, replays conflict, and val
   const validation = validateCustomMetricDeclarations(manyMetrics);
   assert.equal(validation.valid.length, 10);
   assert.equal(validation.errors.length, 1);
+});
+
+const sdkOptions = {
+  gameId: 'reliable-game',
+  runtimeOrigin: 'http://localhost:3000/play/example/api/',
+  debounceMs: 3000,
+};
+
+test('guest refresh sends the previous ID and secret, remembers rotation, and preserves the proxy prefix', async () => {
+  const server = createMockRuntimeServer();
+  const globalScope = { localStorage: createMemoryStorage() };
+  let counter = 0;
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    const response = await server.fetchFn(url, init);
+    if (!url.endsWith('/auth/guest')) return response;
+    const data = await response.json() as Record<string, unknown>;
+    counter++;
+    return { ...response, json: async () => ({ ...data, guestSecret: 'rotated-' + counter }) };
+  };
+  for (const i of [1, 2, 3]) {
+    const client = createCloudClient({ ...sdkOptions, globalScope, fetchFn });
+    await client.auth.ready();
+    await client.storage.setJson('slot', i, { immediate: true });
+    client.dispose();
+  }
+  const requests = server.requests;
+  assert.ok(requests.every(r => r.url.startsWith('http://localhost:3000/play/example/api/v1/')));
+  const guests = requests.filter(r => r.url.endsWith('/auth/guest'));
+  assert.deepEqual(guests.map(r => r.body?.playerId), [undefined, 'p_guest_srv', 'p_guest_srv']);
+  assert.deepEqual(guests.map(r => r.body?.guestSecret), [undefined, 'rotated-1', 'rotated-2']);
+  assert.deepEqual(requests.filter(r => r.method === 'PUT').map(r => r.body?.expectedVersion), [0, 1, 2]);
+});
+
+test('offline bootstrap and failed saves survive restart and flush on reconnect', async () => {
+  const server = createMockRuntimeServer();
+  const globalScope = Object.assign(new EventTarget(), { localStorage: createMemoryStorage() });
+  let offline = true;
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (offline) throw new Error('offline');
+    return server.fetchFn(url, init);
+  };
+  const open = () => createCloudClient({ ...sdkOptions, globalScope: { localStorage: globalScope.localStorage,
+    addEventListener: globalScope.addEventListener.bind(globalScope),
+    removeEventListener: globalScope.removeEventListener.bind(globalScope) }, fetchFn });
+  const first = open();
+  await first.auth.ready();
+  assert.equal((await first.storage.setJson('slot', { level: 5 }, { immediate: true })).provider, 'local');
+  first.dispose();
+  const second = open();
+  await second.auth.ready();
+  assert.deepEqual(await second.storage.getJson('slot', null), { level: 5 });
+  offline = false;
+  globalScope.dispatchEvent(new Event('online'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(server.kvStore.get('slot')?.value, { level: 5 });
+  assert.equal(second.storage.getDegradeReason(), null);
+  second.dispose();
+});
+
+test('immediate writes supersede debounce and a late acknowledgement advances only the CAS version', async () => {
+  const server = createMockRuntimeServer();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT') {
+      started.resolve();
+      await release.promise;
+    }
+    return server.fetchFn(url, init);
+  };
+  const client = createCloudClient({ ...sdkOptions, fetchFn });
+  await client.auth.ready();
+  await client.storage.setJson('slot', 0);
+  const first = client.storage.setJson('slot', 1, { immediate: true });
+  await started.promise;
+  const second = client.storage.setJson('slot', 2, { immediate: true });
+  release.resolve();
+  await Promise.all([first, second]);
+  await client.storage.flush();
+  assert.deepEqual(server.requests.filter(r => r.method === 'PUT').map(r => [r.body?.value, r.body?.expectedVersion]),
+    [[1, 0], [2, 1]]);
+  assert.equal(await client.storage.getJson('slot', null), 2);
+  client.dispose();
+});
+
+test('unresolved CAS survives hydration and reload until an explicit choice', async () => {
+  const latest = { version: 7, value: 'remote', updatedAt: '2026-12-10T10:00:00.000Z' };
+  const server = createMockRuntimeServer();
+  server.kvStore.set('slot', latest);
+  const globalScope = { localStorage: createMemoryStorage() };
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT') return { ok: false, status: 409, json: async () => ({ latest }) };
+    return server.fetchFn(url, init);
+  };
+  const first = createCloudClient({ ...sdkOptions, globalScope, fetchFn });
+  await first.auth.ready();
+  const result = await first.storage.setJson('slot', 'local', { immediate: true });
+  assert.equal(result.code, 'MERGE_CONFLICT');
+  await first.storage.hydrate();
+  assert.equal(await first.storage.getJson('slot', null), 'local');
+  first.dispose();
+  const second = createCloudClient({ ...sdkOptions, globalScope, fetchFn });
+  await second.auth.ready();
+  assert.equal(await second.storage.getJson('slot', null), 'local');
+  second.auth.onMergeConflict(() => ({ strategy: 'keep_cloud' }));
+  assert.equal((await second.storage.flush()).provider, 'opengame-runtime');
+  assert.equal(await second.storage.getJson('slot', null), 'remote');
+  second.dispose();
+});
+
+test('host restores an account with a fresh ticket, while sign-out prevents automatic re-entry', async () => {
+  const { fetchFn, requests } = createMockRuntimeServer();
+  let restored = 0;
+  let bindings = 0;
+  const shellBridge: ShellAuthBridge = {
+    bindAuth() {
+      bindings++;
+      return () => { bindings--; };
+    },
+    async requestSignIn() { return { ok: true, credential: 'interactive' }; },
+    async restoreSession() { restored++; return { ok: true, credential: 'silent' }; },
+  };
+  const globalScope = { localStorage: createMemoryStorage(), __OPENGAME_RUNTIME_CONFIG__: { ...sdkOptions, shellBridge } };
+  const first = createCloudClient({ globalScope, fetchFn });
+  assert.equal(bindings, 1);
+  assert.equal((await first.auth.signIn()).ok, true);
+  await first.storage.setJson('slot', 'account', { immediate: true });
+  first.dispose();
+  assert.equal(bindings, 0);
+  const second = createCloudClient({ globalScope, fetchFn });
+  await Promise.all([second.auth.ready(), second.auth.ready()]);
+  assert.equal(second.auth.getPlayer()?.playerType, 'registered');
+  assert.equal(await second.storage.getJson('slot', null), 'account');
+  assert.equal(restored, 1);
+  assert.equal(requests.filter(r => r.url.endsWith('/auth/guest')).length, 0);
+  await second.auth.signOut();
+  second.dispose();
+  const third = createCloudClient({ globalScope, fetchFn });
+  assert.equal((await third.auth.ready()).playerType, 'guest');
+  assert.equal(await third.storage.getJson('slot', null), null);
+  assert.equal(restored, 1);
+  third.dispose();
+});
+
+test('a valid large JSON save avoids the browser keepalive body limit', async () => {
+  const server = createMockRuntimeServer();
+  let keepalive: boolean | undefined;
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT') keepalive = init.keepalive;
+    return server.fetchFn(url, init);
+  };
+  const client = createCloudClient({ ...sdkOptions, fetchFn });
+  await client.auth.ready();
+  const value = '中'.repeat(30000);
+  await client.storage.setJson('slot', value, { immediate: true });
+  assert.equal(server.kvStore.get('slot')?.value, value);
+  assert.equal(keepalive, undefined);
+  client.dispose();
+});
+
+test('expired account tokens renew silently without creating a guest or losing a checkpoint', async () => {
+  const server = createMockRuntimeServer();
+  let expired = true;
+  let restores = 0;
+  const shellBridge: ShellAuthBridge = {
+    async requestSignIn() { return { ok: true, credential: 'interactive' }; },
+    async restoreSession() { restores++; return { ok: true, credential: 'renewed' }; },
+  };
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT' && expired) {
+      expired = false;
+      return { ok: false, status: 401, json: async () => ({ code: 'AUTH_EXPIRED' }) };
+    }
+    return server.fetchFn(url, init);
+  };
+  const client = createCloudClient({ ...sdkOptions, shellBridge, fetchFn });
+  await client.auth.signIn();
+  assert.equal((await client.storage.setJson('slot', 'pending', { immediate: true })).provider, 'local');
+  assert.equal((await client.storage.flush()).provider, 'opengame-runtime');
+  assert.equal(restores, 1);
+  assert.equal(server.kvStore.get('slot')?.value, 'pending');
+  assert.equal(server.requests.some(r => r.url.endsWith('/auth/guest')), false);
+  client.dispose();
+});
+
+test('failed guest uploads prevent silent loss at the sign-in boundary', async () => {
+  const server = createMockRuntimeServer();
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT') throw new Error('offline');
+    return server.fetchFn(url, init);
+  };
+  const client = createCloudClient({ ...sdkOptions, fetchFn,
+    shellBridge: { async requestSignIn() { return { ok: true, credential: 'interactive' }; } } });
+  await client.auth.ready();
+  await client.storage.setJson('slot', 'checkpoint');
+  assert.equal((await client.auth.signIn()).ok, false);
+  assert.equal(client.auth.getPlayer()?.playerType, 'guest');
+  assert.equal(await client.storage.getJson('slot', null), 'checkpoint');
+  assert.equal(server.requests.some(r => r.url.endsWith('/auth/merge-guest')), false);
+  client.dispose();
+});
+
+test('an official shell pins the game and proxy, and an account change never replays another player’s save', async () => {
+  const server = createMockRuntimeServer();
+  let account = 'account_a';
+  let offline = false;
+  const fetchFn: CloudFetchLike = async (url, init) => {
+    if (init?.method === 'PUT' && offline) throw new Error('offline');
+    const response = await server.fetchFn(url, init);
+    if (!url.endsWith('/auth/exchange')) return response;
+    const data = await response.json() as { player: Record<string, unknown> };
+    return { ...response, json: async () => ({ ...data, player: { ...data.player, playerId: account } }) };
+  };
+  const shellBridge: ShellAuthBridge = {
+    async requestSignIn() { return { ok: true, credential: 'interactive' }; },
+    async restoreSession() { return { ok: true, credential: 'silent' }; },
+  };
+  const globalScope = { localStorage: createMemoryStorage(), __OPENGAME_RUNTIME_CONFIG__: { ...sdkOptions, shellBridge } };
+  const open = () => createCloudClient({ globalScope, fetchFn, gameId: 'project-slug', runtimeOrigin: 'https://example.invalid' });
+  const first = open();
+  assert.equal(first.gameId, sdkOptions.gameId);
+  await first.auth.signIn();
+  offline = true;
+  await first.storage.setJson('slot', 'offline-a', { immediate: true });
+  assert.equal((await first.auth.signOut()).code, 'UNSYNCED_PROGRESS');
+  assert.equal(first.auth.getPlayer()?.playerId, 'account_a');
+  first.dispose();
+  account = 'account_b';
+  offline = false;
+  const second = open();
+  assert.equal((await second.auth.ready()).playerId, 'account_b');
+  assert.equal(await second.storage.getJson('slot', null), null);
+  await second.storage.flush();
+  assert.equal(server.kvStore.size, 0);
+  second.dispose();
+  account = 'account_a';
+  const third = open();
+  assert.equal((await third.auth.ready()).playerId, 'account_a');
+  assert.equal(await third.storage.getJson('slot', null), 'offline-a');
+  await third.storage.flush();
+  assert.equal(server.kvStore.get('slot')?.value, 'offline-a');
+  assert.ok(server.requests.every(r => r.url.startsWith(sdkOptions.runtimeOrigin)));
+  third.dispose();
 });

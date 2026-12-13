@@ -53,6 +53,7 @@ import { isDeferredP2Error } from '../p2Deferred';
 import { projectHref } from '../workspaceRouting';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externalPlayableGames';
+import { bindStudioCloudPreview } from './studio-cloud-preview';
 import { CloudPreviewSelfCheckBar } from './CloudPreviewSelfCheckBar';
 import { createPreviewSelfCheckBridge } from '../../../../packages/opengame-sdk/src/cloud/preview-bridge';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
@@ -1717,6 +1718,10 @@ function GameProject({
     () => (hasCloudPreviewCapabilities ? createPreviewSelfCheckBridge() : null),
     [game.id, hasCloudPreviewCapabilities],
   );
+  useEffect(() => {
+    if (!gameFrameActive || game.external || !previewSelfCheckBridge) return;
+    return bindStudioCloudPreview(window, () => frame.current?.contentWindow ?? null, game.id, previewSelfCheckBridge);
+  }, [game.id, game.external, gameFrameActive, previewSelfCheckBridge]);
   const iframeUrl = url && !game.external && !url.startsWith('blob:')
     ? `${url}${url.includes('?') ? '&' : '?'}omViewportGuard=1&audioBridge=1`
     : url;
@@ -1889,6 +1894,7 @@ function GameProject({
       </header>
       {playable && view === 'preview' && !game.external && cloudCapabilities && previewSelfCheckBridge && (
         <CloudPreviewSelfCheckBar
+          key={game.id}
           enabledCapabilities={cloudCapabilities}
           bridge={previewSelfCheckBridge}
           onReloadPreview={() => {

@@ -1,4 +1,4 @@
-import { bigint, boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 export const gameWebPublications = pgTable('game_web_publications', {
@@ -9,6 +9,7 @@ export const gameWebPublications = pgTable('game_web_publications', {
   targetKind: text('target_kind').default('game').notNull(),
   slug: uuid('slug').notNull().unique(),
   frozenRevision: text('frozen_revision').notNull(),
+  cloud: jsonb('cloud').$type<{ creatorUserId: string; authEnabled: boolean; cloudSaveEnabled: boolean }>(),
   webSdkFallback: boolean('web_sdk_fallback'),
   shelfProjectId: text('shelf_project_id'),
   title: text('title').notNull(),

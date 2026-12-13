@@ -287,9 +287,7 @@ export function createAnalyticsModule(
           flushTimer = null;
           void flushNow({ urgent: false });
         }, flushIntervalMs);
-        if (typeof (flushTimer as { unref?: () => void }).unref === 'function') {
-          (flushTimer as { unref: () => void }).unref();
-        }
+        (flushTimer as { unref?: () => void }).unref?.();
       }
 
       function enqueue(

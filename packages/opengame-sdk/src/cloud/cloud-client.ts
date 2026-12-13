@@ -13,6 +13,7 @@
  * - Shared-device `signOut()` isolation (wipes current account's local scope, keeps cloud history).
  */
 import type { SdkResult } from '../core/types.ts';
+import { createStudioPreviewSession } from './preview-bridge.ts';
 import { createScopedLocalStore, type ScopedLocalStore } from './local-store.ts';
 import { createRuntimeClient, type RuntimeClient } from './runtime-client.ts';
 import {
@@ -49,16 +50,12 @@ interface CachedSlotEntry {
   updatedAt: string;
   visibility: CloudSaveVisibility;
   summary?: string;
-}
-
-interface PendingCloudWrite {
-  key: string;
-  value: unknown;
-  visibility: CloudSaveVisibility;
-  summary?: string;
+  // Persist the outbox marker and its payload atomically in the same slot.
+  pending?: boolean;
   expectedVersion?: number;
 }
 
+const ACCOUNT_HINT = 'signed_in';
 const META_SCOPE = '__meta__';
 const GUEST_ID_META_KEY = 'guest_id';
 const GUEST_SECRET_META_KEY = 'guest_secret';
@@ -114,15 +111,19 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>) : {});
   const injected = readInjectedConfig(scopeObj);
 
-  const gameId = (options.gameId ?? injected?.gameId ?? 'local-game').trim() || 'local-game';
-  const environment: 'preview' | 'prod' = options.environment ?? injected?.environment ?? 'prod';
+  // A shell ticket, its local storage namespace and API must belong to the same publication.
+  const studioPreview = injected?.environment === 'preview' && injected.studioPreview === true;
+  const publication = studioPreview || injected?.shellBridge ? injected : undefined;
+  const gameId = (publication?.gameId ?? options.gameId ?? injected?.gameId ?? 'local-game').trim() || 'local-game';
+  const environment: 'preview' | 'prod' = studioPreview ? 'preview' : options.environment ?? injected?.environment ?? 'prod';
   const now = options.now ?? (() => Date.now());
   const debounceMs = Math.max(0, Math.min(3_000, options.debounceMs ?? DEFAULT_DEBOUNCE_MS));
   let maxEntryBytes = options.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES;
   let maxKeysPerPlayer = options.maxKeysPerPlayer ?? DEFAULT_MAX_KEYS_PER_PLAYER;
 
   const thirdPartyBlocked = isThirdPartyRestrictedHost(scopeObj, options.isExternalCallsSupported);
-  const rawOrigin = options.runtimeOrigin ?? injected?.runtimeOrigin;
+  const shellBridge = options.shellBridge ?? (thirdPartyBlocked ? undefined : injected?.shellBridge);
+  const rawOrigin = publication ? publication.runtimeOrigin : options.runtimeOrigin ?? injected?.runtimeOrigin;
   const runtimeOrigin = thirdPartyBlocked ? null : normalizeRuntimeOrigin(rawOrigin);
 
   const fetchImpl = options.fetchFn
@@ -135,10 +136,11 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     : null;
 
   const isLocalFallback = runtime === null || environment === 'preview';
+  const preview = studioPreview ? createStudioPreviewSession(scopeObj, gameId) : null;
   const localStore: ScopedLocalStore = createScopedLocalStore({
     gameId,
-    globalScope: scopeObj,
-    shellBridge: options.shellBridge,
+    globalScope: studioPreview ? {} : scopeObj,
+    shellBridge: studioPreview ? undefined : shellBridge,
   });
 
   // Runtime state
@@ -156,7 +158,12 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
   let bootstrapLoaded = false;
 
   const cache = new Map<string, CachedSlotEntry>();
-  const dirtyQueue = new Map<string, PendingCloudWrite>();
+  const hasPending = () => [...cache.values()].some(entry => entry.pending);
+  let initialization: Promise<void> | null = null;
+  let identityChanging = false;
+  let tokenRequest: Promise<string | null> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelay = 1000;
   const authListeners = new Set<(next: GamePlayerProfile | null) => void>();
   let mergeConflictHandler: MergeConflictHandler | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -225,6 +232,8 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
         if (parsed && typeof parsed === 'object' && 'value' in parsed) {
           cache.set(key, {
             value: parsed.value,
+            pending: parsed.pending === true,
+            expectedVersion: typeof parsed.expectedVersion === 'number' ? parsed.expectedVersion : undefined,
             version: typeof parsed.version === 'number' ? parsed.version : 0,
             updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date(now()).toISOString(),
             visibility: parsed.visibility === 'public' ? 'public' : 'private',
@@ -238,6 +247,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
   }
 
   async function persistLocalSlot(scope: string, key: string, entry: CachedSlotEntry): Promise<void> {
+    preview?.save(key, entry.value);
     await localStore.set(scope, key, JSON.stringify(entry));
   }
 
@@ -246,16 +256,15 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       bootstrapLoaded = true;
       return;
     }
-    bootstrapLoaded = true;
     const res = await runtime.bootstrap(gameId);
     if (!res.ok) {
-      setDegraded('OFFLINE_OR_UNAVAILABLE', true);
-      hydrated = true;
+      setDegraded('OFFLINE_OR_UNAVAILABLE', false);
       return;
     }
+    bootstrapLoaded = true;
     const { data } = res;
-    authEnabled = data.capabilities?.authEnabled !== false;
-    cloudSaveEnabled = data.capabilities?.cloudSaveEnabled !== false;
+    authEnabled = injected?.authEnabled !== false && data.capabilities?.authEnabled !== false;
+    cloudSaveEnabled = injected?.cloudSaveEnabled !== false && data.capabilities?.cloudSaveEnabled !== false;
     if (typeof data.limits?.maxEntryBytes === 'number' && data.limits.maxEntryBytes > 0) {
       maxEntryBytes = options.maxEntryBytes !== undefined
         ? Math.min(options.maxEntryBytes, data.limits.maxEntryBytes)
@@ -278,38 +287,69 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
   }
 
+  async function restoreAccount(): Promise<boolean> {
+    if (!runtime || !shellBridge?.restoreSession || !authEnabled) return false;
+    const previous = player;
+    try {
+      const ticket = await shellBridge.restoreSession({ gameId });
+      if (!ticket.ok || !ticket.credential) return false;
+      const result = await runtime.exchangeAuth(gameId, ticket.credential);
+      if (disposed || !result.ok || result.player.playerType !== 'registered' || previous !== player) return false;
+      if (previous?.playerType === 'registered' && previous.playerId !== result.player.playerId) return false;
+      runtimeToken = result.token;
+      player = result.player;
+      guestSecret = null;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function ensureRuntimeTokenForCloudOp(): Promise<string | null> {
+    if (!tokenRequest) tokenRequest = obtainToken().finally(() => { tokenRequest = null; });
+    return tokenRequest;
+  }
+
   /**
    * Lazily mints a server-side guest token ONLY when a cloud write or guest->account merge
    * actually happens (prevents bounce traffic from flooding `game_players`).
    */
-  async function ensureRuntimeTokenForCloudOp(): Promise<string | null> {
+  async function obtainToken(): Promise<string | null> {
     if (!runtime || isLocalFallback) return null;
     if (runtimeToken) return runtimeToken;
     await ensureBootstrap();
+    if (!bootstrapLoaded) return null;
     if (!authEnabled) {
       setDegraded('CAPABILITY_DISABLED', true);
       return null;
     }
     const current = await ensureLocalGuestProfile();
-    const res = await runtime.createOrRefreshGuest(gameId, guestSecret ?? undefined);
-    if (!res.ok) {
-      setDegraded((readRuntimeErrorCode(res) as RuntimeDegradeCode) || 'OFFLINE_OR_UNAVAILABLE', true);
+    if (current.playerType === 'registered') {
+      if (await restoreAccount()) return runtimeToken;
+      setDegraded('OFFLINE_OR_UNAVAILABLE', false);
       return null;
     }
-    runtimeToken = res.token;
-    if (res.guestSecret) {
-      guestSecret = res.guestSecret;
-      await localStore.set(META_SCOPE, GUEST_SECRET_META_KEY, res.guestSecret);
+    const res = await runtime.createOrRefreshGuest(gameId, guestSecret ?? undefined, current.playerId);
+    if (current !== player || disposed) return null;
+    if (!res.ok || res.player.playerType !== 'guest') {
+      setDegraded('OFFLINE_OR_UNAVAILABLE', false);
+      return null;
     }
     const prevScope = current.playerId;
     player = res.player;
-    await localStore.set(META_SCOPE, GUEST_ID_META_KEY, res.player.playerId);
-    if (prevScope !== res.player.playerId) {
-      for (const [k, entry] of cache.entries()) {
-        await persistLocalSlot(res.player.playerId, k, entry);
+    if (prevScope !== player.playerId) {
+      for (const [k, entry] of cache) {
+        entry.version = 0;
+        await persistLocalSlot(player.playerId, k, entry);
       }
-      await localStore.clearScope(prevScope);
     }
+    if (res.guestSecret) {
+      guestSecret = res.guestSecret;
+      await localStore.set(META_SCOPE, GUEST_SECRET_META_KEY, guestSecret);
+    }
+    await localStore.set(META_SCOPE, GUEST_ID_META_KEY, player.playerId);
+    if (prevScope !== player.playerId) await localStore.clearScope(prevScope);
+    runtimeToken = res.token;
     notifyAuthChange(player);
     return runtimeToken;
   }
@@ -323,9 +363,9 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
         // Fall through to shell chooser.
       }
     }
-    if (options.shellBridge?.requestConflictChoice) {
+    if (shellBridge?.requestConflictChoice) {
       try {
-        return await options.shellBridge.requestConflictChoice(ctx);
+        return await shellBridge.requestConflictChoice(ctx);
       } catch {
         return null;
       }
@@ -333,32 +373,33 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     return null;
   }
 
-  async function flushSingleWrite(item: PendingCloudWrite, token: string): Promise<{
-    ok: boolean;
-    version?: number;
-    degradeCode?: RuntimeDegradeCode;
-  }> {
-    if (!runtime) return { ok: false, degradeCode: 'OFFLINE_OR_UNAVAILABLE' };
+  async function flushSingleWrite(key: string, entry: CachedSlotEntry, token: string): Promise<boolean> {
+    if (!runtime) return false;
+    const item = { ...entry, key, expectedVersion: entry.expectedVersion ?? entry.version };
+    const scope = activeScope();
+    async function acknowledge(updated: CachedSlotEntry): Promise<boolean> {
+      const current = cache.get(key);
+      if (disposed || scope !== activeScope() || !current) return false;
+      // A newer local save may have arrived during PUT. Advance only its CAS baseline.
+      if (current === entry) cache.set(key, updated);
+      else current.version = updated.version;
+      await persistLocalSlot(scope, key, current === entry ? updated : current);
+      return true;
+    }
 
-    const putRes = await runtime.putKv(token, item.key, {
+    const putRes = await runtime.putKv(token, key, {
       value: item.value,
       visibility: item.visibility,
       ...(item.summary ? { summary: item.summary } : {}),
-      ...(typeof item.expectedVersion === 'number' ? { expectedVersion: item.expectedVersion } : {}),
+      expectedVersion: item.expectedVersion,
     });
-
     if (putRes.ok) {
-      const updated: CachedSlotEntry = {
-        value: item.value,
-        version: putRes.version,
-        updatedAt: putRes.updatedAt,
-        visibility: item.visibility,
-        summary: item.summary,
-      };
-      cache.set(item.key, updated);
-      await persistLocalSlot(activeScope(), item.key, updated);
-      return { ok: true, version: putRes.version };
+      return acknowledge({
+        value: item.value, version: putRes.version, updatedAt: putRes.updatedAt,
+        visibility: item.visibility, summary: item.summary,
+      });
     }
+    if (disposed || cache.get(key) !== entry || scope !== activeScope()) return false;
 
     // Multi-device 409 CAS self-healing loop (max 1 retry)
     if ('conflict' in putRes && putRes.conflict) {
@@ -378,9 +419,10 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
         },
       });
 
-      if (!resolution) {
+      if (!resolution || (resolution.strategy === 'custom_merge' && !Object.prototype.hasOwnProperty.call(resolution.entries, key))
+        || disposed || cache.get(key) !== entry || typeof latest.version !== 'number') {
         // Keep local dirty state without clobbering cloud.
-        return { ok: false };
+        return false;
       }
 
       if (resolution.strategy === 'keep_cloud') {
@@ -391,9 +433,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
           visibility: latest.visibility ?? item.visibility,
           summary: latest.summary,
         };
-        cache.set(item.key, adopted);
-        await persistLocalSlot(activeScope(), item.key, adopted);
-        return { ok: true, version: adopted.version };
+        return acknowledge(adopted);
       }
 
       const nextValue = resolution.strategy === 'custom_merge' && item.key in resolution.entries
@@ -413,13 +453,16 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
           visibility: item.visibility,
           summary: item.summary,
         };
-        cache.set(item.key, merged);
-        await persistLocalSlot(activeScope(), item.key, merged);
-        return { ok: true, version: retryRes.version };
+        return acknowledge(merged);
       }
-      return { ok: false };
+      if ("status" in retryRes) {
+        if (retryRes.status === 401) runtimeToken = null;
+        setDegraded('OFFLINE_OR_UNAVAILABLE', false);
+      }
+      return false;
     }
 
+    if ("status" in putRes && putRes.status === 401) runtimeToken = null;
     const code = readRuntimeErrorCode(putRes) as RuntimeDegradeCode;
     if (
       code === 'ENTITLEMENT_SUSPENDED'
@@ -434,42 +477,50 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     } else {
       setDegraded('OFFLINE_OR_UNAVAILABLE', false);
     }
-    return { ok: false, degradeCode: code };
+    return false;
+  }
+
+  function cancelRetry(): void {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  function retryLater(): void {
+    if (disposed || retryTimer !== null || !hasPending()) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void flushDirtyWrites();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 60_000);
+    (retryTimer as { unref?: () => void }).unref?.();
   }
 
   async function flushDirtyWrites(): Promise<SdkResult> {
     clearDebounce();
-    if (dirtyQueue.size === 0) {
-      return { ok: true, provider: isLocalFallback ? 'local' : 'opengame-runtime' };
-    }
-    if (flushInFlight) {
-      return flushInFlight;
+    while (flushInFlight) await flushInFlight;
+    if (!hasPending() || isLocalFallback || !runtime || !cloudWritable || disposed) {
+      return { ok: true, provider: isLocalFallback || !cloudWritable ? 'local' : 'opengame-runtime' };
     }
     const run = (async (): Promise<SdkResult> => {
-      if (isLocalFallback || !runtime || !cloudWritable) {
-        dirtyQueue.clear();
-        return {
-          ok: true,
-          provider: 'local',
-          code: degradeReason ?? undefined,
-        };
-      }
       const token = await ensureRuntimeTokenForCloudOp();
       if (!token || !cloudWritable) {
-        dirtyQueue.clear();
+        if (cloudWritable) retryLater();
         return { ok: true, provider: 'local', code: degradeReason ?? 'OFFLINE_OR_UNAVAILABLE' };
       }
-      const batch = [...dirtyQueue.values()];
-      dirtyQueue.clear();
-      for (const item of batch) {
-        if (!cloudWritable) break;
-        await flushSingleWrite(item, token);
+      if (degradeReason === 'OFFLINE_OR_UNAVAILABLE') degradeReason = null;
+      cancelRetry();
+      for (const [key, entry] of [...cache]) {
+        if (disposed || token !== runtimeToken || !cloudWritable) break;
+        if (!entry.pending || cache.get(key) !== entry) continue;
+        await flushSingleWrite(key, entry, token);
       }
-      return {
-        ok: true,
-        provider: cloudWritable ? 'opengame-runtime' : 'local',
-        ...(degradeReason ? { code: degradeReason } : {}),
-      };
+      if (!hasPending()) {
+        cancelRetry();
+        retryDelay = 1000;
+        return { ok: true, provider: 'opengame-runtime' };
+      }
+      if (storage.getDegradeReason() === 'OFFLINE_OR_UNAVAILABLE') retryLater();
+      return { ok: true, provider: 'local', code: degradeReason ?? 'MERGE_CONFLICT' };
     })();
     flushInFlight = run;
     try {
@@ -496,19 +547,21 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
   const cleanups: Array<() => void> = [];
   if (typeof scopeObj.addEventListener === 'function') {
     const onPageHide = () => {
-      if (dirtyQueue.size > 0) void flushDirtyWrites();
+      if (hasPending()) void flushDirtyWrites();
     };
     const onVisibilityChange = () => {
       const doc = scopeObj.document as { visibilityState?: string } | undefined;
-      if (doc?.visibilityState === 'hidden' && dirtyQueue.size > 0) {
+      if (doc?.visibilityState === 'hidden' && hasPending()) {
         void flushDirtyWrites();
       }
     };
     const add = scopeObj.addEventListener as (ev: string, fn: () => void) => void;
     const remove = scopeObj.removeEventListener as ((ev: string, fn: () => void) => void) | undefined;
     try {
-      add('pagehide', onPageHide);
-      if (remove) cleanups.push(() => remove('pagehide', onPageHide));
+      for (const event of ['pagehide', 'online']) {
+        add.call(scopeObj, event, onPageHide);
+        if (remove) cleanups.push(() => remove.call(scopeObj, event, onPageHide));
+      }
       const doc = scopeObj.document as {
         addEventListener?: (ev: string, fn: () => void) => void;
         removeEventListener?: (ev: string, fn: () => void) => void;
@@ -524,27 +577,56 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
   }
 
-  async function hydrateFromCloud(): Promise<SdkResult> {
-    await ensureLocalGuestProfile();
-    await loadLocalCacheForScope(activeScope());
-    if (isLocalFallback || !runtime) {
-      hydrated = true;
-      return { ok: true, provider: 'local' };
+  async function initialize(): Promise<void> {
+    if (preview) {
+      const snapshot = await preview.load();
+      if (snapshot) {
+        player = snapshot.profile;
+        for (const [key, value] of Object.entries(snapshot.entries)) {
+          if (sanitizeSlotKey(key)) cache.set(key, {
+            value, version: 0, updatedAt: new Date(now()).toISOString(), visibility: 'private',
+          });
+        }
+        hydrated = true;
+        return;
+      }
     }
     await ensureBootstrap();
-    // Respect Lazy Guest Creation: if no server token exists yet (brand-new guest),
-    // local cache IS the hydrated baseline without hitting /v1/auth/guest.
-    if (!runtimeToken) {
-      hydrated = true;
-      return { ok: true, provider: 'local' };
+    // If an offline guest started a branch, only explicit sign-in can merge it.
+    const hint = !isLocalFallback && bootstrapLoaded && await localStore.get(META_SCOPE, ACCOUNT_HINT);
+    const localGuestId = hint && await localStore.get(META_SCOPE, GUEST_ID_META_KEY);
+    const hasGuestBranch = localGuestId && (await localStore.listKeys(localGuestId)).length > 0;
+    const restored = hint && !hasGuestBranch && await restoreAccount();
+    const current = await ensureLocalGuestProfile();
+    await loadLocalCacheForScope(current.playerId);
+    if (restored) {
+      await readCloud();
+      notifyAuthChange(current);
     }
-    const res = await runtime.getAllKv(runtimeToken);
+    hydrated = true;
+    if (hasPending()) scheduleDebouncedFlush();
+  }
+
+  async function ready(): Promise<GamePlayerProfile> {
+    initialization ??= initialize();
+    await initialization;
+    return player!;
+  }
+
+  async function readCloud(): Promise<SdkResult> {
+    if (!runtime || !runtimeToken) return { ok: true, provider: 'local' };
+    const token = runtimeToken;
+    const before = new Map(cache);
+    const res = await runtime.getAllKv(token);
+    if (token !== runtimeToken || disposed) return { ok: false, provider: 'local', code: 'SESSION_CHANGED' };
     if (!res.ok) {
-      hydrated = true;
+      if ("status" in res && res.status === 401) runtimeToken = null;
       setDegraded((readRuntimeErrorCode(res) as RuntimeDegradeCode) || 'OFFLINE_OR_UNAVAILABLE', false);
       return { ok: true, provider: 'local', code: degradeReason ?? undefined };
     }
     for (const [key, entry] of Object.entries(res.entries)) {
+      if (token !== runtimeToken || disposed) break;
+      if (before.get(key) !== cache.get(key) || cache.get(key)?.pending) continue;
       const normalized: CachedSlotEntry = {
         value: entry.value,
         version: typeof entry.version === 'number' ? entry.version : 1,
@@ -555,8 +637,200 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       cache.set(key, normalized);
       await persistLocalSlot(activeScope(), key, normalized);
     }
-    hydrated = true;
     return { ok: true, provider: 'opengame-runtime' };
+  }
+
+  async function hydrateFromCloud(): Promise<SdkResult> {
+    const first = !initialization;
+    await ready();
+    if (first && player?.playerType === 'registered') {
+      return { ok: true, provider: degradeReason ? 'local' : 'opengame-runtime' };
+    }
+    if ((guestSecret || player?.playerType === 'registered') && !runtimeToken) await ensureRuntimeTokenForCloudOp();
+    return readCloud();
+  }
+
+  async function adoptAccount(result: { token: string; player: GamePlayerProfile }): Promise<void> {
+    const guestScope = activeScope();
+    hydrated = false;
+    runtimeToken = result.token;
+    player = result.player;
+    guestSecret = null;
+    await localStore.remove(META_SCOPE, GUEST_SECRET_META_KEY);
+    await localStore.remove(META_SCOPE, GUEST_ID_META_KEY);
+    await localStore.set(META_SCOPE, ACCOUNT_HINT, '1');
+    if (guestScope !== result.player.playerId) await localStore.clearScope(guestScope);
+    await loadLocalCacheForScope(result.player.playerId);
+    await readCloud();
+    hydrated = true;
+    if (hasPending()) scheduleDebouncedFlush();
+    notifyAuthChange(player);
+  }
+
+  async function transitionIdentity<T>(change: () => Promise<SdkResult<T>>): Promise<SdkResult<T>> {
+    if (identityChanging) return { ok: false, provider: 'local', code: 'AUTH_IN_PROGRESS' };
+    identityChanging = true;
+    try {
+      return await change();
+    } finally {
+      identityChanging = false;
+      hydrated = true;
+    }
+  }
+
+  async function signIn(): Promise<SdkResult<CloudSignInResult>> {
+    const current = await ready();
+    if (!isLocalFallback && current.playerType === 'registered') {
+      return { ok: true, provider: 'opendesign', data: { player: current } };
+    }
+    if (isLocalFallback || !runtime) {
+      return { ok: false, provider: 'local', code: 'CAPABILITY_DISABLED' };
+    }
+    await ensureBootstrap();
+    if (!authEnabled) {
+      return { ok: false, provider: 'opendesign', code: 'CAPABILITY_DISABLED' };
+    }
+    if (!shellBridge) {
+      return { ok: false, provider: 'opendesign', code: 'SHELL_BRIDGE_UNAVAILABLE' };
+    }
+
+    // Flush local dirty saves before switching identity.
+    await flushDirtyWrites();
+
+    if (hasPending() || !bootstrapLoaded) {
+      return { ok: false, provider: 'local', code: degradeReason ?? 'UNSYNCED_PROGRESS' };
+    }
+    let shellRes;
+    try {
+      shellRes = await shellBridge.requestSignIn({ gameId });
+    } catch {
+      return { ok: false, provider: 'opendesign', code: 'AUTH_FAILED' };
+    }
+    if (!shellRes || disposed) return { ok: false, provider: 'opendesign', code: 'AUTH_FAILED' };
+    if (!shellRes.ok || !shellRes.credential) {
+      return {
+        ok: false,
+        provider: 'opendesign',
+        code: shellRes.cancelled ? 'AUTH_CANCELLED' : (shellRes.code ?? 'AUTH_FAILED'),
+      };
+    }
+
+    // From this point the server may promote the guest in place. Do not
+    // acknowledge new guest saves until the identity transition settles.
+    hydrated = false;
+    const credential = shellRes.credential;
+    const hasLocalProgress = cache.size > 0;
+    if (hasPending()) return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
+
+    // If guest has no local progress and no server guest token, exchange directly.
+    if (!hasLocalProgress && !runtimeToken && !guestSecret) {
+      const ex = await runtime.exchangeAuth(gameId, credential);
+      if (!ex.ok) {
+        return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(ex) };
+      }
+      await adoptAccount(ex);
+      return {
+        ok: true,
+        provider: 'opendesign',
+        data: { player: ex.player, mergedFromGuest: false },
+      };
+    }
+
+    // Ensure guest exists on server & flush any un-synced local progress before merge-guest.
+    const guestToken = await ensureRuntimeTokenForCloudOp();
+    if (!guestToken) {
+      return { ok: false, provider: 'local', code: degradeReason ?? 'OFFLINE_OR_UNAVAILABLE' };
+    }
+    if ([...cache.values()].some(entry => entry.pending || entry.version === 0)) {
+      return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
+    }
+
+    // Step 1: preview merge transaction
+    const preview = await runtime.mergeGuest({
+      gameId,
+      guestToken,
+      amrCredential: credential,
+      conflictStrategy: 'preview',
+    });
+
+    if (preview.ok) {
+      await adoptAccount(preview);
+      return {
+        ok: true,
+        provider: 'opendesign',
+        data: { player: preview.player, mergedFromGuest: true, mergeStrategy: 'in_place' },
+      };
+    }
+
+    if (!('conflict' in preview) || !preview.conflict) {
+      return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(preview) };
+    }
+
+    // Step 2: branch conflict -> game onMergeConflict (auto-merge) or shell chooser fallback
+    const resolution = await resolveConflict({
+      reason: 'sign_in_merge',
+      cloud: preview.cloud,
+      guest: preview.guest,
+    });
+    if (!resolution) {
+      return { ok: false, provider: 'opendesign', code: 'MERGE_CONFLICT_CANCELLED' };
+    }
+
+    const finalMerge = await runtime.mergeGuest({
+      gameId,
+      guestToken,
+      amrCredential: credential,
+      conflictStrategy: resolution.strategy,
+      ...(resolution.strategy === 'custom_merge' ? { entries: resolution.entries } : {}),
+    });
+    if (!finalMerge.ok) {
+      return {
+        ok: false,
+        provider: 'opendesign',
+        code: 'conflict' in finalMerge && finalMerge.conflict ? 'MERGE_CONFLICT' : readRuntimeErrorCode(finalMerge),
+      };
+    }
+
+    await adoptAccount(finalMerge);
+    return {
+      ok: true,
+      provider: 'opendesign',
+      data: {
+        player: finalMerge.player,
+        mergedFromGuest: true,
+        mergeStrategy: resolution.strategy,
+      },
+    };
+  }
+
+  async function signOut(): Promise<SdkResult> {
+    await ready();
+    if (studioPreview) return { ok: false, provider: 'local', code: 'CAPABILITY_DISABLED' };
+    hydrated = false;
+    clearDebounce();
+    cancelRetry();
+    if (hasPending() && cloudWritable) await flushDirtyWrites();
+    // Signing out clears the entire local scope. Never discard an offline
+    // checkpoint or unresolved conflict while claiming sign-out succeeded.
+    if (hasPending()) return { ok: false, provider: 'local', code: 'UNSYNCED_PROGRESS' };
+    if (tokenRequest) await tokenRequest;
+    cancelRetry();
+    const prevScope = activeScope();
+    // PRD 3.1 shared-device isolation: wipe local cache for the signed-out account
+    // while preserving all cloud saves safely on the server.
+    await localStore.clearScope(prevScope);
+    await localStore.remove(META_SCOPE, GUEST_ID_META_KEY);
+    await localStore.remove(META_SCOPE, GUEST_SECRET_META_KEY);
+    cache.clear();
+    await localStore.remove(META_SCOPE, ACCOUNT_HINT);
+    runtimeToken = null;
+    guestSecret = null;
+    player = null;
+
+    const freshGuest = await ensureLocalGuestProfile();
+    hydrated = true;
+    notifyAuthChange(freshGuest);
+    return { ok: true, provider: isLocalFallback ? 'local' : 'opendesign' };
   }
 
   const auth: GameBridgeAuth = {
@@ -564,191 +838,18 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       return isLocalFallback ? 'local' : 'opendesign';
     },
 
-    async ready(): Promise<GamePlayerProfile> {
-      const current = await ensureLocalGuestProfile();
-      await loadLocalCacheForScope(current.playerId);
-      if (isLocalFallback) {
-        hydrated = true;
-      } else {
-        await ensureBootstrap();
-        hydrated = true;
-      }
-      return current;
-    },
+    ready,
 
     getPlayer(): GamePlayerProfile | null {
       return player;
     },
 
-    async signIn(): Promise<SdkResult<CloudSignInResult>> {
-      const current = await ensureLocalGuestProfile();
-      if (isLocalFallback || !runtime) {
-        return { ok: false, provider: 'local', code: 'CAPABILITY_DISABLED' };
-      }
-      await ensureBootstrap();
-      if (!authEnabled) {
-        return { ok: false, provider: 'opendesign', code: 'CAPABILITY_DISABLED' };
-      }
-      if (!options.shellBridge) {
-        return { ok: false, provider: 'opendesign', code: 'SHELL_BRIDGE_UNAVAILABLE' };
-      }
-
-      // Flush local dirty saves before switching identity.
-      await flushDirtyWrites();
-
-      const shellRes = await options.shellBridge.requestSignIn({ gameId });
-      if (!shellRes.ok || !shellRes.credential) {
-        return {
-          ok: false,
-          provider: 'opendesign',
-          code: shellRes.cancelled ? 'AUTH_CANCELLED' : (shellRes.code ?? 'AUTH_FAILED'),
-        };
-      }
-
-      const credential = shellRes.credential;
-      const hasLocalProgress = cache.size > 0;
-      const oldGuestScope = current.playerId;
-
-      // If guest has no local progress and no server guest token, exchange directly.
-      if (!hasLocalProgress && !runtimeToken) {
-        const ex = await runtime.exchangeAuth(gameId, credential);
-        if (!ex.ok) {
-          return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(ex) };
-        }
-        runtimeToken = ex.token;
-        player = ex.player;
-        hydrated = false;
-        await hydrateFromCloud();
-        notifyAuthChange(player);
-        return {
-          ok: true,
-          provider: 'opendesign',
-          data: { player: ex.player, mergedFromGuest: false },
-        };
-      }
-
-      // Ensure guest exists on server & flush any un-synced local progress before merge-guest.
-      const guestToken = await ensureRuntimeTokenForCloudOp();
-      if (!guestToken) {
-        const ex = await runtime.exchangeAuth(gameId, credential);
-        if (!ex.ok) {
-          return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(ex) };
-        }
-        runtimeToken = ex.token;
-        player = ex.player;
-        hydrated = false;
-        await hydrateFromCloud();
-        notifyAuthChange(player);
-        return {
-          ok: true,
-          provider: 'opendesign',
-          data: { player: ex.player, mergedFromGuest: false },
-        };
-      }
-
-      // Sync any local-only guest entries to server prior to merge-guest transaction.
-      for (const [k, entry] of cache.entries()) {
-        if (entry.version === 0 && cloudWritable) {
-          await flushSingleWrite(
-            { key: k, value: entry.value, visibility: entry.visibility, summary: entry.summary, expectedVersion: 0 },
-            guestToken,
-          );
-        }
-      }
-
-      // Step 1: preview merge transaction
-      const preview = await runtime.mergeGuest({
-        gameId,
-        guestToken,
-        amrCredential: credential,
-        conflictStrategy: 'preview',
-      });
-
-      if (preview.ok) {
-        runtimeToken = preview.token;
-        player = preview.player;
-        guestSecret = null;
-        await localStore.remove(META_SCOPE, GUEST_SECRET_META_KEY);
-        await localStore.clearScope(oldGuestScope);
-        hydrated = false;
-        await hydrateFromCloud();
-        notifyAuthChange(player);
-        return {
-          ok: true,
-          provider: 'opendesign',
-          data: { player: preview.player, mergedFromGuest: true, mergeStrategy: 'in_place' },
-        };
-      }
-
-      if (!('conflict' in preview) || !preview.conflict) {
-        return { ok: false, provider: 'opendesign', code: readRuntimeErrorCode(preview) };
-      }
-
-      // Step 2: branch conflict -> game onMergeConflict (auto-merge) or shell chooser fallback
-      const resolution = await resolveConflict({
-        reason: 'sign_in_merge',
-        cloud: preview.cloud,
-        guest: preview.guest,
-      });
-      if (!resolution) {
-        return { ok: false, provider: 'opendesign', code: 'MERGE_CONFLICT_CANCELLED' };
-      }
-
-      const finalMerge = await runtime.mergeGuest({
-        gameId,
-        guestToken,
-        amrCredential: credential,
-        conflictStrategy: resolution.strategy,
-        ...(resolution.strategy === 'custom_merge' ? { entries: resolution.entries } : {}),
-      });
-      if (!finalMerge.ok) {
-        return {
-          ok: false,
-          provider: 'opendesign',
-          code: 'conflict' in finalMerge && finalMerge.conflict ? 'MERGE_CONFLICT' : readRuntimeErrorCode(finalMerge),
-        };
-      }
-
-      runtimeToken = finalMerge.token;
-      player = finalMerge.player;
-      guestSecret = null;
-      await localStore.remove(META_SCOPE, GUEST_SECRET_META_KEY);
-      await localStore.clearScope(oldGuestScope);
-      hydrated = false;
-      await hydrateFromCloud();
-      notifyAuthChange(player);
-      return {
-        ok: true,
-        provider: 'opendesign',
-        data: {
-          player: finalMerge.player,
-          mergedFromGuest: true,
-          mergeStrategy: resolution.strategy,
-        },
-      };
+    signIn() {
+      return transitionIdentity(signIn);
     },
 
-    async signOut(): Promise<SdkResult> {
-      clearDebounce();
-      if (dirtyQueue.size > 0 && cloudWritable && runtimeToken) {
-        await flushDirtyWrites();
-      }
-      const prevScope = activeScope();
-      // PRD 3.1 shared-device isolation: wipe local cache for the signed-out account
-      // while preserving all cloud saves safely on the server.
-      await localStore.clearScope(prevScope);
-      await localStore.remove(META_SCOPE, GUEST_ID_META_KEY);
-      await localStore.remove(META_SCOPE, GUEST_SECRET_META_KEY);
-      cache.clear();
-      dirtyQueue.clear();
-      runtimeToken = null;
-      guestSecret = null;
-      player = null;
-
-      const freshGuest = await ensureLocalGuestProfile();
-      hydrated = true;
-      notifyAuthChange(freshGuest);
-      return { ok: true, provider: isLocalFallback ? 'local' : 'opendesign' };
+    signOut() {
+      return transitionIdentity(signOut);
     },
 
     onAuthChange(cb: (next: GamePlayerProfile | null) => void): () => void {
@@ -785,10 +886,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     async getJson<T>(key: string, fallback: T): Promise<T> {
       const clean = sanitizeSlotKey(key);
       if (!clean) return fallback;
-      await ensureLocalGuestProfile();
-      if (!hydrated) {
-        await hydrateFromCloud();
-      }
+      await ready();
       const hit = cache.get(clean);
       if (hit !== undefined) {
         return hit.value as T;
@@ -805,7 +903,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       if (!clean) {
         return { ok: false, provider: storage.provider, code: 'INVALID_SLOT_KEY' };
       }
-      await ensureLocalGuestProfile();
+      if (isLocalFallback) await ready();
 
       // Cold-start hydration barrier: never let an early empty write overwrite existing cloud saves.
       if (!hydrated) {
@@ -864,7 +962,9 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       }
 
       const nextEntry: CachedSlotEntry = {
-        value,
+        value: JSON.parse(serialized),
+        pending: !isLocalFallback && cloudWritable,
+        expectedVersion: opts.expectedVersion,
         version: existing?.version ?? 0,
         updatedAt: new Date(now()).toISOString(),
         visibility,
@@ -886,41 +986,24 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
         };
       }
 
-      const pending: PendingCloudWrite = {
-        key: clean,
-        value,
-        visibility,
-        summary,
-        expectedVersion: opts.expectedVersion ?? existing?.version,
-      };
-
       if (opts.immediate) {
-        const token = await ensureRuntimeTokenForCloudOp();
-        if (!token || !cloudWritable) {
+        const result = await flushDirtyWrites();
+        const saved = cache.get(clean);
+        if (!saved || saved.pending) {
           return {
             ok: true,
             provider: 'local',
-            code: degradeReason ?? 'OFFLINE_OR_UNAVAILABLE',
-            data: { degradedToLocal: true, degradeCode: degradeReason ?? 'OFFLINE_OR_UNAVAILABLE' },
-          };
-        }
-        const res = await flushSingleWrite(pending, token);
-        if (!res.ok) {
-          return {
-            ok: true,
-            provider: 'local',
-            code: res.degradeCode ?? degradeReason ?? 'OFFLINE_OR_UNAVAILABLE',
-            data: { degradedToLocal: true, degradeCode: res.degradeCode ?? degradeReason ?? 'OFFLINE_OR_UNAVAILABLE' },
+            code: result.code ?? 'OFFLINE_OR_UNAVAILABLE',
+            data: { degradedToLocal: true, degradeCode: degradeReason ?? undefined },
           };
         }
         return {
           ok: true,
           provider: 'opengame-runtime',
-          data: { version: res.version, degradedToLocal: false },
+          data: { version: saved.version, degradedToLocal: false },
         };
       }
 
-      dirtyQueue.set(clean, pending);
       scheduleDebouncedFlush();
       return {
         ok: true,
@@ -932,13 +1015,17 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     async remove(key: string): Promise<SdkResult> {
       const clean = sanitizeSlotKey(key);
       if (!clean) return { ok: false, provider: storage.provider, code: 'INVALID_SLOT_KEY' };
-      await ensureLocalGuestProfile();
-      dirtyQueue.delete(clean);
+      await ready();
+      if (!hydrated) return { ok: false, provider: 'local', code: 'NOT_HYDRATED' };
+      if ((guestSecret || player?.playerType === 'registered') && !runtimeToken) await ensureRuntimeTokenForCloudOp();
       cache.delete(clean);
+      preview?.remove(clean);
       await localStore.remove(activeScope(), clean);
       if (isLocalFallback || !runtime || !cloudWritable || !runtimeToken) {
         return { ok: true, provider: 'local' };
       }
+      if (flushInFlight) await flushInFlight;
+      if (cache.has(clean) || !runtimeToken) return { ok: true, provider: 'local' };
       const res = await runtime.deleteKv(runtimeToken, clean);
       if (!res.ok) {
         return { ok: false, provider: 'opengame-runtime', code: readRuntimeErrorCode(res) };
@@ -950,6 +1037,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       const clean = sanitizeSlotKey(key);
       const pid = typeof targetPlayerId === 'string' ? targetPlayerId.trim() : '';
       if (!clean || !pid || isLocalFallback || !runtime) return null;
+      await ready();
       const token = await ensureRuntimeTokenForCloudOp();
       if (!token) return null;
       const res = await runtime.getPublicKv(token, pid, clean);
@@ -961,6 +1049,14 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     flush: flushDirtyWrites,
   };
 
+  if (!isLocalFallback && shellBridge?.bindAuth) {
+    try {
+      cleanups.push(shellBridge.bindAuth(auth));
+    } catch {
+      // Host controls are optional.
+    }
+  }
+
   return {
     gameId,
     environment,
@@ -970,10 +1066,9 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     dispose() {
       if (disposed) return;
       disposed = true;
+      preview?.dispose();
       clearDebounce();
-      if (dirtyQueue.size > 0) {
-        void flushDirtyWrites();
-      }
+      cancelRetry();
       for (const cleanup of cleanups) {
         try {
           cleanup();

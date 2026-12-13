@@ -67,7 +67,7 @@ export function normalizeRuntimeOrigin(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return null;
-  if (/^https:\/\//i.test(trimmed) || /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(trimmed)) {
+  if (/^https:\/\//i.test(trimmed) || /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/[^?#]*)?$/i.test(trimmed)) {
     return trimmed;
   }
   return null;

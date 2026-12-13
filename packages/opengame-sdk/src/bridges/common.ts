@@ -1622,7 +1622,14 @@ export function buildStandardSdkModulesSnippet(
           if (!aEnabled || typeof eventName !== 'string') return;
           var clean = eventName.trim();
           if (!A_EVENT_RE.test(clean) || clean.indexOf('sdk_') === 0 || clean.indexOf('__') === 0) return;
-          aEnqueue(clean, 'custom', aSanitizeProps(properties));
+          var sanitized = aSanitizeProps(properties);
+          aEnqueue(clean, 'custom', sanitized);
+          ${analyticsCfg.channel === 'preview' && analyticsCfg.transport === 'mock' ? `
+          if (targetHost.__OPENGAME_RUNTIME_CONFIG__ && targetHost.__OPENGAME_RUNTIME_CONFIG__.studioPreview && targetHost.parent && targetHost.parent !== targetHost) {
+            targetHost.parent.postMessage({
+              channel: 'opengame:studio-cloud:v1', gameId: aCfg.gameId, type: 'metric', name: clean, properties: sanitized
+            }, '*');
+          }` : ''}
         } catch (_) {}
       },
       trackFunnel: function (funnelName, stepIndex, stepNameOrProps, maybeProps) {

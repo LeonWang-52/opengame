@@ -63,6 +63,7 @@ test('play-shell host handler enforces origin + gameId + key prefix isolation an
     async onRequestSignIn() {
       return { ok: true, credential: 'amr_cred_ok' };
     },
+    async onRestoreSession() { return { ok: true, credential: 'restored-ticket' }; },
     async onRequestConflictChoice() {
       return { strategy: 'keep_cloud' };
     },
@@ -78,6 +79,7 @@ test('play-shell host handler enforces origin + gameId + key prefix isolation an
   // Reject cross-game key access
   const badKey = await handler({
     origin: 'https://opengame-usercontent.example',
+    source: fakeIframeWindow,
     data: { channel: PLAY_SHELL_BRIDGE_CHANNEL, id: '2', gameId: 'sky-hopper', type: 'read_local', key: 'og_cloud:other-game:a:b' },
   });
   assert.equal(badKey?.ok, false);
@@ -116,6 +118,7 @@ test('play-shell host handler enforces origin + gameId + key prefix isolation an
   const keys = await iframeBridge.listLocalKeys?.('og_cloud:sky-hopper:guest_1:');
   assert.deepEqual(keys, ['og_cloud:sky-hopper:guest_1:progress']);
 
+  assert.equal((await iframeBridge.restoreSession?.({ gameId: 'sky-hopper' }))?.credential, 'restored-ticket');
   const signIn = await iframeBridge.requestSignIn({ gameId: 'sky-hopper' });
   assert.equal(signIn.ok, true);
   assert.equal(signIn.credential, 'amr_cred_ok');
@@ -164,7 +167,9 @@ test('publicPlayShellRoutes serves zero-cookie sandboxed /play/:slug shell and 4
       origin: 'https://share.opengame.example',
       async getShareSnapshot(slug) {
         if (slug === 'active-slug') {
-          return { slug, gameId: 'sky-hopper', title: 'Sky Hopper', status: 'active' };
+          return { slug, gameId: 'sky-hopper', title: 'Sky Hopper', status: 'active',
+            cloud: { gameId: 'published-id', creatorUserId: 'creator-private', authEnabled: true, cloudSaveEnabled: true } };
+
         }
         return null;
       },
@@ -173,6 +178,7 @@ test('publicPlayShellRoutes serves zero-cookie sandboxed /play/:slug shell and 4
       shareOrigin: 'https://share.opengame.example',
       appOrigin: 'https://apps.open-design.ai',
       runtimeOrigin: 'https://runtime.opengame.ai',
+      internalToken: 'test-only-private-token',
     },
   );
 
@@ -183,7 +189,10 @@ test('publicPlayShellRoutes serves zero-cookie sandboxed /play/:slug shell and 4
   assert.match(body, /sandbox="allow-scripts allow-pointer-lock"/);
   assert.doesNotMatch(body, /allow-same-origin/);
   const csp = okRes.headers.get('content-security-policy') ?? '';
-  assert.match(csp, /connect-src 'self' https:\/\/runtime\.opengame\.ai/);
+  assert.match(csp, /connect-src 'self';/);
+  assert.doesNotMatch(body + csp, /creator-private|test-only-private-token|runtime\.opengame\.ai/);
+  assert.match(body, /var GAME_ID = "published-id"/);
+  assert.doesNotThrow(() => new Function(body.split('<script>')[1]!.split('</script>')[0]!));
   assert.match(csp, /frame-src https:\/\/share\.opengame\.example/);
 
   const missingRes = await app.request('https://apps.open-design.ai/missing-slug');

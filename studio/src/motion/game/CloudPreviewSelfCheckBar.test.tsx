@@ -74,4 +74,26 @@ describe('CloudPreviewSelfCheckBar (PRD 5.2)', () => {
     });
     expect(host.querySelector('[data-testid="preview-metrics-drawer"]')?.textContent).toContain('level_complete');
   });
+
+  it('offers a chooser without a game handler, and cancel preserves the active persona', async () => {
+    const bridge = createPreviewSelfCheckBridge();
+    bridge.setPersonaSave('progress', { level: 8 });
+    const reload = vi.fn();
+    await act(async () => {
+      root.render(<CloudPreviewSelfCheckBar enabledCapabilities={{ cloudSave: true }} bridge={bridge} onReloadPreview={reload} />);
+    });
+    const simulate = () => host.querySelector<HTMLButtonElement>('[data-testid="preview-simulate-conflict"]')!.click();
+    const choose = (label: string) => Array.from(host.querySelectorAll('button')).find(button => button.textContent === label)!.click();
+    await act(async () => simulate());
+    expect(host.querySelector('[data-testid="preview-conflict-modal"]')).toBeTruthy();
+    await act(async () => choose('Cancel'));
+    expect(bridge.getMode()).toBe('guest');
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => simulate());
+    await act(async () => choose('Keep local progress'));
+    expect(bridge.getMode()).toBe('test_account_a');
+    expect(bridge.getPersonaSave('progress', null)).toEqual({ level: 8 });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="preview-conflict-modal"]')).toBeNull();
+  });
 });

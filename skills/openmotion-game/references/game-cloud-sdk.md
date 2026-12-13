@@ -15,7 +15,57 @@ Use this reference ONLY when the game needs **OpenDesign Account Sign-In**, **Cr
 
 ## Canonical Integration Template
 
+On official shares, `createCloudClient()` reads the publication `gameId`, API origin and host bridge from `window.__OPENGAME_RUNTIME_CONFIG__`. Leave these values to the host. A project slug can differ from the published game ID.
+
+```js
+import { createCloudClient } from '@opendesignai/game-sdk/cloud';
+
+const cloud = createCloudClient();
+const emptySave = () => ({ level: 1, coins: 0 });
+
+// Let the host ask the player when this game cannot merge two branches safely.
+cloud.auth.onMergeConflict(({ cloud: remote, guest: local }) => {
+  // A game with compatible data may return { strategy: 'custom_merge', entries: ... }.
+  // Do not combine spendable balances or story branches without game-specific rules.
+  return null;
+});
+
+async function boot() {
+  await cloud.auth.ready();
+  startGame(await cloud.storage.getJson('progress', emptySave()));
+}
+
+cloud.auth.onAuthChange(async (player) => {
+  const next = await cloud.storage.getJson('progress', emptySave());
+  if (cloud.auth.getPlayer()?.playerId === player?.playerId) applyLoadedState(next);
+});
+
+async function onLevelComplete(state) {
+  const result = await cloud.storage.setJson('progress', state, {
+    summary: `Level ${state.level} · ${state.coins} coins`,
+    immediate: true,
+  });
+  if (!result.ok || result.provider !== 'opengame-runtime' || result.data?.version === undefined) {
+    showSyncError(result.code);
+  }
+  window.OpenDesignGameSDK?.analytics?.track('level_complete', { level: state.level });
+}
+
+signInBtn.addEventListener('click', async () => {
+  const result = await cloud.auth.signIn();
+  if (!result.ok) showSyncError(result.code);
+});
+signOutBtn.addEventListener('click', async () => {
+  const result = await cloud.auth.signOut();
+  if (!result.ok) showSyncError(result.code);
+});
+
+void boot();
+```
+
+`UNSYNCED_PROGRESS` means sign-out failed and the current account remains active. Retry after resolving the conflict or reconnecting. Default saves are debounced. Use `immediate: true` when the game needs server acknowledgement. Dispose the client on teardown.
+
 See `packages/opengame-sdk/llms.txt` for copy-pasteable TypeScript templates covering:
 1. Guest-first boot + on-demand `signIn()` + shared-device `signOut()`
-2. Cross-device `setJson()` + `onMergeConflict()` auto-merge by highest progress
+2. Cross-device `setJson()` + `onMergeConflict()` for a single monotonic score
 3. Custom events (`sdk.analytics.track` / `trackFunnel`) + declarative custom metric JSON (`<= 10` items)

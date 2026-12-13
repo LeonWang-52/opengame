@@ -2,7 +2,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Database, DbExecutor } from '../db/client.ts';
 import { gameWebPublications as table } from '../db/schema/index.ts';
 
-export type GamePublication = typeof table.$inferSelect;
+type PublicationRow = typeof table.$inferSelect;
+export type GamePublication = Omit<PublicationRow, 'cloud'> & { cloud?: PublicationRow['cloud'] };
 export interface PublicationOwnerScope {
   workspaceId: string;
   ownerId: string;

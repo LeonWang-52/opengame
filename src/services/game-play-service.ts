@@ -1,4 +1,5 @@
 import { readGameAdsManifest } from '../../shared/game-sdk/schema.ts';
+import { hasGameCloud, readCloudModule } from '../../shared/game-sdk/cloud-esm.ts';
 import { injectGameAdsMockHtml } from '../../shared/game-sdk/preview-mock-script.ts';
 import { EDGE_NO_STORE_HEADERS } from '../../shared/http-header.ts';
 import { createHash } from 'node:crypto';
@@ -912,6 +913,7 @@ export class GamePlayService {
         Location: location.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
       } };
     }
+    const cloudPreview = !resolved.entry.playableAd && hasGameCloud(resolved.entry.cloud);
     const isPublicTemplateAsset =
       resolved.entry.kind === 'template'
       && !isEntry
@@ -987,7 +989,7 @@ export class GamePlayService {
           file = await pending;
         }
       } else {
-        file = await readUncached();
+        file = (cloudPreview && await readCloudModule(normalizedPath, resolved.entry.revision)) || await readUncached();
       }
     } catch (error) {
       if (studioEntry) {
@@ -1020,7 +1022,7 @@ export class GamePlayService {
         hasBridge || Boolean(input.query.omViewportGuard) || Boolean(input.query.isIframeDest);
 
       if (resolved.entry.kind !== 'share' && (studioEntry || hasBridge || wantsAudioBridge || wantsViewportGuard)) {
-        payload = injectGameAdsMockHtml(payload, { gameId, placements: resolved.entry.ads?.placements });
+        payload = injectGameAdsMockHtml(payload, { gameId, placements: resolved.entry.ads?.placements, studioPreview: cloudPreview });
       }
       const bridgeParentOrigin = input.isolatedPreview ? this.appOrigin : undefined;
       if (hasBridge && bridgeToken) {

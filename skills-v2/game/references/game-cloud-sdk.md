@@ -16,38 +16,55 @@ Use this reference **only** when the game needs **OpenDesign Account Sign-In**, 
 
 ## 2. Canonical Integration Pattern
 
+On official shares, `createCloudClient()` reads the publication `gameId`, API origin and host bridge from `window.__OPENGAME_RUNTIME_CONFIG__`. Leave these values to the host. A project slug can differ from the published game ID.
+
 ```js
 import { createCloudClient } from '@opendesignai/game-sdk/cloud';
 
-const cloud = createCloudClient({
-  gameId: 'my-game',
-  onMergeConflict: ({ localSnapshot, cloudSnapshot }) => {
-    const localLvl = Number(localSnapshot?.progress?.level ?? 0);
-    const cloudLvl = Number(cloudSnapshot?.progress?.level ?? 0);
-    return localLvl > cloudLvl ? 'overwrite_cloud' : 'keep_cloud';
-  },
+const cloud = createCloudClient();
+const emptySave = () => ({ level: 1, coins: 0 });
+
+// Let the host ask the player when this game cannot merge two branches safely.
+cloud.auth.onMergeConflict(({ cloud: remote, guest: local }) => {
+  // A game with compatible data may return { strategy: 'custom_merge', entries: ... }.
+  // Do not combine spendable balances or story branches without game-specific rules.
+  return null;
 });
 
 async function boot() {
-  await cloud.auth.ready(); // Never blocks first frame; hydrates cloud save if signed in
-  const saved = await cloud.storage.getJson('progress', { level: 1, coins: 0 });
-  startGame(saved);
+  await cloud.auth.ready();
+  startGame(await cloud.storage.getJson('progress', emptySave()));
 }
+
+cloud.auth.onAuthChange(async (player) => {
+  const next = await cloud.storage.getJson('progress', emptySave());
+  if (cloud.auth.getPlayer()?.playerId === player?.playerId) applyLoadedState(next);
+});
 
 async function onLevelComplete(state) {
-  await cloud.storage.setJson('progress', state, {
+  const result = await cloud.storage.setJson('progress', state, {
     summary: `Level ${state.level} · ${state.coins} coins`,
+    immediate: true,
   });
-  window.OpenDesignGameSDK?.analytics?.track('level_complete', {
-    level: state.level,
-    coins: state.coins,
-  });
+  if (!result.ok || result.provider !== 'opengame-runtime' || result.data?.version === undefined) {
+    showSyncError(result.code);
+  }
+  window.OpenDesignGameSDK?.analytics?.track('level_complete', { level: state.level });
 }
 
-// On-demand sign-in & shared-device sign-out (clears local save cache cleanly)
-signInBtn.addEventListener('click', () => cloud.auth.signIn({ trigger: 'save_prompt' }));
-signOutBtn.addEventListener('click', () => cloud.auth.signOut());
+signInBtn.addEventListener('click', async () => {
+  const result = await cloud.auth.signIn();
+  if (!result.ok) showSyncError(result.code);
+});
+signOutBtn.addEventListener('click', async () => {
+  const result = await cloud.auth.signOut();
+  if (!result.ok) showSyncError(result.code);
+});
+
+void boot();
 ```
+
+`UNSYNCED_PROGRESS` means sign-out failed and the current account remains active. Retry after resolving the conflict or reconnecting. Default saves are debounced. Use `immediate: true` when the game needs server acknowledgement. Dispose the client on teardown.
 
 ## 3. Declarative Custom Metrics Contract (`<= 10` per game)
 

@@ -20,7 +20,10 @@ import {
   findFirstExecutableHtmlAnchor,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
 
+import { cloudImportMap } from './cloud-esm.ts';
+
 export interface PreviewAdsMockOptions {
+  studioPreview?: boolean;
   placements?: readonly GameAdPlacement[];
   gameId?: string;
 }
@@ -875,5 +878,10 @@ ${standardModulesSnippet}
 }
 
 export function injectGameAdsMockHtml(rawHtml: Buffer | string, options: PreviewAdsMockOptions = {}): Buffer {
-  return injectHeadScriptHtml(rawHtml, buildGameAdsMockScript(options));
+  const preview = options.studioPreview
+    ? cloudImportMap + '<script>window.__OPENGAME_RUNTIME_CONFIG__=' + safeInlineJson({
+        gameId: options.gameId, environment: 'preview', studioPreview: true,
+      }) + ';</script>'
+    : '';
+  return injectHeadScriptHtml(rawHtml, preview + buildGameAdsMockScript(options));
 }

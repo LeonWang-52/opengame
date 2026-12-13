@@ -22,7 +22,73 @@ import {
   findFirstExecutableHtmlAnchor,
   safeJson,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
+import { PLAY_SHELL_BRIDGE_CHANNEL } from './play-shell.ts';
+import { cloudImportMap } from './cloud-esm.ts';
 import { GAME_SDK_CONFIG } from './config.ts';
+
+// This runs before the first game script, inside an opaque-origin sandbox. Only the
+// configured app parent may issue account actions or answer an outstanding request.
+function buildCloudBridgeScript(config: string): string {
+  return `(function () {
+    if (root.__OPENGAME_RUNTIME_CONFIG__) return;
+    var cfg = ${config};
+    root.__OPENGAME_RUNTIME_CONFIG__ = cfg;
+    if (!cfg.shellOrigin || !root.parent || root === root.parent || cfg.mode !== 'official') return;
+    var channel = ${safeJson(PLAY_SHELL_BRIDGE_CHANNEL)};
+    var pending = Object.create(null);
+    var seq = 0;
+    var auth = null;
+    function send(type, fields) {
+      root.parent.postMessage(Object.assign({ channel: channel, gameId: cfg.gameId, type: type }, fields), cfg.shellOrigin);
+    }
+    function call(type, fields) {
+      return new Promise(function(resolve) {
+        var id = 'cloud_' + (++seq);
+        var delay = type === 'request_conflict_choice' || type === 'request_sign_in' ? 180000 : 10000;
+        var timer = setTimeout(function() {
+          delete pending[id];
+          resolve({ ok: false, code: 'SHELL_TIMEOUT' });
+        }, delay);
+        pending[id] = function(msg) { clearTimeout(timer); delete pending[id]; resolve(msg); };
+        send(type, Object.assign({ id: id }, fields));
+      });
+    }
+    function readData(msg) { return msg.ok ? msg.data : null; }
+    function ticket(msg) { return msg.data || { ok: false, code: msg.code }; }
+    function state(player, failed) {
+      send('auth_state', { registered: !!player && player.playerType === 'registered', failed: !!failed });
+    }
+    root.addEventListener('message', function(ev) {
+      var msg = ev.data;
+      if (ev.source !== root.parent || ev.origin !== cfg.shellOrigin || !msg || msg.channel !== channel || msg.gameId !== cfg.gameId) return;
+      if (msg.type === 'auth_action' && auth) {
+        var active = auth;
+        Promise.resolve().then(function() {
+          return msg.signOut ? active.signOut() : active.signIn();
+        }).then(function(res) {
+          if (active === auth) state(active.getPlayer(), !res.ok);
+        }, function() { if (active === auth) state(active.getPlayer(), true); });
+      } else if (typeof msg.id === 'string' && pending[msg.id]) pending[msg.id](msg);
+    });
+    cfg.shellBridge = {
+      bindAuth: function(client) {
+        auth = client;
+        var off = client.onAuthChange(function(player) { if (auth === client) state(player); });
+        client.ready().then(function(player) { if (auth === client) state(player); }, function() {
+          if (auth === client) state(null, true);
+        });
+        return function() { off(); if (auth === client) auth = null; };
+      },
+      requestSignIn: function() { return call('request_sign_in').then(ticket); },
+      restoreSession: function() { return call('restore_session').then(ticket); },
+      requestConflictChoice: function(ctx) { return call('request_conflict_choice', { ctx: ctx }).then(readData); },
+      readLocal: function(key) { return call('read_local', { key: key }).then(readData); },
+      writeLocal: function(key, value) { return call('write_local', { key: key, value: value }).then(readData); },
+      removeLocal: function(key) { return call('remove_local', { key: key }).then(readData); },
+      listLocalKeys: function(prefix) { return call('list_local', { prefix: prefix }).then(readData); }
+    };
+  })();`;
+}
 
 export interface WebFallbackAnalyticsOptions {
   enabled?: boolean;
@@ -34,6 +100,9 @@ export interface WebFallbackAnalyticsOptions {
 }
 
 export interface WebFallbackRuntimeOptions {
+  gameId?: string;
+  authEnabled?: boolean;
+  cloudSaveEnabled?: boolean;
   runtimeOrigin: string;
   shellOrigin?: string;
   slug?: string;
@@ -50,6 +119,24 @@ export interface WebFallbackSdkOptions {
   runtime?: WebFallbackRuntimeOptions;
   isExternalCallsSupported?: boolean;
   isExternalLinksAllowed?: boolean;
+}
+
+function cloudRuntimeConfig(options: WebFallbackSdkOptions) {
+  const channel = options.channel ?? 'web_publish';
+  return channel === 'web_publish'
+    && options.runtime
+    && typeof options.runtime.runtimeOrigin === 'string'
+    && options.runtime.runtimeOrigin.trim().length > 0
+      ? safeJson({
+          runtimeOrigin: options.runtime.runtimeOrigin.trim().replace(/\/+$/, ''),
+          gameId: options.runtime.gameId ?? options.gameId ?? '',
+          authEnabled: options.runtime.authEnabled,
+          cloudSaveEnabled: options.runtime.cloudSaveEnabled,
+          slug: options.runtime.slug ?? options.publicationId ?? '',
+          shellOrigin: options.runtime.shellOrigin ?? '',
+          mode: options.runtime.mode ?? 'official',
+        })
+      : null;
 }
 
 const FALLBACK_MARKER_ATTR = 'data-om-game-sdk-fallback';
@@ -115,24 +202,11 @@ export function buildWebFallbackSdkScript(options: WebFallbackSdkOptions = {}): 
     },
   });
   const primaryNameJson = safeJson(GAME_SDK_CONFIG.globalName);
-  const channel = options.channel ?? 'web_publish';
-  const runtimeConfigJson =
-    channel === 'web_publish'
-    && options.runtime
-    && typeof options.runtime.runtimeOrigin === 'string'
-    && options.runtime.runtimeOrigin.trim().length > 0
-      ? safeJson({
-          runtimeOrigin: options.runtime.runtimeOrigin.trim().replace(/\/+$/, ''),
-          gameId: options.gameId ?? '',
-          slug: options.runtime.slug ?? options.publicationId ?? '',
-          shellOrigin: options.runtime.shellOrigin ?? '',
-          mode: options.runtime.mode ?? 'official',
-        })
-      : null;
-
+  const runtimeConfigJson = cloudRuntimeConfig(options);
   return `<script ${FALLBACK_MARKER_ATTR}="1">
 (function () {
   var root = typeof globalThis !== 'undefined' ? globalThis : window;
+  ${runtimeConfigJson ? buildCloudBridgeScript(runtimeConfigJson) : ''}
   if (root.__omWebFallbackSdkInstalled) return;
   if (
     root.__omPlaygamaBridgeInstalled
@@ -279,7 +353,6 @@ ${audioGuardSnippet}
   if (typeof existing.init !== 'function') existing.init = initWebSdk;
   if (!(existing.platform && typeof existing.platform === 'object')) existing.platform = platformApi;
   if (!(existing.ads && typeof existing.ads === 'object')) existing.ads = adsApi;
-  ${runtimeConfigJson ? `if (!root.__OPENGAME_RUNTIME_CONFIG__) root.__OPENGAME_RUNTIME_CONFIG__ = ${runtimeConfigJson};` : ''}
   ${installGlobalsSnippet}
 ${standardModulesSnippet}
 })();
@@ -296,8 +369,14 @@ export function injectWebFallbackSdkHtml(
 ): Buffer {
   const buf = Buffer.isBuffer(rawHtml) ? rawHtml : Buffer.from(rawHtml, 'utf8');
   const html = buf.toString('utf8');
-  if (hasExecutableFallbackScript(html)) return buf;
-  const script = buildWebFallbackSdkScript(options);
+  const existing = hasExecutableFallbackScript(html);
+  const runtime = cloudRuntimeConfig(options);
+  if (existing && (!runtime || html.includes(cloudImportMap))) return buf;
+  // A project may already include the web fallback. Keep its adapter and install
+  // the official publication bridge independently, before any game modules run.
+  const script = (runtime ? cloudImportMap : '') + (existing && runtime
+    ? `<script>(function(root){${buildCloudBridgeScript(runtime)}})(globalThis);</script>`
+    : buildWebFallbackSdkScript(options));
   const anchors = [
     /<head\b[^>]*>/i,
     /<body\b[^>]*>/i,

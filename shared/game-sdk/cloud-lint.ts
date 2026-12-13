@@ -37,6 +37,7 @@ export interface CloudLintInput {
   readonly moduleSources: ReadonlyMap<string, string>;
   readonly indexHtml?: string;
   readonly allowPublicSlots?: boolean;
+  readonly cloudStorageEnabled?: boolean;
 }
 
 interface AstNode {
@@ -394,5 +395,11 @@ export function lintGameCloudSafety(input: CloudLintInput): CloudLintResult {
   }
 
   const passed = diagnostics.every((d) => d.severity !== 'error');
+  // Existing offline games use the same storage method names. Only the
+  // phishing checks apply when the publication has no cloud save capability.
+  if (input.cloudStorageEnabled === false) {
+    const safety = diagnostics.filter((d) => d.code === 'CLD004');
+    return { passed: !safety.some((d) => d.severity === 'error'), diagnostics: safety, stats };
+  }
   return { passed, diagnostics, stats };
 }
