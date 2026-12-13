@@ -52,6 +52,8 @@ interface CachedSlotEntry {
   summary?: string;
   // Persist the outbox marker and its payload atomically in the same slot.
   pending?: boolean;
+  // An oversized save is authoritative on this device but must never enter the outbox.
+  localOnly?: boolean;
   expectedVersion?: number;
 }
 
@@ -234,6 +236,7 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
           cache.set(key, {
             value: parsed.value,
             pending: parsed.pending === true,
+            localOnly: parsed.localOnly === true,
             expectedVersion: typeof parsed.expectedVersion === 'number' ? parsed.expectedVersion : undefined,
             version: typeof parsed.version === 'number' ? parsed.version : 0,
             updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date(now()).toISOString(),
@@ -645,7 +648,8 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
     }
     for (const [key, entry] of Object.entries(res.entries)) {
       if (token !== runtimeToken || disposed) break;
-      if (before.get(key) !== cache.get(key) || cache.get(key)?.pending) continue;
+      const current = cache.get(key);
+      if (before.get(key) !== current || current?.pending || current?.localOnly) continue;
       const normalized: CachedSlotEntry = {
         value: entry.value,
         version: typeof entry.version === 'number' ? entry.version : 1,
@@ -971,19 +975,15 @@ export function createCloudClient(options: CloudClientOptions = {}): GameCloudCl
       // Guard 1: Hard per-player key cap (prevents AI dynamic-key write amplification).
       if (!existing && cache.size >= maxKeysPerPlayer) {
         setDegraded('MAX_KEYS_EXCEEDED', false);
-        return {
-          ok: true,
-          provider: 'local',
-          code: 'MAX_KEYS_EXCEEDED',
-          data: { degradedToLocal: true, degradeCode: 'MAX_KEYS_EXCEEDED' },
-        };
+        return { ok: false, provider: storage.provider, code: 'MAX_KEYS_EXCEEDED' };
       }
 
       // Guard 2: 256 KiB silent payload protection (preserve last valid cloud save, zero player crash).
       if (entryBytes > maxEntryBytes) {
         setDegraded('PAYLOAD_TOO_LARGE', false);
         const localOnlyEntry: CachedSlotEntry = {
-          value,
+          value: JSON.parse(serialized),
+          localOnly: true,
           version: existing?.version ?? 0,
           updatedAt: new Date(now()).toISOString(),
           visibility,

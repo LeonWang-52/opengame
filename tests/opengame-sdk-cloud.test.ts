@@ -362,7 +362,7 @@ test('signIn merges branch conflict, binds analytics user_id preserving anonymou
   core.dispose();
 });
 
-test('third-party Playgama/MiniGame hosts, suspended entitlements, 256KiB cap, and 32-key cap silently degrade without crashing', async () => {
+test('third-party Playgama/MiniGame hosts, suspended entitlements, and oversized payloads degrade locally while excess keys are rejected', async () => {
   const { fetchFn, requests } = createMockRuntimeServer();
 
   // 1. Playgama host: zero outbound HTTP calls
@@ -413,7 +413,10 @@ test('third-party Playgama/MiniGame hosts, suspended entitlements, 256KiB cap, a
 
   await guardClient.storage.setJson('k2', { ok: 1 });
   const overKeys = await guardClient.storage.setJson('k3', { ok: 2 });
-  assert.equal(overKeys.ok, true);
+  assert.equal(overKeys.ok, false);
+  assert.equal(overKeys.data?.degradedToLocal, undefined);
+  assert.equal(await guardClient.storage.getJson('k3', null), null);
+  assert.deepEqual(await guardClient.storage.getJson('k2', null), { ok: 1 });
   assert.equal(overKeys.code, 'MAX_KEYS_EXCEEDED');
   guardClient.dispose();
 });
@@ -539,6 +542,31 @@ test('immediate writes supersede debounce and a late acknowledgement advances on
     [[1, 0], [2, 1]]);
   assert.equal(await client.storage.getJson('slot', null), 2);
   client.dispose();
+});
+
+test('oversized local saves survive cloud hydration and reload until a valid replacement', async () => {
+  const server = createMockRuntimeServer();
+  const globalScope = { localStorage: createMemoryStorage() };
+  const open = () => createCloudClient({ ...sdkOptions, globalScope, fetchFn: server.fetchFn, maxEntryBytes: 32 });
+  const first = open();
+  await first.auth.ready();
+  await first.storage.setJson('slot', 'original', { immediate: true });
+  const large = { data: 'x'.repeat(64) };
+  assert.equal((await first.storage.setJson('slot', large)).code, 'PAYLOAD_TOO_LARGE');
+  await first.storage.hydrate();
+  assert.deepEqual(await first.storage.getJson('slot', null), large);
+  first.dispose();
+
+  const second = open();
+  await second.auth.ready();
+  await second.storage.hydrate();
+  await second.storage.flush();
+  assert.deepEqual(await second.storage.getJson('slot', null), large);
+  assert.equal(server.kvStore.get('slot')?.value, 'original');
+  assert.equal(server.requests.filter(r => r.method === 'PUT').length, 1);
+  await second.storage.setJson('slot', 'new', { immediate: true });
+  assert.equal(server.kvStore.get('slot')?.value, 'new');
+  second.dispose();
 });
 
 test('unresolved CAS survives hydration and reload until an explicit choice', async () => {
