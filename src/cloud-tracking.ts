@@ -202,6 +202,7 @@ export interface CloudTrackingHandle {
   isTracertEnabled(): boolean;
   lockReason(): 'environment' | null;
   env(): V2Env;
+  isExternalProductionAccount(accountId: string, email?: string | null): boolean;
   browserConfig(): BrowserTrackingRuntimeConfig;
   setInternalPrincipalsMatcher(matcher: InternalPrincipalsMatcher): void;
   flushUnknownHostSummary(now?: Date): UnknownHostSummary;
@@ -254,6 +255,7 @@ function disabledCloudTracking(
     isTracertEnabled: () => false,
     lockReason: () => reason,
     env: () => envValue,
+    isExternalProductionAccount: () => false,
     browserConfig: () => browserRuntimeConfig,
     setInternalPrincipalsMatcher: () => {},
     flushUnknownHostSummary: (now?: Date) => hostGate.flushDailySummary(now),
@@ -688,6 +690,10 @@ export function createCloudTracking(
     isTracertEnabled: isTracertActive,
     lockReason: () => cloudTrackingLockReason(env),
     env: () => trackingEnv,
+    isExternalProductionAccount(accountId, email) {
+      return trackingEnv === 'production' && isActive() && Boolean(sanitizeV2EntityId(accountId))
+        && !principalsMatcher.isInternal({ accountId, email });
+    },
     browserConfig() {
       const currentLock = cloudTrackingLockReason(env);
       if (currentLock !== null) {

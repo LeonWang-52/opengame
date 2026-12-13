@@ -210,6 +210,7 @@ const rawConfigSchema = z.object({
   APP_TRACKING_INTERNAL_ACCOUNTS: optionalNonEmptyString,
   APP_TRACKING_INTERNAL_DEVICES: optionalNonEmptyString,
   APP_TRACKING_INTERNAL_EMAIL_DOMAINS: optionalNonEmptyString,
+  APP_TRACKING_PILOT_REPORT_TOKEN: optionalNonEmptyString.pipe(z.string().min(32).optional()),
   APP_COMMIT: optionalNonEmptyString,
   APP_TRACKING_PROD_API_KEY: optionalNonEmptyString,
   APP_TRACKING_NONPROD_API_KEY: optionalNonEmptyString,
@@ -266,6 +267,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const config = parsed.data;
+  if (config.APP_TRACKING_PILOT_REPORT_TOKEN &&
+    [config.OPENGAME_INTERNAL_API_TOKEN, config.OPENDESIGN_INTERNAL_API_TOKEN].includes(config.APP_TRACKING_PILOT_REPORT_TOKEN)) {
+    throw new Error('INVALID_CONFIG: APP_TRACKING_PILOT_REPORT_TOKEN must be a dedicated credential.');
+  }
   if (config.OPENGAME_INTERNAL_API_TOKEN) {
     config.AMR_API_INTERNAL_URL ??= config.OPENDESIGN_API_URL;
     const url = new URL(config.AMR_API_INTERNAL_URL);

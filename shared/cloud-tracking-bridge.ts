@@ -62,6 +62,8 @@ export interface CloudBridgeWorkUsableEvent {
 }
 
 export interface CloudBridgeTurnStartedEvent {
+  /** Internal runtime discriminator only, never a Tracking v2 event property. */
+  readonly isPilot?: boolean;
   readonly turnId: string;
   readonly chatId: string;
   readonly workId?: string;
@@ -73,7 +75,12 @@ export interface CloudBridgeTurnStartedEvent {
   readonly traceId: string;
 }
 
+export type PilotDeliveryKind = 'game' | 'motion' | 'prototype' | 'ppt' | 'design' | 'image' | 'audio' | 'video' | '3d';
+
 export interface CloudBridgeTurnFinishedEvent {
+  /** Internal ledger only. Never forward to Tracking v2 event properties or the cold archive. */
+  readonly isPilot?: boolean;
+  readonly savedDelivery?: { savedAt: Date; kinds: readonly PilotDeliveryKind[] };
   readonly turnId: string;
   readonly chatId: string;
   readonly workId?: string;
@@ -173,7 +180,7 @@ export interface CloudTrackingBridgeHooks {
 /** Maps a Design Studio scenario identifier to its canonical OpenDesign Tracking v2 `work_type`. */
 export function designScenarioToV2WorkType(scenario: string | null | undefined): V2WorkType {
   const normalized = (scenario ?? '').trim().toLowerCase();
-  if (normalized === 'deck' || normalized === 'slides' || normalized === 'ppt' || normalized === 'presentation') {
+  if (normalized === 'deck' || normalized === 'ppt' || normalized === 'ppt' || normalized === 'presentation') {
     return 'ppt';
   }
   if (normalized === 'web-clone' || normalized === 'website') {

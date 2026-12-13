@@ -37,7 +37,7 @@ import { legacyToolName } from '../shared/public-names.mjs';
 import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { scheduleBackgroundSourceUpdate } from '../shared/source-update.ts';
 import { getCloudTrackingBridge, runWithCloudTrackingActor } from './cloud-tracking-context.ts';
-import type { CloudTrackingBridgeActor } from '../shared/cloud-tracking-bridge.ts';
+import type { CloudBridgeTurnFinishedEvent, CloudTrackingBridgeActor } from '../shared/cloud-tracking-bridge.ts';
 import {
   canonicalV2TurnId,
   normalizeToolName,
@@ -264,6 +264,7 @@ import {
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
+import { isMotionContentEdit, savedPilotDeliveryKinds, type PilotDeliveryEvidence } from './cloud/pilot/saved-delivery.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES, shouldNotifyPilotPresentFailure } from './cloud/pilot/delivery.ts';
 import { extractPilotMediaGenerationEvents, isPilotBuiltinMediaTool, type PilotMediaBoundProject } from './cloud/pilot/media-tracking.ts';
 import { chatProjectStoreFor } from './chat-project-bindings.ts';
@@ -496,6 +497,7 @@ interface ActiveSuperAgentChat {
   v2IsWorkUsableBeforeTurn?: boolean;
   v2TraceId?: string;
   v2Actor?: CloudTrackingBridgeActor;
+  pilotDelivery?: PilotDeliveryEvidence;
   v2EmittedGenerationCallIds?: Set<string>;
   /** Resolved interaction track (`direct` vs `creative-align`) for this turn. */
   interactionTrack?: SuperAgentInteractionTrack;
@@ -5371,7 +5373,10 @@ export class SuperAgentConversations {
       if (active.deleted) return 'released';
       trimChatArtifacts(active.chat);
       try {
-        return (await this.saveTurnChat(active, structuredClone(active.chat))) ? 'released' : 'saved';
+        const snapshot = structuredClone(active.chat);
+        if (await this.saveTurnChat(active, snapshot)) return 'released';
+        if (active.savingEnd && active.pilotDelivery) active.pilotDelivery.savedArtifacts = snapshot.artifacts;
+        return 'saved';
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // Conflicts are retried by saveTurnChat; only a failing store is retried here.
@@ -5402,7 +5407,7 @@ export class SuperAgentConversations {
    * picked up by the next request for the conversation, which asks Pilot how the input ended and stores that result;
    * any other turn is shown as interrupted when the conversation is read.
    */
-  private async saveTurnEnd(active: ActiveSuperAgentChat): Promise<void> {
+  private async saveTurnEnd(active: ActiveSuperAgentChat): Promise<CloudBridgeTurnFinishedEvent['savedDelivery']> {
     const id = active.chat.id;
     clearTimeout(this.emitTimers.get(id));
     this.emitTimers.delete(id);
@@ -5424,6 +5429,11 @@ export class SuperAgentConversations {
       active.chat.pilotFailure = undefined;
     }
     this.scheduleNotify(active, true);
+    if (saved === 'saved' && active.pilotDelivery?.savedArtifacts) {
+      const projectWork = active.touchedGameIds?.size || active.touchedDesignIds?.size || active.touchedMotionIds?.size;
+      const outputsId = projectWork ? undefined : chatOutputsShelfProject(active.chat);
+      return { savedAt: new Date(), kinds: savedPilotDeliveryKinds(active.pilotDelivery, outputsId) };
+    }
   }
 
   private persist(active: ActiveSuperAgentChat, immediate: true): Promise<TurnSaveResult>;
@@ -5527,6 +5537,7 @@ export class SuperAgentConversations {
       attachedDesignComments: init.attachedDesignComments,
       runtime: init.runtime,
       runtimeId: init.runtimeId,
+      ...(init.runtimeId === PILOT_RUNTIME_ID ? { pilotDelivery: { candidates: new Map() } } : {}),
       bin: init.bin,
       abortController: new AbortController(),
       timer: setTimeout(
@@ -6130,6 +6141,7 @@ export class SuperAgentConversations {
         });
         const beforeResult = await startBridge.hooks
           .onTurnStarted(startBridge.actor, {
+            isPilot: active.runtimeId === PILOT_RUNTIME_ID,
             turnId: canonicalTurnId,
             chatId: chat.id,
             ...(startWorkId ? { workId: startWorkId } : {}),
@@ -7076,6 +7088,11 @@ export class SuperAgentConversations {
           createdAt: existingArtifact?.createdAt ?? now,
           updatedAt: now,
         };
+        if (active.pilotDelivery?.mediaRequests?.has(key)
+          && update.previewUrl === chatOutputsFileUrl(active.chat.id, normalizedPath)
+          && existingArtifact?.url !== resolvedPreviewUrl && update.bytes !== 0) {
+          active.pilotDelivery.candidates.set(artifactId, resolvedPreviewUrl);
+        }
         if (!keepGameFocus && update.modality !== '3d' && !existingArtifact?.presentedAt) {
           this.presentChatArtifactSync(active, draft);
         } else {
@@ -8098,6 +8115,7 @@ export class SuperAgentConversations {
     // The library listing of the conversation outputs comes after the turn's end, so a Stop is not held up by it.
     if (outcome.state === 'stopped' || active.stopped) return this.indexPilotOutputs(active, outcome);
     if (outcome.state === 'idle') {
+      if (active.pilotDelivery) active.pilotDelivery.committed = outcome.revisions;
       const selection = publishTurnAttachment(active);
       if (selection?.publishTarget !== 'taptap' && selection?.publishAction !== 'guide') {
         for (const target of await this.pilotDeliveryTargets(active, outcome)) {
@@ -8510,6 +8528,10 @@ export class SuperAgentConversations {
         }
         if (hasPersistedEntry && hasPreviewableCard && !verificationBlocked) {
           (active.deliveredDesignIds ??= new Set()).add(project.projectId);
+          if (recorded?.contentChanged && version && project.shelfProjectId && detail.revision
+            && (!version.revision || version.revision === revisions[project.shelfProjectId])) {
+            active.pilotDelivery?.candidates.set(presented.id, detail.revision);
+          }
           if (bridge && deliveryActor) {
             const revisionKey = detail.revision || detail.versionId || 'delivered';
             void Promise.resolve(bridge.hooks.onWorkUsableReached(deliveryActor, {
@@ -8801,6 +8823,12 @@ export class SuperAgentConversations {
         } = mergeRemoteToolClassification(ev.tool, toolArgs, ev, prevEvent);
         if (isCloudPilot) {
           const normalized = normalizeOpenMotionToolName(ev.tool);
+          // The outputs mount also holds components of Motion projects. Do not credit them as standalone
+          // deliveries even if the project tool fails and never produces its own card.
+          if (active.pilotDelivery && typeof toolArgs.studio === 'string' && ['motion', 'game', 'design'].includes(toolArgs.studio)
+            && ['opendesign_file_write', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_present'].includes(normalized)) {
+            active.pilotDelivery.projectAttempted = true;
+          }
           const isPilotMediaRun = (normalized === 'opendesign_capability_run' && toolArgs.dryRun !== true)
             || normalized === 'generate_media';
           if (isPilotMediaRun) {
@@ -8808,6 +8836,7 @@ export class SuperAgentConversations {
               ? toolArgs.requestId.trim()
               : ev.callId;
             const resolvedKey = active.mediaJobAliases?.get(reqKey) ?? active.mediaJobAliases?.get(ev.callId) ?? reqKey;
+            if (active.pilotDelivery) (active.pilotDelivery.mediaRequests ??= new Set()).add(resolvedKey);
             if (!active.liveMediaJobs?.has(resolvedKey)) {
               const inferredModality = inferLiveMediaModality(
                 {
@@ -11610,6 +11639,10 @@ export class SuperAgentConversations {
       const projectMeta = catalog.projects.find(item => item.id === value.projectId);
       const session = catalog.sessions?.find(item => item.artifacts.some(a => a.projectId === value.projectId));
       const artifactId = `motion:${value.projectId}`;
+      if (active.pilotDelivery && name === 'opendesign_file_write'
+        && isMotionContentEdit(value, args, active.pilotDelivery.candidates.get(artifactId))) {
+        active.pilotDelivery.candidates.set(artifactId, value.revision);
+      }
       const artifactDraft: SuperAgentArtifact = {
         id: artifactId,
         kind: 'motion-project',
@@ -11643,6 +11676,9 @@ export class SuperAgentConversations {
           : null;
     if (motionExportJob) {
       const encodedJobId = encodeURIComponent(motionExportJob.id);
+      if (motionExportJob.id && typeof motionExportJob.createdAt === 'string' && Date.parse(motionExportJob.createdAt) >= active.turnStartedAt) {
+        active.pilotDelivery?.candidates.set(`export:${motionExportJob.id}`, motionExportJob.id);
+      }
       const stored = this.upsertTurnArtifact(active, {
         id: `export:${motionExportJob.id}`,
         kind: 'motion-export',
@@ -12411,6 +12447,11 @@ export class SuperAgentConversations {
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
         const isReady = game.status === 'ready' || game.status === 'published';
         if (isReady) readyGameIds.add(gameId);
+        if (isReady && game.shelfProjectId && deliveredRevision && deliveredRevision !== game.shelfRevision
+          && active.pilotDelivery?.committed?.[game.shelfProjectId] === deliveredRevision
+          && !revalidate && existing?.buildPhase !== 'ready') {
+          active.pilotDelivery.candidates.set(artifactId, deliveredRevision);
+        }
         const updatedThisTurn = Boolean(active.turnArtifactIds?.has(artifactId));
         if (isReady && (wroteRunnable || wroteAnyFiles || presentedForGameThisTurn || updatedThisTurn)) {
           gameReadyAfterTurn = true;
@@ -12662,6 +12703,7 @@ export class SuperAgentConversations {
     const turnIndex = Math.max(1, active.turnIndex);
     const turnHost = superAgentHostContext(active.chat.engine);
     const finishBridge = getCloudTrackingBridge(this.store.directory);
+    let finishEvent: CloudBridgeTurnFinishedEvent | undefined;
     if (finishBridge) {
       const turnId =
         active.v2TurnId ||
@@ -12784,8 +12826,8 @@ export class SuperAgentConversations {
         (typeof rawTurnModel === 'string' && rawTurnModel.trim() ? rawTurnModel.trim().slice(0, 128) : undefined) ??
         (v2FailureStage !== 'runtime_start' ? 'unknown' : undefined);
 
-      const finishActor = active.v2Actor ?? finishBridge.actor;
-      void Promise.resolve(finishBridge.hooks.onTurnFinished(finishActor, {
+      finishEvent = {
+        isPilot: active.pilotDelivery !== undefined,
         turnId,
         chatId: active.chat.id,
         ...(workId ? { workId } : {}),
@@ -12816,7 +12858,7 @@ export class SuperAgentConversations {
         userText: userTurnMsg?.text ?? '',
         assistantText: assistantReplyText,
         occurredAt: new Date(finishedAt),
-      })).catch(() => {});
+      };
     } else {
       this.options.tracking?.track('super_agent_turn_result', {
         runtime_kind: runtimeKind,
@@ -12893,9 +12935,14 @@ export class SuperAgentConversations {
       && !active.deleted
       && !options?.skipAutoDequeue;
     const runtimeCtx = active.runtime;
+    let savedDelivery: CloudBridgeTurnFinishedEvent['savedDelivery'];
     try {
-      if (!active.deleted) await this.saveTurnEnd(active);
+      if (!active.deleted) savedDelivery = await this.saveTurnEnd(active);
     } finally {
+      if (finishBridge && finishEvent) {
+        const event = savedDelivery ? { ...finishEvent, savedDelivery } : finishEvent;
+        void Promise.resolve().then(() => finishBridge.hooks.onTurnFinished(active.v2Actor ?? finishBridge.actor, event)).catch(() => {});
+      }
       await Promise.all([rpcClosePromise, revocation]);
       if (active.rpc && active.rpc !== initialRpc) {
         await closeRpcAndWait(active.rpc);

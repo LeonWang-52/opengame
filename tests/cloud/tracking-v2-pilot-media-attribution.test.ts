@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { extractPilotMediaGenerationEvents } from '../../gateway/cloud/pilot/media-tracking.ts';
+
+test('Pilot conversation outputs do not inherit an earlier game card', () => {
+  const [event] = extractPilotMediaGenerationEvents({
+    chatId: 'chat-1',
+    turnId: 'turn-image',
+    callId: 'generate-tree',
+    tool: 'generate_media',
+    output: {
+      kind: 'image',
+      path: '/workspace/projects/_outputs/assets/tree.png',
+      projectPath: 'assets/tree.png',
+    },
+    ok: true,
+    durationMs: 300,
+    boundProjects: [{ projectId: 'game-1', studio: 'game', access: 'ro' }],
+    activeArtifacts: [{ kind: 'game-project', projectId: 'game-1' }],
+  });
+  assert.ok(event);
+  assert.equal(event.workId, undefined);
+  assert.equal(event.workType, 'none');
+  assert.equal(event.studio, 'super_agent');
+  assert.equal(event.turnId, 'turn-image');
+});
+
+test('Pilot wait_all preserves per-job mount attribution across project switches and repeated polls', () => {
+  const model = { id: 'model', modality: '3d', state: 'completed', path: '/workspace/projects/old-game/assets/tree.glb' };
+  const poll = (callId: string) => extractPilotMediaGenerationEvents({
+    chatId: 'chat-1',
+    callId,
+    tool: 'opendesign_job_read',
+    args: { action: 'wait_all', jobIds: ['model', 'poster', 'slide'] },
+    output: {
+      jobs: [
+        model,
+        { id: 'poster', modality: 'image', state: 'completed', path: '/workspace/projects/_outputs/assets/poster.png' },
+        { id: 'slide', modality: 'image', state: 'completed', path: '/workspace/projects/deck-1/assets/slide.png' },
+      ],
+      job: model,
+    },
+    ok: true,
+    durationMs: 100,
+    boundProjects: [
+      { projectId: 'deck-1', studio: 'design', scenario: 'deck', access: 'ro' },
+      { projectId: 'game-2', studio: 'game', access: 'rw' },
+    ],
+    activeArtifacts: [],
+    touchedGameIds: new Set(['game-2']),
+  });
+  const events = poll('wait-1');
+  assert.deepEqual(events.map(event => [event.generationId, event.workType, event.workId]), [
+    ['pilot:job:model', 'none', undefined],
+    ['pilot:job:poster', 'none', undefined],
+    ['pilot:job:slide', 'ppt', 'deck-1'],
+  ]);
+  assert.deepEqual(poll('wait-2').map(event => event.generationId), events.map(event => event.generationId));
+});

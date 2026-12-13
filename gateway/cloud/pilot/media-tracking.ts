@@ -70,7 +70,7 @@ export function isPilotBuiltinMediaTool(tool: string): boolean {
   return PILOT_BUILTIN_MEDIA_TOOLS.has(tool);
 }
 
-const MOUNTED_PROJECT_PATH_RE = /^(?:\/?workspace\/)?projects\/([A-Za-z0-9][A-Za-z0-9_.:-]{0,199})(?:\/|$)/i;
+const MOUNTED_PROJECT_PATH_RE = /^(?:\/?workspace\/)?projects\/([A-Za-z0-9_-][A-Za-z0-9_.:-]{0,199})(?:\/|$)/i;
 const STANDALONE_EXPORT_PATH_RE = /^(?:\/?workspace\/)?exports(?:\/|$)/i;
 const AMR_MEDIA_ERROR_RE = /\[media_error:([a-z0-9_]+)\]/i;
 
@@ -489,7 +489,7 @@ function resolvePilotMediaWorkContext(
     'boundProjects' | 'activeArtifacts' | 'touchedGameIds' | 'touchedMotionIds' | 'touchedDesignIds'
   >,
 ): { workId?: string; workType: V2WorkType; studio: V2Studio } {
-  const standalone = { workType: 'none' as const, studio: 'super_agent' as const };
+  const noWork = { workType: 'none' as const, studio: 'super_agent' as const };
   const findByProjectId = (projectId: string) => {
     const bound = input.boundProjects.find(project => project.projectId === projectId);
     if (bound) return projectToWorkContext(bound);
@@ -512,12 +512,13 @@ function resolvePilotMediaWorkContext(
     .replace(/^\.\//, '');
   if (rawPath) {
     if (STANDALONE_EXPORT_PATH_RE.test(rawPath)) {
-      return standalone;
+      return noWork;
     }
     const mountedMatch = MOUNTED_PROJECT_PATH_RE.exec(rawPath);
     if (mountedMatch?.[1]) {
-      const matched = findByProjectId(mountedMatch[1]);
-      if (matched) return matched;
+      // The conversation's _outputs mount and a project unbound since submission
+      // must never inherit the project active when the job is polled.
+      return findByProjectId(mountedMatch[1]) ?? noWork;
     }
   }
 
@@ -554,7 +555,7 @@ function resolvePilotMediaWorkContext(
     if (ctx) return ctx;
   }
 
-  return standalone;
+  return noWork;
 }
 
 function buildDeterministicPilotGenerationId(rawKey: string): string {

@@ -113,6 +113,9 @@ export const trackingTurnRuns = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp('settled_at', { withTimezone: true }),
+    pilotExternal: boolean('pilot_external'),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    deliveryKinds: text('delivery_kinds').array(),
   },
   (t) => [
     index('idx_tracking_turn_runs_status_hb').on(t.status, t.heartbeatAt),

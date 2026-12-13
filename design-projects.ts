@@ -1912,20 +1912,31 @@ export class DesignProjects {
     id: string,
     origin = '',
     tracking?: { chatId?: string; turnId?: string },
-  ): Promise<{ project: DesignProjectDetail; version: DesignVersion | null }> {
+  ): Promise<{ project: DesignProjectDetail; version: DesignVersion | null; contentChanged: boolean }> {
     return this.lock(async () => {
       const stored = await this.stored(id, { trashed: false });
       const snapshot = await this.files.snapshot(stored);
-      const latest = (await this.records.versions(stored.id)).versions.at(-1);
+      const { versions } = await this.records.versions(stored.id);
+      const latest = versions.at(-1);
       if (latest && versionRevision(latest) === snapshot.revision) {
-        return { project: await this.hydrate(stored, origin, snapshot), version: null };
+        return { project: await this.hydrate(stored, origin, snapshot), version: null, contentChanged: false };
       }
       stored.entry = this.resolveEntryPath(stored.entry, snapshot.files.map(f => f.path)) ?? stored.entry;
       stored.updatedAt = Date.now();
       await this.records.save(stored);
       const version = await this.appendVersion(stored, snapshot, { source: 'agent', summary: 'Agent edit', entry: stored.entry });
       const project = await this.hydrate(stored, origin, snapshot);
-      return { project, version };
+      // Recording an Agent version for a README, screenshot or new scratch file does not change the design.
+      // On blank projects even an edited stylesheet is insufficient while the starter entry is still intact.
+      const entry = version.files.find(file => file.path === stored.entry);
+      const initial = versions[0]?.files.find(file => file.path === stored.entry);
+      const previous = new Map(latest?.files.map(file => [file.path, file.sha256]));
+      const contentChanged = Boolean(entry?.size && latest
+        && (stored.source !== 'blank' || entry.sha256 !== initial?.sha256)
+        && version.files.some(file => file.size && (file.path === stored.entry
+          || (previous.has(file.path) && PRESERVATION_SOURCE_FILE_RE.test(file.path)))
+          && previous.get(file.path) !== file.sha256));
+      return { project, version, contentChanged };
     });
   }
 
