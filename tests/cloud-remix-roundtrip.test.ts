@@ -560,7 +560,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const sharedHero = await app.request(new URL(saved.remixState.hero, published.url).href);
     assert.deepEqual(Buffer.from(await sharedHero.arrayBuffer()), newArt);
     assert.deepEqual(await bytes(new URL(saved.remixState.hero, new URL(made.game.playUrl, base)).href), newArt);
-    assert.equal(await shared.text(), injectWebFallbackSdkHtml(entry, { gameId: made.game.id }).toString());
+    assert.equal(await shared.text(), injectWebFallbackSdkHtml(entry, { gameId: made.game.id, localCloudModule: true }).toString());
     assert.equal(await (await request(made.game.playUrl, 200)).text(), entry);
     assert.equal(remixQuery(entry).get('tempo'), String(saved.remixState.params.tempo));
     const original = readProjectZip(await bytes(own + '/export?revision=1'));
@@ -651,7 +651,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const beforeStatus = shelfRequests.length;
     await request(`/motion-api/web-publish/game/${id}`, 404, undefined, 'teammate');
     assert.equal(shelfRequests.length, beforeStatus);
-    assert.equal(await (await app.request(published.url)).text(), injectWebFallbackSdkHtml(entry, { gameId: id }).toString());
+    assert.equal(await (await app.request(published.url)).text(), injectWebFallbackSdkHtml(entry, { gameId: id, localCloudModule: true }).toString());
     const sharedArt = await app.request(new URL(imagePath, published.url).href);
     assert.deepEqual(Buffer.from(await sharedArt.arrayBuffer()), art);
   });
@@ -710,7 +710,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
       assert.equal(publicResponse.status, 200);
       const shareEntry = await publicResponse.text();
       const exportEntry = readProjectZip(await bytes(`${games}/${copy.id}/export`)).get('index.html')!.toString();
-      assert.equal(shareEntry, injectWebFallbackSdkHtml(exportEntry, { gameId: copy.id }).toString());
+      assert.equal(shareEntry, injectWebFallbackSdkHtml(exportEntry, { gameId: copy.id, localCloudModule: true }).toString());
       for (const entry of [shareEntry, exportEntry, await (await request(copy.playUrl, 200)).text()]) {
         assert.equal(remixQuery(entry).get(field), String(value));
       }
