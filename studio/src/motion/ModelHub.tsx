@@ -245,6 +245,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onModel, onUse,
         <div className="om-discovery-page om-model-hub om-model-hub-showcase" data-hub={hub.id}>
           <ModelShowcaseGallery
             galleryKey={hub.id}
+            roundedCategories
             title={hub.latestModel}
             summary={summaryText}
             defaultModelLabel={hub.latestModel}

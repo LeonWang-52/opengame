@@ -20,6 +20,7 @@
   <symbol id="ri-arrow-left-line" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M7.82843 10.9999H20V12.9999H7.82843L13.1924 18.3638L11.7782 19.778L4 11.9999L11.7782 4.22168L13.1924 5.63589L7.82843 10.9999Z"/></symbol>
   <symbol id="ri-arrow-right-fill" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 13H4V11H12V4L20 12L12 20V13Z"/></symbol>
   <symbol id="ri-arrow-right-line" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16.1716 10.9999L10.8076 5.63589L12.2218 4.22168L20 11.9999L12.2218 19.778L10.8076 18.3638L16.1716 12.9999H4V10.9999H16.1716Z"/></symbol>
+  <symbol id="ri-arrow-right-double-line" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M19.1642 12L12.9571 5.79291L11.5429 7.20712L16.3358 12L11.5429 16.7929L12.9571 18.2071L19.1642 12ZM13.5143 12L7.30722 5.79291L5.89301 7.20712L10.6859 12L5.89301 16.7929L7.30722 18.2071L13.5143 12Z"/></symbol>
   <symbol id="ri-arrow-right-s-fill" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16 12L10 18V6L16 12Z"/></symbol>
   <symbol id="ri-arrow-right-s-line" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z"/></symbol>
   <symbol id="ri-arrow-right-up-fill" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13.0508 12.361L7.39395 18.0179L5.97974 16.6037L11.6366 10.9468L6.68684 5.99707H18.0006V17.3108L13.0508 12.361Z"/></symbol>

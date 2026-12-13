@@ -284,9 +284,9 @@ function HomeGameLeaderboardCard({
           <h3 id="home-game-leaderboards">{t('Game leaderboards')}</h3>
         </header>
         <div className="om-home-game-board-subbar">
-          <TabsList className="om-home-game-board-tablist" aria-labelledby="home-game-leaderboards">
+          <TabsList className="om-home-game-board-tablist" data-category-variant="rounded" aria-labelledby="home-game-leaderboards">
             {LEADERBOARD_TABS.map(tab => (
-              <Tab key={tab.id} value={tab.id} className="om-home-game-board-tab">
+              <Tab key={tab.id} value={tab.id} className="om-home-game-board-tab om-filter-pill">
                 {t(tab.label)}
               </Tab>
             ))}
@@ -557,9 +557,9 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
   }, [games, category]);
   const showLeaderboard = category === 'all';
 
-  return <ExploreShelf<HomeGameCategoryId> title="Game templates" categoriesLabel="Game genres" categories={categories} selected={category}
+  return <ExploreShelf<HomeGameCategoryId> title="Game templates" categoriesLabel="Game genres" categoryVariant="rounded" categories={categories} selected={category}
     onCategory={next => { setCategory(next); send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'category_select', filter_group: 'uses', ...slugField('filter_value', next) }); }}
-    action="All templates" onOpen={() => { send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' }); onOpenAll(); }}>
+    roundedAction action="All templates" onOpen={() => { send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' }); onOpenAll(); }}>
     <div className="om-studio-template-grid om-home-game-grid" data-with-leaderboard={showLeaderboard ? 'true' : undefined}>
       {showLeaderboard && (
         <HomeGameLeaderboardCard catalog={catalog} onOpenGame={onOpenGame} onOpenAll={onOpenAll} />
@@ -575,6 +575,9 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
         />
       ))}
     </div>
-    {catalog && matches.length > limit && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={() => { send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' }); onOpenAll(); }}>{t('View all')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
+    {catalog && matches.length > limit && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={() => { send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game' }); onOpenAll(); }}>
+      {t('View all')}
+      <RemixIcon name="arrow-right-double-line" size={16} />
+    </Button>}
   </ExploreShelf>;
 }

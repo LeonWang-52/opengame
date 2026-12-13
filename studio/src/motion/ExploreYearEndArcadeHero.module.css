@@ -1,11 +1,12 @@
 .hero {
+  --arcade-canvas: var(--om-explore-page-bg, var(--motion-yearend-arcade-shadow));
   position: relative;
   isolation: isolate;
   contain: layout style paint;
   width: 100%;
   height: clamp(416px, calc(100vh - 320px), 620px);
   min-height: 416px;
-  background: var(--motion-yearend-arcade-shadow);
+  background: var(--arcade-canvas);
   color: var(--motion-yearend-arcade-headline);
   overflow: hidden;
   display: grid;
@@ -18,7 +19,7 @@
   min-height: 390px;
 }
 
-/* Pure pitch-black deep-space canvas with a focused studio electric-indigo aura behind the cabinet */
+/* Deep-space canvas with a focused studio electric-indigo aura behind the cabinet */
 .arcadeAmbient {
   position: absolute;
   inset: 0;
@@ -870,7 +871,7 @@
   }
 }
 
-/* Pure pitch-black edge feathering + seamless bottom blend into black Explore canvas */
+/* Feather the artwork into the Explore canvas. */
 .arcadeVignette {
   position: absolute;
   inset: 0;
@@ -879,25 +880,25 @@
   background:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 58%, transparent) 0%,
+      color(from var(--arcade-canvas) srgb r g b / 58%) 0%,
       transparent 12%,
       transparent 82%,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 32%, transparent) 88%,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 78%, transparent) 94%,
-      var(--motion-yearend-arcade-shadow) 100%
+      color(from var(--arcade-canvas) srgb r g b / 32%) 88%,
+      color(from var(--arcade-canvas) srgb r g b / 78%) 94%,
+      var(--arcade-canvas) 100%
     ),
     radial-gradient(
       ellipse 48% 15% at 50% 91%,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 72%, transparent) 0%,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 28%, transparent) 58%,
+      color(from var(--motion-yearend-arcade-shadow) srgb r g b / 72%) 0%,
+      color(from var(--motion-yearend-arcade-shadow) srgb r g b / 28%) 58%,
       transparent 100%
     ),
     linear-gradient(
       90deg,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 42%, transparent) 0%,
+      color(from var(--arcade-canvas) srgb r g b / 42%) 0%,
       transparent 6%,
       transparent 94%,
-      color-mix(in srgb, var(--motion-yearend-arcade-shadow) 42%, transparent) 100%
+      color(from var(--arcade-canvas) srgb r g b / 42%) 100%
     );
 }
 

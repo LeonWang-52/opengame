@@ -26,36 +26,6 @@
   gap: 6px;
 }
 
-.om-nb3-filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--motion-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  transition: background .15s ease, color .15s ease;
-}
-
-.om-nb3-filter-pill:hover,
-.om-nb3-filter-pill:focus-visible {
-  color: var(--motion-strong);
-  background: color-mix(in srgb, var(--motion-hover) 65%, transparent);
-}
-
-.om-nb3-filter-pill[data-active="true"],
-.om-nb3-filter-pill[data-active="true"]:hover,
-.om-nb3-filter-pill[data-active="true"]:focus-visible {
-  background: var(--motion-action);
-  border-color: transparent;
-  color: var(--motion-on-action);
-  font-weight: 600;
-}
-
 .om-nb3-search {
   position: relative;
   display: inline-flex;

@@ -564,7 +564,9 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
       {footer}
     </main>;
   }
-  return <main className="om-explore" data-home-landing={isExploreHome || undefined}>
+  return <main className="om-explore" data-home-landing={isExploreHome || undefined} onScroll={isExploreHome ? ({ currentTarget }) => {
+    currentTarget.toggleAttribute('data-home-scrolled', currentTarget.scrollTop > 0);
+  } : undefined}>
     {showYearEndHero && (
       <ExploreYearEndArcadeHero
         active={props.active}

@@ -33,6 +33,7 @@ export interface ModelShowcaseGalleryProps {
   headerPromo?: ReactNode;
   headerCta?: ReactNode;
   emptyCta?: ReactNode;
+  roundedCategories?: boolean;
   /** Displays the source model name chip on cards when blending multiple models. */
   showCardModelBadge?: boolean;
   /** Silently autoplays first-fold direct video templates while visible without requiring hover. */
@@ -184,6 +185,7 @@ export function ModelShowcaseGallery({
   headerPromo,
   headerCta,
   emptyCta,
+  roundedCategories = false,
   showCardModelBadge = false,
   autoPlayFirstFold = false,
   active = true,
@@ -282,6 +284,7 @@ export function ModelShowcaseGallery({
   }, [activeCaseId, cases, selectedTag]);
 
   useLayoutEffect(() => {
+    if (roundedCategories) return;
     const sync = () => {
       const container = tabsRef.current;
       if (!container) return;
@@ -307,7 +310,7 @@ export function ModelShowcaseGallery({
       ro?.disconnect();
       window.removeEventListener('resize', sync);
     };
-  }, [selectedTag, galleryKey, cases.length, locale]);
+  }, [selectedTag, galleryKey, cases.length, locale, roundedCategories]);
 
   const showcaseTags = Array.from(new Map(
     cases.map(item => [item.tag, t(item.tag)]),
@@ -344,13 +347,13 @@ export function ModelShowcaseGallery({
 
           <div className="om-hub-editorial-controls">
             {showcaseTags.length > 1 && (
-              <div ref={tabsRef} className="om-hub-editorial-tabs" role="tablist" aria-label={t('Showcase categories')}>
+              <div ref={tabsRef} className="om-hub-editorial-tabs" data-category-variant={roundedCategories ? 'rounded' : undefined} role="tablist" aria-label={t('Showcase categories')}>
                 <Button
                   type="button"
                   variant="plain"
                   role="tab"
                   aria-selected={selectedTag === 'all'}
-                  className="om-hub-editorial-tab"
+                  className={roundedCategories ? 'om-hub-editorial-tab om-filter-pill' : 'om-hub-editorial-tab'}
                   data-active={selectedTag === 'all' ? 'true' : undefined}
                   onClick={() => setSelectedTag('all')}
                 >
@@ -363,14 +366,14 @@ export function ModelShowcaseGallery({
                     variant="plain"
                     role="tab"
                     aria-selected={selectedTag === tagKey}
-                    className="om-hub-editorial-tab"
+                    className={roundedCategories ? 'om-hub-editorial-tab om-filter-pill' : 'om-hub-editorial-tab'}
                     data-active={selectedTag === tagKey ? 'true' : undefined}
                     onClick={() => setSelectedTag(tagKey)}
                   >
                     {tagLabel}
                   </Button>
                 ))}
-                <span
+                {!roundedCategories && <span
                   className="om-hub-editorial-indicator"
                   aria-hidden="true"
                   data-ready={tabIndicator.ready ? 'true' : undefined}
@@ -379,7 +382,7 @@ export function ModelShowcaseGallery({
                     transform: `translate3d(${tabIndicator.left}px, ${tabIndicator.top}px, 0)`,
                     opacity: tabIndicator.width > 0 ? 1 : 0,
                   }}
-                />
+                />}
               </div>
             )}
 

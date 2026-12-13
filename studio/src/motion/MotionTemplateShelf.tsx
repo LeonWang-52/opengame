@@ -60,12 +60,13 @@ export function MotionTemplateShelf({ root, active, maxItems, tracking = { page:
       filter_group: group, ...optionId(collectionFacet(next)?.value ?? next ?? 'all') });
   };
 
-  return <ExploreShelf<TemplateCollection | 'all'> title="Motion templates" categoriesLabel="Template categories" categories={categories} selected={collection ?? 'all'}
+  return <ExploreShelf<TemplateCollection | 'all'> title="Motion templates" categoriesLabel="Template categories"
+    categoryVariant={maxItems ? 'rounded' : undefined} categories={categories} selected={collection ?? 'all'}
     renderCategory={value => value === 'top-100-brands' ? <TopBrandsLabel /> : undefined}
     onCategory={value => selectCollection(value === 'all' ? null : value, value === 'builtin' ? 'editable' : value === 'top-100-brands' ? 'brand' : 'uses')}
-    filters={<TemplateIndustryMenu industries={industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
+    filters={<TemplateIndustryMenu rounded={Boolean(maxItems)} industries={industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
       onSelect={value => selectCollection(value ? industryCollection(value) : null, 'industries')} />}
-    action="Template library" onOpen={trigger => {
+    roundedAction={Boolean(maxItems)} action="Template library" onOpen={trigger => {
       reportCreativeClick(tracking.page, tracking.area, 'view_all_templates', { studio: 'motion' });
       openLibrary(trigger, undefined, collection ?? undefined);
     }}>
@@ -107,7 +108,7 @@ export function MotionTemplateShelf({ root, active, maxItems, tracking = { page:
     {capped && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={event => {
       reportCreativeClick(tracking.page, tracking.area, 'view_all_templates', { studio: 'motion' });
       openLibrary(event.currentTarget, undefined, collection ?? undefined);
-    }}>{t('View all')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
+    }}>{t('View all')}<RemixIcon name="arrow-right-double-line" size={16} /></Button>}
     {failed && <div className="om-discovery-empty" role="alert"><span>{t('Templates could not be loaded.')}</span>
       <Button variant="ghost" className="om-button h-auto" onClick={retry}>{t('Retry')}</Button></div>}
   </ExploreShelf>;
