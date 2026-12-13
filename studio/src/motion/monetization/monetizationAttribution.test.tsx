@@ -6,6 +6,9 @@ import type { GenerationJob, Model } from '../../../../shared/gateway';
 import { currentProductId } from '../../../../shared/product-identity';
 import { findMediaStudio } from '../../../../shared/studio-catalog';
 import { I18nProvider } from '../../i18n/I18n';
+import { V2RouteContext } from '../../router/V2RouteContext';
+import { buildBrowserTrackingRuntimeConfig } from '../../../../shared/tracking-runtime-config';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../trackingV2';
 import { AssetComposer, type AssetDraft } from '../AssetComposer';
 import { studioDestination } from '../creativeStudios';
 import { consumeExternalCheckoutPending } from '../entitlementModalBus';
@@ -340,6 +343,103 @@ describe('Scene-isolated monetization gate attribution (Motion, Assets, Design) 
     } finally {
       if (previous === undefined) delete win.__OM_SOURCE_PRODUCT__;
       else win.__OM_SOURCE_PRODUCT__ = previous;
+    }
+  });
+
+  it('adopts emitted entry_id across StudioFreeGateCard remounts, prevents v2 post-click rotation orphans, and suppresses hidden views', async () => {
+    const v2Events: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          events?: Array<{ event_name: string; properties: Record<string, unknown> }>;
+        };
+        if (Array.isArray(body.events)) v2Events.push(...body.events);
+        return Response.json({ ok: true });
+      }),
+    );
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+    const soundRoute = {
+      arrival: { arrivalKey: 'studio:sound', page: 'studio' as const, scene: 'audio' as const, studio: 'motion' as const, workType: 'other' as const },
+      suppressed: false,
+    };
+    try {
+      // 1. Suppressed route (e.g. hidden KeepAlive slot or redirecting route) emits zero v2 views.
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={{ arrival: soundRoute.arrival, suppressed: true }}>
+              <StudioFreeGateCard pageName="creative_studio" studioId="sound" modality="audio" cloudCheckout={{ modality: 'audio', userPlan: 'free' }} />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+      await flushTrackingV2();
+      expect(v2Events.filter(e => e.event_name === 'element_viewed')).toHaveLength(0);
+
+      // 2. Unsuppressing emits one view with canonical page/scene; remounting adopts the first entry_id and repeat clicks stay paired.
+      await act(async () => { root.unmount(); });
+      root = createRoot(container);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={soundRoute}>
+              <StudioFreeGateCard pageName="creative_studio" studioId="sound" modality="audio" cloudCheckout={{ modality: 'audio', userPlan: 'free' }} />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+      await act(async () => { root.unmount(); });
+      root = createRoot(container);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={soundRoute}>
+              <StudioFreeGateCard pageName="creative_studio" studioId="sound" modality="audio" cloudCheckout={{ modality: 'audio', userPlan: 'free' }} />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+
+      const cta = container.querySelector<HTMLAnchorElement>('a')!;
+      cta.addEventListener('click', event => event.preventDefault());
+      await act(async () => {
+        cta.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      await act(async () => {
+        cta.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      await flushTrackingV2();
+
+      const views = v2Events.filter(e => e.event_name === 'element_viewed');
+      const clicks = v2Events.filter(e => e.event_name === 'element_clicked');
+      expect(views).toHaveLength(1);
+      expect(views[0]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'audio',
+        area: 'entitlement_gate',
+        element: 'gate',
+        hook_id: 'free_limit_gate',
+      });
+      expect(clicks).toHaveLength(2);
+      expect(clicks[0]!.properties.entry_id).toBe(views[0]!.properties.entry_id);
+      expect(clicks[1]!.properties.entry_id).toBe(views[0]!.properties.entry_id);
+    } finally {
+      resetTrackingV2ForTests();
+      vi.unstubAllGlobals();
     }
   });
 });

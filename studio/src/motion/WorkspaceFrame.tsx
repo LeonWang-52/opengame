@@ -24,7 +24,7 @@ import type { Modality } from '../../../shared/gateway';
 import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type StudioDestination } from './studioDestinations';
 import type { AssetDraft } from './AssetComposer';
 import type { SkillParameters } from './skillCatalog';
-import { Component, Suspense, useState, useRef, useCallback, useEffect, useMemo, useTransition, type ReactNode } from 'react';
+import { Component, Suspense, useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, useTransition, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { useI18n } from '../i18n/I18n';
 import { MotionIcon } from './icons';
@@ -55,6 +55,7 @@ import {
   isTrackingV2Active,
   clearV2ActivePageContext,
   onTrackingV2Activated,
+  syncV2ActivePageContext,
   trackV2PageViewed,
 } from './trackingV2';
 import { WorkspaceUtilityActions } from './ApplicationChrome';
@@ -81,7 +82,8 @@ import { StudioToastViewport } from '../components/StudioToastViewport';
 import { clickMethod, searchStarted, trackStudioClick } from './editorTracking';
 import { reportCreativePageView } from './exploreTracking';
 import type { ScenarioId } from '../../../shared/scenarios';
-import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, resolveV2PageArrival, routeArrivalTarget } from '../router/routeRegistry';
+import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, resolveV2PageArrival, resolveWorkspaceRouteRedirect, routeArrivalTarget } from '../router/routeRegistry';
+import { V2RouteContext, type V2RouteContextValue } from '../router/V2RouteContext';
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
@@ -243,35 +245,39 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     const selectedAgentMode = patch.selectedAgentMode ?? (changesWorkspaceDestination(patch) ? null : workspaceSelectedAgentMode());
     writeWorkspaceHistory(target, replace, { page: nextSource, settings: settingsSource, selectedAgentMode });
   }, []);
+  const pendingCreateSceneUnsettled = Boolean(pendingCreateScene && !dynamicRouteCatalog.catalog && !dynamicRouteCatalog.failed);
+  const routeRedirect = resolveWorkspaceRouteRedirect(page, {
+    modelProvidersEnabled,
+    localAgentsEnabled,
+    cloudDiskless,
+    brandKitEnabled,
+    designStudioEnabled,
+    workflowsEnabled,
+    gameStudioEnabled,
+    pendingCreateSceneUnsettled,
+  });
+  const redirectKind = routeRedirect?.kind ?? null;
+  const redirectSettingsSection = routeRedirect?.kind === 'settings' ? routeRedirect.section : null;
   useEffect(() => {
-    if (readWorkspacePage(routerLocation.search, routerLocation.hash, routerLocation.pathname, routeCapabilities).notFound && !(pendingCreateScene && !dynamicRouteCatalog.catalog && !dynamicRouteCatalog.failed)) {
+    if (readWorkspacePage(routerLocation.search, routerLocation.hash, routerLocation.pathname, routeCapabilities).notFound && !pendingCreateSceneUnsettled) {
       if (routerLocation.pathname !== '/404') {
         navigatePage({ notFound: true, templates: false }, true);
       }
       return;
     }
-    if (
-      (page.settings === 'providers' && !modelProvidersEnabled)
-      || (page.settings === 'local' && !localAgentsEnabled)
-      || (page.settings === 'privacy' && cloudDiskless)
-    ) {
-      const fallbackSection: SettingsSection = page.settings === 'privacy' ? 'general' : modelProvidersEnabled ? 'providers' : 'models';
-      navigatePage({ settings: fallbackSection, provider: null, mcpInSettings: false, assets: false, skills: false, templates: false }, true);
+    if (redirectKind === 'pending') return;
+    if (redirectKind === 'settings' && redirectSettingsSection) {
+      navigatePage({ settings: redirectSettingsSection, provider: null, mcpInSettings: false, assets: false, skills: false, templates: false }, true);
       return;
     }
     if (page.studio?.studio.id === 'sound' && page.soundTab === 'sfx' && !soundEffectsEnabled) {
       navigatePage({ soundTab: null }, true);
       return;
     }
-    if (
-      (page.settings === 'brand-kit' && !brandKitEnabled)
-      || (page.designScene && !designStudioEnabled)
-      || ((page.scenarioHub || page.scenario || page.specialty?.id === 'ads' || page.studio?.studio.id === 'ads') && !workflowsEnabled)
-      || ((page.specialty?.id === 'game' || page.studio?.studio.id === 'game' || page.modelHub === 'fable-5-2') && !gameStudioEnabled)
-    ) {
+    if (redirectKind === 'explore') {
       navigatePage({ explore: true, templates: false, ...lastExplore.current }, true);
     }
-  }, [routerLocation.pathname, routerLocation.search, routerLocation.hash, routeCapabilities, pendingCreateScene, dynamicRouteCatalog.catalog, dynamicRouteCatalog.failed, page.settings, page.mcpInSettings, page.designScene, page.scenarioHub, page.scenario, page.specialty, page.modelHub, page.studio?.studio.id, page.soundTab, cloudDiskless, localAgentsEnabled, modelProvidersEnabled, brandKitEnabled, designStudioEnabled, workflowsEnabled, gameStudioEnabled, soundEffectsEnabled, navigatePage]);
+  }, [routerLocation.pathname, routerLocation.search, routerLocation.hash, routeCapabilities, pendingCreateSceneUnsettled, redirectKind, redirectSettingsSection, page.studio?.studio.id, page.soundTab, soundEffectsEnabled, navigatePage]);
   const presentation = workspacePresentation(location.search);
   const guard = useRef<EditorGuard | null>(null);
   const [editorState, setEditorState] = useState<Pick<EditorGuard, 'blocked' | 'saveState' | 'message'> | null>(null);
@@ -923,10 +929,52 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // - Single route-level emitter for the entire Studio SPA (Section 7.1 Rule 2).
   // - Embedded hostChrome sub-views NEVER emit `page_viewed`.
   // - In-page tab/filter changes keep `v2RouteArrival.arrivalKey` stable and never duplicate.
-  const v2RouteArrival = resolveV2PageArrival(page, { templatesPage, standaloneMcp, pathname: routerLocation.pathname }, projectId);
+  // - Disabled feature-gated routes redirecting to another route resolve to `null` (no ghost arrival).
+  const v2RouteArrival = resolveV2PageArrival(
+    page,
+    {
+      templatesPage,
+      standaloneMcp,
+      pathname: routerLocation.pathname,
+      redirecting: routeRedirect !== null,
+    },
+    projectId,
+  );
+  const editorPendingHydration = Boolean(v2RouteArrival?.arrivalKey === 'studio:editor:default' && blocked);
+  const v2RouteContextValue = useMemo<V2RouteContextValue>(
+    () => ({
+      arrival: v2RouteArrival,
+      suppressed: v2RouteArrival === null,
+    }),
+    [
+      v2RouteArrival?.arrivalKey,
+      v2RouteArrival?.page,
+      v2RouteArrival?.scene,
+      v2RouteArrival?.studio,
+      v2RouteArrival?.workType,
+      v2RouteArrival?.workId,
+      v2RouteArrival?.templateId,
+    ],
+  );
+  // Sync module-level active page context synchronously before any child `useEffect` runs
+  // so mount-time `element_viewed` calls inherit the exact current `{ page, scene, studio, workType }`.
+  useLayoutEffect(() => {
+    if (!hostChrome) {
+      syncV2ActivePageContext(v2RouteArrival);
+    }
+  }, [
+    hostChrome,
+    v2RouteArrival?.arrivalKey,
+    v2RouteArrival?.page,
+    v2RouteArrival?.scene,
+    v2RouteArrival?.studio,
+    v2RouteArrival?.workType,
+  ]);
   const v2InitialLoadReportedRef = useRef(false);
   const v2RouteArrivalRef = useRef(v2RouteArrival);
   v2RouteArrivalRef.current = v2RouteArrival;
+  const editorPendingHydrationRef = useRef(editorPendingHydration);
+  editorPendingHydrationRef.current = editorPendingHydration;
   useEffect(() => {
     const emitArrival = () => {
       const arrival = v2RouteArrivalRef.current;
@@ -934,19 +982,19 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         clearV2ActivePageContext();
         return;
       }
-      if (hostChrome || !isTrackingV2Active()) return;
+      if (hostChrome || editorPendingHydrationRef.current || !isTrackingV2Active()) return;
+      const isInitialArrival = !v2InitialLoadReportedRef.current;
       const attr = captureV2AttributionFromLocation();
-      const loadMs = !v2InitialLoadReportedRef.current && typeof performance !== 'undefined'
+      const loadMs = isInitialArrival && typeof performance !== 'undefined'
         ? Math.max(0, Math.round(performance.now()))
         : undefined;
-      v2InitialLoadReportedRef.current = true;
-      trackV2PageViewed(
+      const status = trackV2PageViewed(
         {
           page: arrival.page,
           ...(arrival.scene ? { scene: arrival.scene } : {}),
           ...(arrival.workId ? { work_id: arrival.workId } : {}),
           ...(arrival.templateId ? { template_id: arrival.templateId } : {}),
-          referrer_kind: attr.referrerKind,
+          referrer_kind: isInitialArrival ? attr.referrerKind : 'internal',
           ...(attr.utmSource ? { utm_source: attr.utmSource } : {}),
           ...(attr.utmMedium ? { utm_medium: attr.utmMedium } : {}),
           ...(attr.utmCampaign ? { utm_campaign: attr.utmCampaign } : {}),
@@ -963,6 +1011,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
           arrivalKey: arrival.arrivalKey,
         },
       );
+      if (status === 'queued') {
+        v2InitialLoadReportedRef.current = true;
+      }
     };
     if (isTrackingV2Active()) {
       emitArrival();
@@ -971,7 +1022,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     return onTrackingV2Activated(() => {
       emitArrival();
     });
-  }, [v2RouteArrival?.arrivalKey, v2RouteArrival?.page, v2RouteArrival?.scene, hostChrome]);
+  }, [v2RouteArrival?.arrivalKey, v2RouteArrival?.page, v2RouteArrival?.scene, hostChrome, editorPendingHydration]);
   // Where the top navigation is shown, so its clicks segment by the page the user was on.
   const navTrackingPage = resolveNavTrackingPage(page, { templatesPage, standaloneMcp });
   // Keep listening for checkout returns after the sidebar drawer closes.
@@ -1263,6 +1314,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   }, [magi2Suppressed, magi2SeenParam, magi2Activated]);
 
   return <AgentTasksProvider activeChatId={page.superAgent ? page.superAgentChat : null}>
+    <V2RouteContext.Provider value={v2RouteContextValue}>
     <WorkspaceChromeContext.Provider value={value}>
     {cloudWeb && <WorkspaceGoogleOneTap
       bfBannerVisible={bfBannerVisible}
@@ -1447,6 +1499,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       </OptionalModalErrorBoundary>
     )}
   </WorkspaceChromeContext.Provider>
+  </V2RouteContext.Provider>
   </AgentTasksProvider>;
 }
 

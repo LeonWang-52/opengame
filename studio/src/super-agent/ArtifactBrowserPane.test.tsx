@@ -657,21 +657,24 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
 
   it('keeps the branded loader until the local game scene is ready and allows retry after failure', async () => {
     await renderViewer([LOCAL_GAME]);
-    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="Ball Match"]')!;
-    const frameOrigin = new URL(iframe.src, window.location.href).origin;
-    const signal = (state: string, origin = frameOrigin) => window.dispatchEvent(new MessageEvent('message', {
-      source: iframe.contentWindow, origin, data: { type: 'opengame:startup', state },
-    }));
-    act(() => { signal('loading', 'https://evil.example.test'); iframe.dispatchEvent(new Event('load')); });
+    const getIframe = () => container.querySelector<HTMLIFrameElement>('iframe[title="Ball Match"]')!;
+    const signal = (state: string, origin?: string) => {
+      const iframe = getIframe();
+      const frameOrigin = origin ?? new URL(iframe.src, window.location.href).origin;
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframe.contentWindow, origin: frameOrigin, data: { type: 'opengame:startup', state },
+      }));
+    };
+    act(() => { signal('loading', 'https://evil.example.test'); getIframe().dispatchEvent(new Event('load')); });
     expect(container.querySelector('[data-game-loading]')).toBeNull();
-    act(() => { signal('loading'); iframe.dispatchEvent(new Event('load')); });
+    act(() => { signal('loading'); getIframe().dispatchEvent(new Event('load')); });
     expect(container.querySelector('[data-game-loading]')).not.toBeNull();
     act(() => { signal('failed'); });
     const retry = container.querySelector<HTMLButtonElement>('[data-game-failed] button');
     expect(retry?.textContent).toBe('Retry');
-    act(() => { retry!.click(); });
+    await act(async () => { retry!.click(); });
     expect(container.querySelector('[data-game-failed]')).toBeNull();
-    act(() => { signal('loading'); iframe.dispatchEvent(new Event('load')); signal('ready'); });
+    act(() => { signal('loading'); getIframe().dispatchEvent(new Event('load')); signal('ready'); });
     expect(container.querySelector('[data-game-loading]')).toBeNull();
   });
 
@@ -1791,5 +1794,294 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     const download = container.querySelector<HTMLAnchorElement>('a[aria-label="Download"]');
     expect(download?.getAttribute('href')).toBe(previewUrl);
     expect(download?.getAttribute('download')).toBe('pixel_tree.jpg');
+  });
+});
+
+describe('SuperAgent game preview work_load_finished v2 telemetry (OPEND-6953)', () => {
+  type TrackedPacket = { event_name: string; studio: string; work_type: string; trace_id?: string; properties: Record<string, unknown> };
+  const CREATOR_GAME: SuperAgentArtifact = {
+    id: 'game:creator-dungeon',
+    kind: 'game-project',
+    projectId: 'creator-dungeon',
+    title: 'Creator Dungeon',
+    url: '/motion-api/games/creator-dungeon/play/index.html',
+    createdAt: 1002,
+    updatedAt: 1002,
+    presentedAt: 1002,
+  };
+
+  async function enableV2Tracking() {
+    const { buildBrowserTrackingRuntimeConfig } = await import('../../../shared/tracking-runtime-config.ts');
+    const { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } = await import('../motion/trackingV2');
+    const packets: TrackedPacket[] = [];
+    Object.defineProperty(navigator, 'doNotTrack', { configurable: true, value: '0' });
+    vi.mocked(fetch).mockImplementation(async (input, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/motion-api/tracking')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { events?: TrackedPacket[] };
+        if (Array.isArray(body.events)) packets.push(...body.events);
+        return Response.json({ ok: true });
+      }
+      return Response.json({ games: [] });
+    });
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+      posthogEnabled: true, allowlistEnabled: true,
+    }));
+    return {
+      packets,
+      workLoads: () => packets.filter(packet => packet.event_name === 'work_load_finished'),
+      flush: flushTrackingV2,
+      cleanup: () => {
+        resetTrackingV2ForTests();
+        sessionStorage.clear();
+      },
+    };
+  }
+
+  it('emits studio_preview work_load_finished after macrotask confirmation and lets same-tick startup failure win over iframe load', async () => {
+    const tracker = await enableV2Tracking();
+    try {
+      await renderViewer([CREATOR_GAME]);
+      const getIframe = () => container.querySelector<HTMLIFrameElement>('iframe[title="Creator Dungeon"]')!;
+      const frame = getIframe();
+      const frameOrigin = new URL(frame.src, window.location.href).origin;
+
+      // Same-tick race: iframe onLoad fires alongside inline 503/404 opengame:startup='failed' postMessage.
+      act(() => {
+        frame.dispatchEvent(new Event('load'));
+        window.dispatchEvent(new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: frameOrigin,
+          data: { type: 'opengame:startup', state: 'failed' },
+        }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(10);
+      });
+      await tracker.flush();
+
+      expect(tracker.workLoads()).toHaveLength(1);
+      const failureEvent = tracker.workLoads()[0]!;
+      expect(failureEvent).toMatchObject({
+        studio: 'game',
+        work_type: 'game',
+        properties: {
+          work_id: 'creator-dungeon',
+          load_scene: 'studio_preview',
+          is_owner_view: true,
+          outcome: 'failure',
+          failure_code: 'runtime_error',
+          failure_category: 'product',
+        },
+      });
+      expect(failureEvent.trace_id).toBe(failureEvent.properties.load_id);
+
+      // Clicking Retry increments reloadKey, creating a new load_id that settles as success after one macrotask.
+      const retry = container.querySelector<HTMLButtonElement>('[data-game-failed] button')!;
+      await act(async () => { retry.click(); });
+      const retriedFrame = getIframe();
+      expect(retriedFrame).not.toBe(frame);
+      act(() => { retriedFrame.dispatchEvent(new Event('load')); });
+      await tracker.flush();
+      // Macrotask has not fired yet -> still only the prior failure event.
+      expect(tracker.workLoads()).toHaveLength(1);
+
+      await act(async () => { vi.advanceTimersByTime(0); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(2);
+      const successEvent = tracker.workLoads()[1]!;
+      expect(successEvent).toMatchObject({
+        studio: 'game',
+        work_type: 'game',
+        properties: {
+          work_id: 'creator-dungeon',
+          load_scene: 'studio_preview',
+          is_owner_view: true,
+          outcome: 'success',
+        },
+      });
+      expect(successEvent.properties.load_id).not.toBe(failureEvent.properties.load_id);
+      expect(successEvent.trace_id).toBe(successEvent.properties.load_id);
+    } finally {
+      tracker.cleanup();
+    }
+  });
+
+  it('settles 120s startup loading timeout as failure(timeout/infra) and mid-load Code switch or game switch as cancelled', async () => {
+    const tracker = await enableV2Tracking();
+    const secondGame: SuperAgentArtifact = {
+      ...CREATOR_GAME,
+      id: 'game:star-dash',
+      projectId: 'star-dash',
+      title: 'Star Dash',
+      url: '/motion-api/games/star-dash/play/index.html',
+    };
+    try {
+      const viewer = await renderViewer([CREATOR_GAME, secondGame], CREATOR_GAME.id, { studioMode: 'game' });
+      const frame1 = container.querySelector<HTMLIFrameElement>('iframe[title="Creator Dungeon"]')!;
+      const origin1 = new URL(frame1.src, window.location.href).origin;
+
+      // 120s startup timeout settles as timeout / infra.
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: frame1.contentWindow,
+          origin: origin1,
+          data: { type: 'opengame:startup', state: 'loading' },
+        }));
+      });
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(1);
+      expect(tracker.workLoads()[0]!.properties).toMatchObject({
+        work_id: 'creator-dungeon',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'failure',
+        failure_code: 'timeout',
+        failure_category: 'infra',
+      });
+
+      // Switch to secondGame, then switch to Code mid-load -> settles cancelled for star-dash.
+      await viewer.selectTab(secondGame.id);
+      const codeTab = container.querySelector<HTMLButtonElement>('button[data-tab-id="code"]')!;
+      await act(async () => { codeTab.click(); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(2);
+      expect(tracker.workLoads()[1]!.properties).toMatchObject({
+        work_id: 'star-dash',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'cancelled',
+      });
+
+      // Return to Preview -> starts a fresh attempt that settles as success on load.
+      const previewTab = container.querySelector<HTMLButtonElement>('button[data-tab-id="preview"]')!;
+      await act(async () => { previewTab.click(); });
+      const frame2 = container.querySelector<HTMLIFrameElement>('iframe[title="Star Dash"]')!;
+      act(() => { frame2.dispatchEvent(new Event('load')); });
+      await act(async () => { vi.advanceTimersByTime(0); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(3);
+      expect(tracker.workLoads()[2]!.properties).toMatchObject({
+        work_id: 'star-dash',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'success',
+      });
+      expect(tracker.workLoads()[2]!.properties.load_id).not.toBe(tracker.workLoads()[1]!.properties.load_id);
+
+      // Mid-load switch from Game A back to Game B must attribute cancelled to the departing game, never the incoming one.
+      await viewer.selectTab(CREATOR_GAME.id);
+      await viewer.selectTab(secondGame.id);
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(4);
+      expect(tracker.workLoads()[3]!.properties).toMatchObject({
+        work_id: 'creator-dungeon',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'cancelled',
+      });
+    } finally {
+      tracker.cleanup();
+    }
+  });
+
+  it('preserves an in-flight load across async gameMeta hydration and emits zero events in trailer mode or trialActionRail', async () => {
+    const { gameApi } = await import('../motion/game/gameCatalog');
+    const tracker = await enableV2Tracking();
+    let resolveLookup!: (value: any) => void;
+    const lookupSpy = vi.spyOn(gameApi, 'lookup').mockImplementation(
+      () => new Promise(resolve => { resolveLookup = resolve; }),
+    );
+    try {
+      // 1. Slow gameMeta hydration mid-load must not tear down the active attempt or emit cancelled.
+      await renderViewer([CREATOR_GAME], CREATOR_GAME.id, { studioMode: 'game' });
+      await act(async () => {
+        resolveLookup({
+          id: 'creator-dungeon',
+          source: 'mine',
+          title: 'Creator Dungeon',
+          genre: 'casual',
+          description: '',
+          style: null,
+          setting: null,
+          multiplayer: false,
+          maxPlayers: 1,
+          status: 'ready',
+          cover: null,
+          playUrl: CREATOR_GAME.url,
+          controls: '',
+          remixOf: null,
+          plays: 0,
+          likes: 0,
+          dislikes: 0,
+          reaction: 0,
+          favorite: false,
+          createdAt: '2026-12-01',
+          updatedAt: '2026-12-02',
+          trailer: { status: 'ready', videoUrl: '/motion-api/games/creator-dungeon/trailer.mp4' },
+        });
+      });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(0);
+
+      const frame = container.querySelector<HTMLIFrameElement>('iframe[title="Creator Dungeon"]')!;
+      act(() => { frame.dispatchEvent(new Event('load')); });
+      await act(async () => { vi.advanceTimersByTime(0); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(1);
+      expect(tracker.workLoads()[0]!.properties).toMatchObject({
+        work_id: 'creator-dungeon',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'success',
+      });
+
+      // 2. Switching to Trailer mode and unmounting must emit zero work_load_finished events.
+      const optionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
+      expect(optionsBtn).toBeTruthy();
+      await act(async () => { optionsBtn.click(); });
+      const trailerItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+        .find(btn => btn.textContent?.trim() === 'Trailer');
+      expect(trailerItem).toBeTruthy();
+      await act(async () => { trailerItem!.click(); });
+      expect(container.querySelector('video')).toBeTruthy();
+      act(() => { root.unmount(); });
+      await tracker.flush();
+      expect(tracker.workLoads()).toHaveLength(1);
+
+      // 3. Trial feed (trialActionRail) renders GameFeedStage and must not emit studio_preview from GameProjectArtifactView.
+      tracker.packets.length = 0;
+      root = createRoot(container);
+      const sample = bundledGames[0]!;
+      const trialArtifact: SuperAgentArtifact = {
+        id: `game:${sample.id}`,
+        kind: 'game-project',
+        projectId: sample.id,
+        title: sample.title,
+        url: sample.playUrl,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      const feedBridge: GameFeedPaneBridge = {
+        currentGame: sample,
+        canGoPrevious: false,
+        totalPoolCount: 1,
+        transitionDirection: null,
+        cycledNotice: false,
+        onNextGame: vi.fn(),
+        onPreviousGame: vi.fn(),
+        onSurpriseMe: vi.fn(),
+      };
+      lookupSpy.mockResolvedValue(sample);
+      await renderViewer([trialArtifact], trialArtifact.id, { gameFeed: feedBridge });
+      act(() => { root.unmount(); });
+      await tracker.flush();
+      expect(tracker.workLoads().filter(e => e.properties.load_scene === 'studio_preview')).toHaveLength(0);
+    } finally {
+      lookupSpy.mockRestore();
+      tracker.cleanup();
+    }
   });
 });

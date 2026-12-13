@@ -3,11 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
+import { V2RouteContext } from '../router/V2RouteContext';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from './trackingV2';
 import { exceedsResolutionCap, imageResolutionCap, isInsufficientBalanceError, type CloudAccountSummary } from './AccountSettings';
 import { AssetGenerationCard } from './AssetCreationVisuals';
 import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_STARTS_AT } from './campaignAttribution';
 import { subscribeEntitlementModal, type EntitlementModalRequest } from './entitlementModalBus';
-import { FreePlanGenerationGate } from './EntitlementTouchpointCards';
+import { AssetsGuestEmptyState, FreePlanGenerationGate, InsufficientBalanceFailureGate } from './EntitlementTouchpointCards';
 import type { GenerationJob } from '../../../shared/gateway';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,5 +159,105 @@ describe('FreePlanGenerationGate Black Friday offer card', () => {
     expect(host.querySelector('[data-generation-offer]')).toBeNull();
     expect(host.querySelector('.om-entitlement-gate')).not.toBeNull();
     expect(host.textContent).toContain('Upgrade to Plus for hosted media models');
+  });
+
+  it('namespaces touchpoint v2 views, adopts duplicate entry_id on remount, prevents v2 post-click rotation orphans, and suppresses hidden routes', async () => {
+    const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          events?: Array<{ event_name: string; properties: Record<string, unknown> }>;
+        };
+        if (Array.isArray(body.events)) sent.push(...body.events);
+        return Response.json({ ok: true });
+      }),
+    );
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+    const modalRequests: EntitlementModalRequest[] = [];
+    const unsubscribe = subscribeEntitlementModal(request => modalRequests.push(request));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const imageRoute = {
+      arrival: { arrivalKey: 'studio:image', page: 'studio' as const, scene: 'image' as const, studio: 'design' as const, workType: 'design' as const },
+      suppressed: false,
+    };
+    try {
+      // 1. Suppressed route emits 0 v2 element_viewed events across all 3 touchpoint cards.
+      act(() => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={{ arrival: imageRoute.arrival, suppressed: true }}>
+              <FreePlanGenerationGate hookId="studio_free_gate" attribution={{ studioId: 'design', modality: 'image' }} />
+              <InsufficientBalanceFailureGate hookId="failure_card_topup" attribution={{ studioId: 'design', modality: 'image' }} />
+              <AssetsGuestEmptyState />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+      await flushTrackingV2();
+      expect(sent.filter(e => e.event_name === 'element_viewed')).toHaveLength(0);
+
+      // 2. Active route emits 1 view per card, remounting adopts emitted entry_id, and repeat clicks stay paired under v2.
+      act(() => { root!.unmount(); });
+      root = createRoot(host);
+      act(() => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={imageRoute}>
+              <FreePlanGenerationGate hookId="studio_free_gate" attribution={{ studioId: 'design', modality: 'image' }} />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+      act(() => { root!.unmount(); });
+      root = createRoot(host);
+      act(() => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={imageRoute}>
+              <FreePlanGenerationGate hookId="studio_free_gate" attribution={{ studioId: 'design', modality: 'image' }} />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+
+      const upgradeButton = host.querySelector<HTMLButtonElement>('button')!;
+      act(() => { upgradeButton.click(); });
+      act(() => { upgradeButton.click(); });
+      await flushTrackingV2();
+
+      const views = sent.filter(e => e.event_name === 'element_viewed');
+      const clicks = sent.filter(e => e.event_name === 'element_clicked');
+      expect(views).toHaveLength(1);
+      expect(views[0]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'image',
+        area: 'entitlement_gate',
+        element: 'gate',
+        hook_id: 'free_limit_gate',
+      });
+      expect(clicks).toHaveLength(2);
+      expect(clicks[0]!.properties.entry_id).toBe(views[0]!.properties.entry_id);
+      expect(clicks[1]!.properties.entry_id).toBe(views[0]!.properties.entry_id);
+      expect(modalRequests[0]?.entryId).toBe(views[0]!.properties.entry_id);
+      expect(modalRequests[1]?.entryId).toBe(views[0]!.properties.entry_id);
+    } finally {
+      unsubscribe();
+      resetTrackingV2ForTests();
+      vi.unstubAllGlobals();
+    }
   });
 });

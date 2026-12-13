@@ -1,5 +1,5 @@
 import { readWorkspacePage } from './workspacePageRouting';
-import { mapCreativePageToV2Page, resolveNavTrackingPage } from '../router/routeRegistry';
+import { resolveNavTrackingPage, resolveV2PageArrival } from '../router/routeRegistry';
 import { useEffect, useRef, useState } from 'react';
 import { cancelAuthPendingIntent } from './authRecoveryStore';
 import { newCampaignEntryId } from './campaignAttribution';
@@ -13,7 +13,7 @@ import {
 import { templateTrackingIds } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { cancelActiveAuthPopup } from './popupAuth';
-import { trackV2ElementViewed } from './trackingV2';
+import { getV2ActivePageContext, trackV2ElementViewedWithEntryId } from './trackingV2';
 import { normalizeHookId } from '../../../tracking/v2/contract.ts';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
@@ -51,9 +51,10 @@ export function preloadEntitlementPromoModal(): Promise<void> {
  *    after clicking an external Pricing / Upgrade / Black Friday link.
  */
 export function EntitlementModalHost() {
-  const [active, setActive] = useState<{ id: number; request: EntitlementModalRequest } | null>(null);
+  const [active, setActive] = useState<{ id: number; callerEntryId?: string; request: EntitlementModalRequest } | null>(null);
   const nextIdRef = useRef(0);
-  const activeRef = useRef<{ id: number; request: EntitlementModalRequest } | null>(null);
+  const viewedOpenIdRef = useRef<number | null>(null);
+  const activeRef = useRef<{ id: number; callerEntryId?: string; request: EntitlementModalRequest } | null>(null);
   activeRef.current = active;
   const [loadedModal, setLoadedModal] = useState<EntitlementPromoModalComponent | null>(() => loadedEntitlementPromoModal);
 
@@ -67,24 +68,42 @@ export function EntitlementModalHost() {
         }
       }
       const id = ++nextIdRef.current;
-      const effectiveEntryId = next.entryId ?? newCampaignEntryId();
-      setActive({ id, request: { ...next, entryId: effectiveEntryId } });
+      const callerEntryId = next.entryId;
+      const effectiveEntryId = callerEntryId ?? newCampaignEntryId();
+      setActive({ id, callerEntryId, request: { ...next, entryId: effectiveEntryId } });
     });
   }, []);
 
   useEffect(() => {
     setEntitlementModalOpenSignal(Boolean(active));
-    if (active && typeof window !== 'undefined') {
+    if (!active) {
+      viewedOpenIdRef.current = null;
+      return () => setEntitlementModalOpenSignal(false);
+    }
+    if (viewedOpenIdRef.current !== active.id && typeof window !== 'undefined') {
+      viewedOpenIdRef.current = active.id;
       // Section 7.1 Rule 3: outer modal host owns the single `element_viewed` exposure;
       // inner `EntitlementPromoModal` MUST NOT emit duplicate exposure events.
-      const route = readWorkspacePage(location.search, location.hash, location.pathname);
-      const creativePage = resolveNavTrackingPage(route, {
-        templatesPage: route.templates,
-        standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
-      });
-      trackV2ElementViewed(
+      const activeCtx = getV2ActivePageContext();
+      const fallbackArrival = activeCtx
+        ? null
+        : (() => {
+            const route = readWorkspacePage(location.search, location.hash, location.pathname);
+            return resolveV2PageArrival(route, {
+              templatesPage: route.templates,
+              standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
+              pathname: location.pathname,
+            });
+          })();
+      const resolvedPage = activeCtx?.page ?? fallbackArrival?.page ?? 'explore';
+      const resolvedScene = activeCtx?.scene ?? fallbackArrival?.scene;
+      const viewKey = active.callerEntryId
+        ? `entitlement_promo_modal:${active.callerEntryId}`
+        : `entitlement_promo_modal:${active.request.mode}:${active.request.hookId}`;
+      const result = trackV2ElementViewedWithEntryId(
         {
-          page: mapCreativePageToV2Page(creativePage),
+          page: resolvedPage,
+          ...(resolvedScene ? { scene: resolvedScene } : {}),
           area: 'entitlement_gate',
           element: 'gate',
           hook_id: normalizeHookId(active.request.hookId),
@@ -92,10 +111,19 @@ export function EntitlementModalHost() {
           ...templateTrackingIds(active.request.attribution),
         },
         {
-          studio: active.request.attribution?.studioId,
+          studio: active.request.attribution?.studioId ?? activeCtx?.studio ?? fallbackArrival?.studio,
           workType: active.request.attribution?.modality === 'video' ? 'motion' : undefined,
+          viewKey,
         },
       );
+      if (result.status === 'duplicate' && result.entryId && result.entryId !== active.request.entryId) {
+        const adoptedEntryId = result.entryId;
+        setActive(current =>
+          current && current.id === active.id
+            ? { ...current, request: { ...current.request, entryId: adoptedEntryId } }
+            : current,
+        );
+      }
     }
     return () => setEntitlementModalOpenSignal(false);
   }, [active]);

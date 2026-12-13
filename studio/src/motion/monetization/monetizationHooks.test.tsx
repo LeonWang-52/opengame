@@ -21,6 +21,8 @@ import {
   readPreviewGateFromSearch,
 } from './monetizationGateBus';
 import { MonetizationGateModal } from './MonetizationGateModal';
+import { StudioFreeGateCard } from './StudioFreeGateCard';
+import { V2RouteContext } from '../../router/V2RouteContext';
 import { trackMotion } from '../tracking';
 import { clearActiveTemplateAttribution, rememberActiveTemplateAttribution } from '../entitlementAttribution';
 import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../trackingV2';
@@ -783,6 +785,119 @@ describe('OpenGame monetization attribution & gate hooks', () => {
       closeMonetizationGate();
       resetAccountSummaryCacheForTest();
       vi.mocked(gatewayRequest).mockResolvedValue({ state: 'signed-in', plan: 'free', balance: '0.00' } as never);
+    }
+  });
+
+  it('separates StudioFreeGateCard and MonetizationGateModal dedup, reuses modal entry_id on reopen, and preserves caller entryId', async () => {
+    const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          events?: Array<{ event_name: string; properties: Record<string, unknown> }>;
+        };
+        if (Array.isArray(body.events)) sent.push(...body.events);
+        return Response.json({ ok: true });
+      }),
+    );
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+    const soundRoute = {
+      arrival: { arrivalKey: 'studio:sound', page: 'studio' as const, scene: 'audio' as const, studio: 'motion' as const, workType: 'other' as const },
+      suppressed: false,
+    };
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <V2RouteContext.Provider value={soundRoute}>
+              <StudioFreeGateCard pageName="creative_studio" studioId="sound" modality="audio" cloudCheckout={{ modality: 'audio', userPlan: 'free' }} />
+              <MonetizationGateModal />
+            </V2RouteContext.Provider>
+          </I18nProvider>,
+        );
+      });
+
+      // 1. Opening blocking MonetizationGateModal with the same free_limit_gate emits a 2nd distinct element_viewed.
+      await act(async () => {
+        openBalanceGate({ reason: 'plan_not_included', pageName: 'creative_studio', studioId: 'sound', modality: 'audio' });
+      });
+      await flushTrackingV2();
+      const viewsAfterFirstModal = sent.filter(e => e.event_name === 'element_viewed');
+      expect(viewsAfterFirstModal).toHaveLength(2);
+      const inlineEntryId = viewsAfterFirstModal[0]!.properties.entry_id as string;
+      const firstModalEntryId = viewsAfterFirstModal[1]!.properties.entry_id as string;
+      expect(firstModalEntryId).not.toBe(inlineEntryId);
+      expect(viewsAfterFirstModal[0]!.properties).toMatchObject({ page: 'studio', scene: 'audio', hook_id: 'free_limit_gate' });
+      expect(viewsAfterFirstModal[1]!.properties).toMatchObject({ page: 'studio', scene: 'audio', hook_id: 'free_limit_gate' });
+
+      // Dismiss and reopen the same self-initiated modal in the same visit:
+      // dedups to 0 extra element_viewed and reuses firstModalEntryId on pricingHref, upgrade click, and dismiss.
+      await act(async () => { closeMonetizationGate(); });
+      await act(async () => {
+        openBalanceGate({ reason: 'plan_not_included', pageName: 'creative_studio', studioId: 'sound', modality: 'audio' });
+      });
+      const cta = document.querySelector<HTMLAnchorElement>('[data-testid="monetization-gate-cta"]')!;
+      cta.addEventListener('click', event => event.preventDefault());
+      expect(new URL(cta.href).searchParams.get('entry_id')).toBe(firstModalEntryId);
+      await act(async () => { cta.click(); });
+      const closeBtn = document.querySelector<HTMLButtonElement>('.om-mg-close')!;
+      await act(async () => { closeBtn.click(); });
+      await flushTrackingV2();
+
+      expect(sent.filter(e => e.event_name === 'element_viewed')).toHaveLength(2);
+      const modalClicks = sent.filter(e => e.event_name === 'element_clicked');
+      expect(modalClicks).toHaveLength(2);
+      expect(modalClicks[0]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'audio',
+        element: 'upgrade',
+        hook_id: 'free_limit_gate',
+        entry_id: firstModalEntryId,
+      });
+      expect(modalClicks[1]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'audio',
+        element: 'dismiss',
+        hook_id: 'free_limit_gate',
+        entry_id: firstModalEntryId,
+      });
+
+      // 2. Caller-seeded entryId gets its own namespaced viewKey and is preserved end-to-end.
+      const callerEntryId = '99999999-1111-4222-8333-444444444444';
+      await act(async () => {
+        openBalanceGate({
+          reason: 'plan_not_included',
+          pageName: 'creative_studio',
+          studioId: 'sound',
+          modality: 'audio',
+          entryId: callerEntryId,
+        });
+      });
+      const seededCta = document.querySelector<HTMLAnchorElement>('[data-testid="monetization-gate-cta"]')!;
+      seededCta.addEventListener('click', event => event.preventDefault());
+      expect(new URL(seededCta.href).searchParams.get('entry_id')).toBe(callerEntryId);
+      await act(async () => { seededCta.click(); });
+      await flushTrackingV2();
+
+      const allViews = sent.filter(e => e.event_name === 'element_viewed');
+      expect(allViews).toHaveLength(3);
+      expect(allViews[2]!.properties.entry_id).toBe(callerEntryId);
+      expect(sent.filter(e => e.event_name === 'element_clicked').at(-1)!.properties.entry_id).toBe(callerEntryId);
+    } finally {
+      closeMonetizationGate();
+      resetTrackingV2ForTests();
+      vi.unstubAllGlobals();
     }
   });
 });

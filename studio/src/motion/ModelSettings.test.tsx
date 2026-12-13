@@ -526,3 +526,82 @@ it('groups and pins Official channels together, sinks setupRequired providers wi
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.om-provider-item')].find(el => el.textContent?.includes('ComfyUI'))!.click());
   expect(document.querySelector('.om-model-section')).toBeNull();
 });
+
+it('pairs SignInGuide and UpgradeGuide views and clicks on page=settings and area=entitlement_gate inside ModelSettings (OPEND-6953)', async () => {
+  const { buildBrowserTrackingRuntimeConfig } = await import('../../../shared/tracking-runtime-config.ts');
+  const { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } = await import('./trackingV2');
+  const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+  Object.defineProperty(navigator, 'doNotTrack', { configurable: true, value: '0' });
+  configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+    protocol: 'v2', env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+    posthogEnabled: true, allowlistEnabled: true,
+  }));
+  try {
+    // 1. Signed-out ModelSettings -> SignInGuide view + sign_in click both carry page='settings', area='entitlement_gate'
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/motion-api/tracking')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { events?: typeof sent };
+        if (Array.isArray(body.events)) sent.push(...body.events);
+        return Response.json({ ok: true });
+      }
+      if (String(url).endsWith('/settings/account/login')) return Response.json({ state: 'authorizing' });
+      if (/\/settings\/account(\?|$)/.test(String(url))) return Response.json({ state: 'signed-out' });
+      return Response.json({ providers: [account], models: [], defaults: {} });
+    }));
+    await mount('account');
+    await act(async () => click('Sign in with OpenDesign'));
+    await flushTrackingV2();
+
+    const signInViews = sent.filter(e => e.event_name === 'element_viewed' && e.properties.hook_id === 'settings_signin');
+    const signInClicks = sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'sign_in');
+    expect(signInViews).toHaveLength(1);
+    expect(signInViews[0]!.properties).toMatchObject({
+      page: 'settings', area: 'entitlement_gate', element: 'gate', hook_id: 'settings_signin',
+    });
+    expect(signInClicks).toHaveLength(1);
+    expect(signInClicks[0]!.properties).toMatchObject({
+      page: 'settings', area: 'entitlement_gate', element: 'sign_in', hook_id: 'settings_signin',
+      entry_id: signInViews[0]!.properties.entry_id,
+    });
+
+    // 2. Signed-in Free plan ModelSettings -> UpgradeGuide view + view_plans & manage_subscription clicks pair on page='settings', area='entitlement_gate'
+    act(() => root?.unmount());
+    root = undefined;
+    document.body.innerHTML = '';
+    sent.length = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/motion-api/tracking')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { events?: typeof sent };
+        if (Array.isArray(body.events)) sent.push(...body.events);
+        return Response.json({ ok: true });
+      }
+      if (String(url).endsWith('/settings/account/subscription')) return Response.json({ opened: true });
+      if (/\/settings\/account(\?|$)/.test(String(url))) return Response.json({ state: 'signed-in', plan: 'free' });
+      return Response.json({ providers: [{ ...account, configured: true }], models: [], defaults: {} });
+    }));
+    await mount('account');
+    await act(async () => click('Upgrade to Plus'));
+    await act(async () => click('Manage subscription'));
+    await flushTrackingV2();
+
+    const upgradeViews = sent.filter(e => e.event_name === 'element_viewed' && e.properties.hook_id === 'workspace_upgrade');
+    const upgradeClicks = sent.filter(e => e.event_name === 'element_clicked');
+    expect(upgradeViews).toHaveLength(1);
+    expect(upgradeViews[0]!.properties).toMatchObject({
+      page: 'settings', area: 'entitlement_gate', element: 'gate', hook_id: 'workspace_upgrade',
+    });
+    expect(upgradeClicks.map(e => e.properties)).toEqual([
+      expect.objectContaining({
+        page: 'settings', area: 'entitlement_gate', element: 'view_plans', hook_id: 'workspace_upgrade',
+        entry_id: upgradeViews[0]!.properties.entry_id,
+      }),
+      expect.objectContaining({
+        page: 'settings', area: 'entitlement_gate', element: 'manage_subscription', hook_id: 'workspace_upgrade',
+        entry_id: upgradeViews[0]!.properties.entry_id,
+      }),
+    ]);
+  } finally {
+    resetTrackingV2ForTests();
+    sessionStorage.clear();
+  }
+});

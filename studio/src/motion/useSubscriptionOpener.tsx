@@ -6,13 +6,15 @@ import { consumePendingAttribution, resolveSettingsAttribution, type EntryAttrib
 import { gatewayRequest } from './gatewayClient';
 import { buildCloudSubscriptionUrl } from './accountOffer';
 import { getCachedCloudDisklessMode, resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
+import type { V2Area } from '../../../tracking/v2/enums.ts';
 import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
 
 // The local service opens the subscription page in the system browser, where sign-in happened, with a fresh entry
 // and a one-time account intent. When no browser could be launched, Studio tries the returned link itself; the
 // request has used up the click by then, so a blocked popup leaves a link that opens it on the next click.
 export type SubscriptionAction = 'manage_subscription' | 'view_plans';
-export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attribution: EntryAttribution, cardAttributed: boolean) => void, onError: (message: string) => void, onReturn: (attribution: EntryAttribution) => void, options?: { trackCardClicks?: boolean }) {
+export type SubscriptionClickOptions = { v2Area?: V2Area };
+export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attribution: EntryAttribution, cardAttributed: boolean, clickOptions?: SubscriptionClickOptions) => void, onError: (message: string) => void, onReturn: (attribution: EntryAttribution) => void, options?: { trackCardClicks?: boolean }) {
   const { t } = useI18n(), [subscriptionUrl, setSubscriptionUrl] = useState<string>();
   const pendingCheckout = useRef<EntryAttribution | undefined>(undefined);
   const fallback = useRef<EntryAttribution | undefined>(undefined);
@@ -35,9 +37,9 @@ export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attr
     };
   }, [onReturn]);
 
-  async function openSubscription(element: SubscriptionAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string) {
+  async function openSubscription(element: SubscriptionAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string, clickOptions?: SubscriptionClickOptions) {
     const attribution = resolveSettingsAttribution(cardAttribution ?? consumePendingAttribution('subscription', 'settings_subscription', fallbackEntryId));
-    if (!cardAttribution || options?.trackCardClicks) onClick(element, attribution, Boolean(cardAttribution));
+    if (!cardAttribution || options?.trackCardClicks) onClick(element, attribution, Boolean(cardAttribution), clickOptions);
     fallback.current = attribution;
     setSubscriptionUrl(undefined);
     const cancelCheckoutReturn = markCheckoutReturn(attribution);
@@ -71,7 +73,7 @@ export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attr
       onError(t("Couldn't open your browser. Try again."));
     }
   }
-  const button = (element: 'manage_subscription' | 'view_plans', primary = false, fallbackEntryId?: string) => <Button variant="ghost" className="om-button h-auto" data-primary={primary || undefined} onClick={() => void openSubscription(element, undefined, fallbackEntryId)}>
+  const button = (element: 'manage_subscription' | 'view_plans', primary = false, fallbackEntryId?: string, clickOptions?: SubscriptionClickOptions) => <Button variant="ghost" className="om-button h-auto" data-primary={primary || undefined} onClick={() => void openSubscription(element, undefined, fallbackEntryId, clickOptions)}>
     {element === 'view_plans' && <RemixIcon name="sparkling-line" size={16} />}{t(element === 'view_plans' ? 'Upgrade to Plus' : 'Manage subscription')}<RemixIcon name="external-link-line" size={15} /></Button>;
   const link = subscriptionUrl && <a className="om-button" data-primary href={subscriptionUrl} target="_blank" rel="noreferrer" onClick={() => { if (fallback.current) markCheckoutReturn(fallback.current); setSubscriptionUrl(undefined); }}>{t('Continue in browser')}<RemixIcon name="external-link-line" size={15} /></a>;
   return { button, link, openSubscription };

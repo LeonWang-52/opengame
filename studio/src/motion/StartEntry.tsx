@@ -12,6 +12,7 @@ import { newTrackingId } from './reporting';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import styles from './StartEntry.module.css';
 
 /**
@@ -35,6 +36,7 @@ export function resetStartEntrySession() { countedEntryId = undefined; ownedEntr
 
 export function StartEntry({ account, trackingPage, openAccount }: { account: AccountSummary; trackingPage: CreativePage; openAccount: () => void }) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -117,7 +119,8 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
       interaction_method: interactionMethod,
     });
     trackV2ElementClicked({
-      page: mapCreativePageToV2Page(trackingPage),
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: 'header',
       element: 'start_entry',
       hook_id: 'header_signin',

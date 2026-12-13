@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react';
+import { act, createElement, memo, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TRACKING_RUNTIME_CONFIG_ELEMENT_ID,
@@ -15,6 +16,7 @@ import {
   configureTrackingV2,
   flushTrackingV2,
   getOrCreateV2DeviceId,
+  getV2ActivePageContext,
   getV2VisitId,
   isTrackingV2Active,
   isTrackingV2Protocol,
@@ -23,6 +25,7 @@ import {
   readV2LastTouch,
   resetTrackingV2ForTests,
   setTrackingV2IdentityPending,
+  syncV2ActivePageContext,
   trackV2ElementClicked,
   trackV2ElementViewed,
   trackV2ElementViewedWithEntryId,
@@ -46,8 +49,26 @@ import {
 } from './tracking';
 import { getBrowserTrackingDeviceId } from './trackingDeviceId';
 import { resetMotionTrackingIdentity, syncMotionTrackingIdentity } from './trackingIdentity';
-import { resolveV2PageArrival } from '../router/routeRegistry';
+import { resolveV2PageArrival, resolveWorkspaceRouteRedirect } from '../router/routeRegistry';
+import { V2RouteContext, useV2RouteContext, type V2RouteContextValue } from '../router/V2RouteContext';
+import { KeepAliveSlot } from '../router/KeepAliveOutlet';
 import { readWorkspacePage } from './workspacePageRouting';
+import { WorkspaceFrame, preloadAllWorkspaceSurfaces } from './WorkspaceFrame';
+import { WorkspaceChromeContext, type WorkspaceChrome } from './WorkspaceChromeContext';
+import { AppCollapsedTopBar, AppSidebar, type AppNavigationProps } from './AppSidebar';
+import { HomeTopNav } from './HomeTopNav';
+import { BlackFridayTopBanner, resetBlackFridayImpression } from './BlackFridayTopBanner';
+import { McpTemplateShowcase } from './McpTemplateShowcase';
+import { findSuperAgentMode, ModeResourceShowcase } from '../super-agent/ModeResourceShowcase';
+import { ConversationStream } from '../super-agent/ConversationStream';
+import { clearCommunityTabRequest, requestCommunityFeed } from './game/gameCommunityFeedData';
+import { GameCommunityFeed } from './game/GameCommunityFeed';
+import { resetCommunityServerForTests } from './game/gameCommunityServer';
+import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
+import { writeWorkspaceHistory } from '../utils/workspaceHistory';
+import { resetBannerDismissal } from './campaignAttribution';
+import { resetAccountSummaryCacheForTest } from './AccountSettings';
+import { gatewayRequest } from './gatewayClient';
 import { EntitlementModalHost, preloadEntitlementPromoModal } from './EntitlementModalHost';
 import { openEntitlementModal } from './entitlementModalBus';
 import { PricingEntry } from './PricingEntry';
@@ -68,9 +89,31 @@ import { GameShareGuide, openGameShareFromRemix, resetShareGuideMemoryForTests }
 import type { GameCard } from '../../../shared/game-contract';
 import type { GameSkinTemplate } from './game/gameSkins';
 
-vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string) => text, locale: 'en' }) }));
-vi.mock('./gatewayClient', () => ({ gatewayRequest: vi.fn(async () => ({})) }));
-vi.mock('./useProviderDirectory', () => ({ notifyProvidersChanged: vi.fn() }));
+vi.mock('../i18n/I18n', async importOriginal => {
+  const actual = await importOriginal<typeof import('../i18n/I18n')>();
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (text: string) => text,
+      locale: 'en' as const,
+      formatNumber: (value: number) => String(value),
+    }),
+  };
+});
+vi.mock('./gatewayClient', async importOriginal => {
+  const actual = await importOriginal<typeof import('./gatewayClient')>();
+  return {
+    ...actual,
+    gatewayRequest: vi.fn(async () => ({})),
+  };
+});
+vi.mock('./useProviderDirectory', async importOriginal => {
+  const actual = await importOriginal<typeof import('./useProviderDirectory')>();
+  return {
+    ...actual,
+    notifyProvidersChanged: vi.fn(),
+  };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1707,5 +1750,999 @@ describe('OpenDesign Tracking v2 — Frontend SDK, Cookies, Direct Replacement &
       scene: 'overview',
       arrivalKey: 'explore:model-overview:video',
     });
+  });
+});
+
+describe('OpenDesign Tracking v2 — OPEND-6953 Track 2 regressions (R1, R2, R5, R7)', () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+
+  beforeEach(() => {
+    resetAccountSummaryCacheForTest();
+    vi.mocked(gatewayRequest).mockResolvedValue({ state: 'signed-out', authMode: 'hosted' });
+    resetMotionTrackingIdentity();
+    resetMotionTrackingForTests();
+    resetTrackingV2ForTests();
+    resetBlackFridayImpression();
+    resetBannerDismissal();
+    clearCommunityTabRequest();
+    clearAllCookies();
+    localStorage.clear();
+    sessionStorage.clear();
+    setCloudFeatureOverridesForTest(null);
+    setCachedCloudDisklessMode(null);
+    document.head.querySelector(`#${TRACKING_RUNTIME_CONFIG_ELEMENT_ID}`)?.remove();
+    Object.defineProperty(navigator, 'doNotTrack', { value: '0', configurable: true });
+    window.history.replaceState({}, '', '/');
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    if (root) {
+      act(() => root!.unmount());
+      root = null;
+    }
+    host?.remove();
+    host = null;
+    resetAccountSummaryCacheForTest();
+    vi.mocked(gatewayRequest).mockResolvedValue({});
+    resetMotionTrackingIdentity();
+    resetMotionTrackingForTests();
+    resetTrackingV2ForTests();
+    resetBlackFridayImpression();
+    resetBannerDismissal();
+    clearCommunityTabRequest();
+    clearAllCookies();
+    localStorage.clear();
+    sessionStorage.clear();
+    setCloudFeatureOverridesForTest(null);
+    setCachedCloudDisklessMode(null);
+    document.head.querySelector(`#${TRACKING_RUNTIME_CONFIG_ELEMENT_ID}`)?.remove();
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function stubTrackingFetch() {
+    const batches: Array<Record<string, unknown>> = [];
+    const events: Array<{ event_name: string; studio: string; work_type: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String((input as Request)?.url ?? '');
+        if (url.includes('/motion-api/tracking') && init?.body && typeof init.body === 'string') {
+          const parsed = JSON.parse(init.body) as Record<string, unknown>;
+          batches.push(parsed);
+          const list = Array.isArray(parsed.events) ? (parsed.events as typeof events) : [];
+          events.push(...list);
+          return Response.json({ ok: true, acceptedCount: list.length });
+        }
+        return Response.json({ projects: [], sessions: [], activeId: null });
+      }),
+    );
+    return { batches, events };
+  }
+
+  it('R1: WorkspaceFrame syncs V2RouteContext and active page context before child useEffect on cold load and SPA transitions', async () => {
+    const { events } = stubTrackingFetch();
+    setCloudFeatureOverridesForTest({ gameStudio: true });
+    window.history.replaceState({}, '', '/studios/game');
+    configureTrackingV2(v2RuntimeConfig());
+
+    const observedInEffect: Array<{
+      ctxPage: string;
+      ctxScene: string | undefined;
+      activePage: string | undefined;
+      activeScene: string | undefined;
+    }> = [];
+
+    function RouteProbe() {
+      const routeCtx = useV2RouteContext();
+      useEffect(() => {
+        const active = getV2ActivePageContext();
+        observedInEffect.push({
+          ctxPage: routeCtx.page,
+          ctxScene: routeCtx.scene,
+          activePage: active.page,
+          activeScene: active.scene,
+        });
+      }, [routeCtx.page, routeCtx.scene]);
+      return createElement(
+        'div',
+        null,
+        createElement(StudioFreeGateCard, { studioId: 'game', modality: 'game', trackingPage: 'explore' }),
+        createElement(BlackFridayTopBanner, { onClose: () => {}, trackingPage: 'explore' }),
+      );
+    }
+
+    await act(async () => {
+      root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {} }, createElement(RouteProbe)));
+    });
+    await act(async () => { await Promise.resolve(); });
+    await flushTrackingV2();
+
+    expect(observedInEffect[0]).toEqual({
+      ctxPage: 'studio',
+      ctxScene: 'game',
+      activePage: 'studio',
+      activeScene: 'game',
+    });
+
+    const freeGateViews = events.filter(
+      e => e.event_name === 'element_viewed' && e.properties.area === 'entitlement_gate',
+    );
+    expect(freeGateViews).toHaveLength(1);
+    expect(freeGateViews[0]!.properties).toMatchObject({ page: 'studio', scene: 'game' });
+
+    const bannerViews = events.filter(
+      e => e.event_name === 'element_viewed' && e.properties.area === 'campaign_banner',
+    );
+    expect(bannerViews).toHaveLength(1);
+    expect(bannerViews[0]!.properties).toMatchObject({ page: 'studio', scene: 'game' });
+
+    // SPA transition to /explore/community updates V2RouteContext and active page synchronously before child useEffect.
+    await act(async () => {
+      writeWorkspaceHistory('/explore/community');
+    });
+    await act(async () => { await Promise.resolve(); });
+    await flushTrackingV2();
+
+    expect(observedInEffect[observedInEffect.length - 1]).toEqual({
+      ctxPage: 'explore',
+      ctxScene: 'community',
+      activePage: 'explore',
+      activeScene: 'community',
+    });
+  });
+
+  it('R1 + KeepAlive: inactive KeepAliveSlot freezes V2RouteContext with zero re-renders on foreign route changes and suppresses ghost views', async () => {
+    const { events } = stubTrackingFetch();
+    configureTrackingV2(v2RuntimeConfig());
+
+    let childRenders = 0;
+    const snapshots: Array<{ page: string; scene?: string; suppressed: boolean }> = [];
+
+    const FrozenChild = memo(function FrozenChild() {
+      childRenders += 1;
+      const routeCtx = useV2RouteContext();
+      snapshots.push({ page: routeCtx.page, scene: routeCtx.scene, suppressed: routeCtx.suppressed });
+      useEffect(() => {
+        if (routeCtx.suppressed) return;
+        trackV2ElementViewed(
+          { page: routeCtx.page, ...(routeCtx.scene ? { scene: routeCtx.scene } : {}), area: 'template_library', element: 'open_template' },
+          { viewKey: 'keepalive_probe' },
+        );
+      }, [routeCtx.page, routeCtx.scene, routeCtx.suppressed]);
+      return createElement('div', null, `${routeCtx.page}:${routeCtx.suppressed}`);
+    });
+
+    const visited = new Set<'explore'>(['explore']);
+    const exploreCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'explore', page: 'explore', scene: 'gallery', studio: 'none', workType: 'none' },
+      suppressed: false,
+    };
+    const gameCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+      suppressed: false,
+    };
+    const mcpCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'settings:mcp', page: 'settings', scene: 'mcp', studio: 'none', workType: 'none' },
+      suppressed: false,
+    };
+
+    const renderSlot = (active: boolean, ctx: V2RouteContextValue) =>
+      createElement(
+        V2RouteContext.Provider,
+        { value: ctx },
+        createElement(
+          KeepAliveSlot,
+          { routeId: 'explore', active, visited, className: '' },
+          createElement(FrozenChild),
+        ),
+      );
+
+    await act(async () => { root!.render(renderSlot(true, exploreCtx)); });
+    expect(childRenders).toBe(1);
+    expect(snapshots[0]).toEqual({ page: 'explore', scene: 'gallery', suppressed: false });
+
+    // Transition active -> inactive: KeepAliveFreeze may render once with frozen snapshot { page: 'explore', suppressed: true }.
+    await act(async () => { root!.render(renderSlot(false, gameCtx)); });
+    const rendersAfterHide = childRenders;
+    expect(snapshots[snapshots.length - 1]).toEqual({ page: 'explore', scene: 'gallery', suppressed: true });
+
+    // Subsequent foreign route transition while hidden MUST NOT re-render the hidden memo subtree.
+    await act(async () => { root!.render(renderSlot(false, mcpCtx)); });
+    expect(childRenders).toBe(rendersAfterHide);
+
+    // Also verify the non-Activity KeepAliveFreeze slot ('agent') freezes with zero foreign re-renders.
+    let agentRenders = 0;
+    const FrozenAgentChild = memo(function FrozenAgentChild() {
+      agentRenders += 1;
+      const routeCtx = useV2RouteContext();
+      return createElement('div', null, `${routeCtx.page}:${routeCtx.suppressed}`);
+    });
+    const agentVisited = new Set<'agent'>(['agent']);
+    const agentCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'home:agent', page: 'home', scene: 'composer', studio: 'super_agent', workType: 'none' },
+      suppressed: false,
+    };
+    const renderAgentSlot = (active: boolean, ctx: V2RouteContextValue) =>
+      createElement(
+        V2RouteContext.Provider,
+        { value: ctx },
+        createElement(
+          KeepAliveSlot,
+          { routeId: 'agent', active, visited: agentVisited, className: '' },
+          createElement(FrozenAgentChild),
+        ),
+      );
+    await act(async () => { root!.render(renderAgentSlot(true, agentCtx)); });
+    expect(agentRenders).toBe(1);
+    await act(async () => { root!.render(renderAgentSlot(false, gameCtx)); });
+    const agentRendersAfterHide = agentRenders;
+    await act(async () => { root!.render(renderAgentSlot(false, mcpCtx)); });
+    expect(agentRenders).toBe(agentRendersAfterHide);
+
+    // Explicitly verify mount-time ghost exposures stay suppressed under V2RouteContext.suppressed === true.
+    const suppressedCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'studio:motion', page: 'studio', scene: 'video', studio: 'motion', workType: 'motion' },
+      suppressed: true,
+    };
+    const motionMode = findSuperAgentMode('motion')!;
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          { value: suppressedCtx },
+          createElement(
+            'div',
+            null,
+            createElement(ModeResourceShowcase, {
+              active: true,
+              mode: motionMode,
+              attachments: [],
+              composer: createElement('div'),
+              onToggleAttachment: () => {},
+              onApplyTemplate: () => {},
+              onPickPrompt: () => {},
+              onOpenAllResources: () => {},
+              onClose: () => {},
+            }),
+            createElement(ConversationStream, {
+              active: true,
+              chat: null,
+              requestedMode: 'game',
+              requestedDesignModule: null,
+              loading: false,
+              loadFailed: false,
+              sending: false,
+              sidebarOpen: false,
+              viewerOpen: false,
+              counts: null,
+              attachments: [],
+              agents: [],
+              selection: { engine: 'codex', model: 'default', reasoning: 'default' },
+              permissionMode: 'auto',
+              onRetryLoad: () => {},
+              onSend: async () => true,
+              onCancel: async () => {},
+              onAnswer: async () => {},
+              onOpenArtifact: () => {},
+              onOpenProject: () => {},
+              onSelectSelection: () => {},
+              onChangePermissionMode: () => {},
+              onNewChat: () => {},
+              onToggleSidebar: () => {},
+              onClearAttachments: () => {},
+              onRemoveAttachment: () => {},
+              onAddAttachments: () => {},
+              onOpenSkills: () => {},
+              onOpenMcp: () => {},
+              onOpenModelSettings: () => {},
+              onOpenAccountSettings: () => {},
+              onOpenSubscriptionSettings: () => {},
+            }),
+            createElement(McpTemplateShowcase, {
+              enabled: true,
+              brandKitEnabled: false,
+              initialCategory: 'all',
+              onCopy: async () => true,
+              openLibrary: () => {},
+              onOpenTarget: () => {},
+              onCategory: () => {},
+              onPreview: () => {},
+            }),
+            createElement(PricingEntry, { trackingPage: 'studio' }),
+          ),
+        ),
+      );
+    });
+    await flushTrackingV2();
+
+    // Only the initial active KeepAlive probe emitted an element_viewed; zero ghost views from suppressed surfaces.
+    const views = events.filter(e => e.event_name === 'element_viewed');
+    expect(views).toHaveLength(1);
+    expect(views[0]!.properties).toMatchObject({ page: 'explore', scene: 'gallery', area: 'template_library' });
+  });
+
+  it('R1 + R3: BlackFridayTopBanner emits v2 exposure after delayed activation or redirect settle and never rotates entry_id under v2', async () => {
+    const { events } = stubTrackingFetch();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-15T12:00:00+08:00'));
+
+    // 1. Mount BEFORE configureTrackingV2 (v1 impressionReported flips true immediately).
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          {
+            value: {
+              arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+              suppressed: false,
+            },
+          },
+          createElement(BlackFridayTopBanner, { onClose: () => {}, trackingPage: 'explore' }),
+        ),
+      );
+    });
+    // Now activate Tracking v2: onTrackingV2Activated must still emit the banner element_viewed once.
+    await act(async () => {
+      configureTrackingV2(v2RuntimeConfig());
+    });
+    await flushTrackingV2();
+
+    const firstViews = events.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'campaign_banner');
+    expect(firstViews).toHaveLength(1);
+    expect(firstViews[0]!.properties).toMatchObject({
+      page: 'studio',
+      scene: 'game',
+      area: 'campaign_banner',
+      element: 'banner',
+      hook_id: 'campaign_cta',
+    });
+    const canonicalEntryId = firstViews[0]!.properties.entry_id as string;
+    expect(canonicalEntryId).toBeTruthy();
+
+    // 2. Click CTA twice + click Dismiss: under v2, entry_id MUST NOT rotate into an orphan.
+    const cta = host!.querySelector<HTMLAnchorElement>('a[href]')!;
+    const dismiss = host!.querySelector<HTMLButtonElement>('button[aria-label]')!;
+    expect(cta).toBeTruthy();
+    expect(dismiss).toBeTruthy();
+    await act(async () => {
+      cta.addEventListener('click', ev => ev.preventDefault());
+      cta.click();
+    });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    await act(async () => { cta.click(); });
+    await act(async () => { dismiss.click(); });
+    await flushTrackingV2();
+
+    const clicks = events.filter(e => e.event_name === 'element_clicked' && e.properties.area === 'campaign_banner');
+    expect(clicks.map(c => c.properties.element)).toEqual(['cta_primary', 'cta_primary', 'dismiss']);
+    for (const click of clicks) {
+      expect(click.properties.entry_id).toBe(canonicalEntryId);
+      expect(click.properties.page).toBe('studio');
+      expect(click.properties.scene).toBe('game');
+    }
+
+    // 3. Remounting a fresh banner in the same visit deduplicates element_viewed and adopts canonicalEntryId.
+    await act(async () => { root!.unmount(); });
+    root = createRoot(host!);
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          {
+            value: {
+              arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+              suppressed: false,
+            },
+          },
+          createElement(BlackFridayTopBanner, { onClose: () => {}, trackingPage: 'explore' }),
+        ),
+      );
+    });
+    const remountDismiss = host!.querySelector<HTMLButtonElement>('button[aria-label]')!;
+    await act(async () => { remountDismiss.click(); });
+    await flushTrackingV2();
+    expect(events.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'campaign_banner')).toHaveLength(1);
+    const allClicks = events.filter(e => e.event_name === 'element_clicked' && e.properties.area === 'campaign_banner');
+    expect(allClicks[allClicks.length - 1]!.properties.entry_id).toBe(canonicalEntryId);
+
+    // 4. Redirecting route (suppressed: true -> false) in a fresh visit emits on the landed route.
+    await act(async () => { root!.unmount(); });
+    resetTrackingV2ForTests();
+    configureTrackingV2(v2RuntimeConfig());
+    events.length = 0;
+    root = createRoot(host!);
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          { value: { arrival: null, suppressed: true } },
+          createElement(BlackFridayTopBanner, { onClose: () => {}, trackingPage: 'explore' }),
+        ),
+      );
+    });
+    await flushTrackingV2();
+    expect(events.filter(e => e.event_name === 'element_viewed')).toHaveLength(0);
+
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          {
+            value: {
+              arrival: { arrivalKey: 'explore', page: 'explore', scene: 'gallery', studio: 'none', workType: 'none' },
+              suppressed: false,
+            },
+          },
+          createElement(BlackFridayTopBanner, { onClose: () => {}, trackingPage: 'explore' }),
+        ),
+      );
+    });
+    await flushTrackingV2();
+    const landedViews = events.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'campaign_banner');
+    expect(landedViews).toHaveLength(1);
+    expect(landedViews[0]!.properties).toMatchObject({ page: 'explore', scene: 'gallery' });
+  });
+
+  it('R2: chrome surfaces inherit canonical route page, pair toggle_sidebar expand/collapse, retire library, and tag community sign-in scene', async () => {
+    const { events } = stubTrackingFetch();
+    setCloudFeatureOverridesForTest({ gameStudio: true });
+    configureTrackingV2(v2RuntimeConfig());
+
+    const gameCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+      suppressed: false,
+    };
+    const stubChrome = {
+      openAssets: () => {},
+      assetsOpen: false,
+      openAccountSettings: () => {},
+      openModelSettings: () => {},
+      openProviderSettings: () => {},
+      openSubscriptionSettings: () => {},
+    } as unknown as WorkspaceChrome;
+    const baseNavProps: AppNavigationProps = {
+      currentPage: null,
+      activeChatId: null,
+      destination: null,
+      specialty: null,
+      motionActive: false,
+      settings: null,
+      trackingPage: 'explore',
+      onNewTask: () => {},
+      onSelectChat: () => {},
+      onOpenPage: () => {},
+      onNavigate: () => {},
+      onChooseStudio: () => {},
+      openSettings: () => {},
+      openAsset: () => {},
+      onCommunity: () => {},
+      onSkill: () => {},
+    };
+
+    // 1. AppCollapsedTopBar expand + AppSidebar collapse + Library button under Game Studio V2RouteContext.
+    await act(async () => {
+      root!.render(
+        createElement(
+          WorkspaceChromeContext.Provider,
+          { value: stubChrome },
+          createElement(
+            V2RouteContext.Provider,
+            { value: gameCtx },
+            createElement(
+              'div',
+              null,
+              createElement(AppCollapsedTopBar, {
+                currentPage: null,
+                activeChatId: null,
+                destination: null,
+                specialty: null,
+                motionActive: false,
+                trackingPage: 'explore',
+                sidebarCollapsed: true,
+                onExpand: () => {},
+              }),
+              createElement(AppSidebar, { ...baseNavProps, onCollapse: () => {} }),
+            ),
+          ),
+        ),
+      );
+    });
+
+    const expandBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Open sidebar"]')!;
+    const collapseBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]')!;
+    const libraryBtn = [...host!.querySelectorAll<HTMLButtonElement>('button')].find(
+      b => b.textContent?.trim() === 'Library',
+    )!;
+    expect(expandBtn).toBeTruthy();
+    expect(collapseBtn).toBeTruthy();
+    expect(libraryBtn).toBeTruthy();
+
+    await act(async () => { expandBtn.click(); });
+    await act(async () => { collapseBtn.click(); });
+    await act(async () => { libraryBtn.click(); });
+
+    // 2. HomeTopNav with currentPage='mcp' fallback emits page: 'settings' (never 'library').
+    await act(async () => {
+      root!.render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/mcp-setup'] },
+          createElement(
+            WorkspaceChromeContext.Provider,
+            { value: stubChrome },
+            createElement(HomeTopNav, { ...baseNavProps, currentPage: 'mcp' }),
+          ),
+        ),
+      );
+    });
+    const exploreNavBtn = [...host!.querySelectorAll<HTMLButtonElement>('button')].find(
+      b => b.textContent?.trim() === 'Explore',
+    )!;
+    await act(async () => { exploreNavBtn.click(); });
+
+    // 3. McpTemplateShowcase emits page: 'settings', scene: 'mcp', studio: 'none', work_type: 'none' (zero 'library').
+    await act(async () => {
+      root!.render(
+        createElement(
+          V2RouteContext.Provider,
+          {
+            value: {
+              arrival: { arrivalKey: 'settings:mcp', page: 'settings', scene: 'mcp', studio: 'none', workType: 'none' },
+              suppressed: false,
+            },
+          },
+          createElement(McpTemplateShowcase, {
+            enabled: true,
+            brandKitEnabled: false,
+            initialCategory: 'all',
+            onCopy: async () => true,
+            openLibrary: () => {},
+            onOpenTarget: () => {},
+            onCategory: () => {},
+            onPreview: () => {},
+          }),
+        ),
+      );
+    });
+    const copyPromptBtn = [...host!.querySelectorAll<HTMLButtonElement>('button')].find(
+      b => b.textContent?.includes('Copy prompt'),
+    )!;
+    expect(copyPromptBtn).toBeTruthy();
+    await act(async () => { copyPromptBtn.click(); });
+
+    // 4. ModeResourceShowcase game_community/sign_in emits scene: 'community' with canonical page: 'studio'.
+    requestCommunityFeed();
+    const gameMode = findSuperAgentMode('game')!;
+    await act(async () => {
+      root!.render(
+        createElement(
+          WorkspaceChromeContext.Provider,
+          { value: stubChrome },
+          createElement(
+            V2RouteContext.Provider,
+            { value: gameCtx },
+            createElement(ModeResourceShowcase, {
+              active: true,
+              browseGameTemplates: true,
+              mode: gameMode,
+              attachments: [],
+              composer: createElement('div'),
+              onToggleAttachment: () => {},
+              onApplyTemplate: () => {},
+              onPickPrompt: () => {},
+              onOpenAllResources: () => {},
+              onClose: () => {},
+            }),
+          ),
+        ),
+      );
+    });
+    const likeBtn = host!.querySelector<HTMLButtonElement>('button.om-game-community-like')!;
+    expect(likeBtn).toBeTruthy();
+    await act(async () => { likeBtn.click(); });
+
+    await flushTrackingV2();
+
+    const toggleClicks = events.filter(
+      e => e.event_name === 'element_clicked' && e.properties.element === 'toggle_sidebar',
+    );
+    expect(toggleClicks).toHaveLength(2);
+    expect(toggleClicks[0]).toMatchObject({
+      studio: 'game',
+      properties: { page: 'studio', scene: 'game', area: 'workspace_rail', element: 'toggle_sidebar', option_value: 'expand' },
+    });
+    expect(toggleClicks[1]).toMatchObject({
+      studio: 'game',
+      properties: { page: 'studio', scene: 'game', area: 'workspace_rail', element: 'toggle_sidebar', option_value: 'collapse' },
+    });
+
+    const libraryClick = events.find(
+      e => e.event_name === 'element_clicked' && e.properties.option_value === 'library',
+    );
+    expect(libraryClick?.properties).toMatchObject({
+      page: 'studio',
+      scene: 'game',
+      area: 'workspace_rail',
+      element: 'nav_item',
+      nav_target: 'home',
+      option_value: 'library',
+    });
+
+    const topNavClick = events.find(
+      e => e.event_name === 'element_clicked' && e.properties.area === 'header' && e.properties.element === 'nav_item',
+    );
+    expect(topNavClick?.properties).toMatchObject({ page: 'settings', nav_target: 'explore' });
+
+    const mcpView = events.find(
+      e => e.event_name === 'element_viewed' && e.properties.area === 'mcp_connect',
+    );
+    expect(mcpView).toMatchObject({
+      studio: 'none',
+      work_type: 'none',
+      properties: { page: 'settings', scene: 'mcp', area: 'mcp_connect', element: 'open_template' },
+    });
+    const mcpCopy = events.find(
+      e => e.event_name === 'element_clicked' && e.properties.area === 'mcp_connect' && e.properties.element === 'copy_instruction',
+    );
+    expect(mcpCopy).toMatchObject({
+      studio: 'none',
+      work_type: 'none',
+      properties: { page: 'settings', scene: 'mcp', area: 'mcp_connect', element: 'copy_instruction' },
+    });
+
+    const communitySignIn = events.find(
+      e => e.event_name === 'element_clicked' && e.properties.area === 'game_community' && e.properties.element === 'sign_in',
+    );
+    expect(communitySignIn?.properties).toMatchObject({
+      page: 'studio',
+      scene: 'community',
+      area: 'game_community',
+      element: 'sign_in',
+      hook_id: 'onboarding_signin',
+    });
+
+    // Zero legacy page='library' or nav_target='library' anywhere in emitted events.
+    for (const ev of events) {
+      expect(ev.properties.page).not.toBe('library');
+      expect(ev.properties.nav_target).not.toBe('library');
+    }
+  });
+
+  it('R5: routeRegistry resolves /templates?template=foo, locale-prefixed /zh-CN/explore/community, and shared feature-gate redirects', () => {
+    // A004: /templates?template=foo with templatesPage=true resolves template_detail
+    expect(
+      resolveV2PageArrival(readWorkspacePage('?template=tpl-foo', '', '/templates'), {
+        templatesPage: true,
+        standaloneMcp: false,
+      }),
+    ).toMatchObject({
+      page: 'template_detail',
+      scene: 'templates',
+      templateId: 'tpl-foo',
+      arrivalKey: 'template_detail:tpl-foo',
+    });
+
+    // Locale-prefixed /zh-CN/explore/community matches community scene
+    expect(
+      resolveV2PageArrival(readWorkspacePage('?page=explore'), {
+        templatesPage: false,
+        standaloneMcp: false,
+        pathname: '/zh-CN/explore/community',
+      }),
+    ).toMatchObject({
+      page: 'explore',
+      scene: 'community',
+      studio: 'none',
+      workType: 'none',
+      arrivalKey: 'explore:community',
+    });
+    expect(
+      resolveV2PageArrival(readWorkspacePage('?page=explore'), {
+        templatesPage: false,
+        standaloneMcp: false,
+        pathname: '/zh-CN/explore/community/',
+      }),
+    ).toMatchObject({
+      page: 'explore',
+      scene: 'community',
+      arrivalKey: 'explore:community',
+    });
+
+    // A023: shared resolveWorkspaceRouteRedirect + redirecting=true returns null
+    const enabledFlags = {
+      modelProvidersEnabled: true,
+      localAgentsEnabled: true,
+      cloudDiskless: false,
+      brandKitEnabled: true,
+      designStudioEnabled: true,
+      workflowsEnabled: true,
+      gameStudioEnabled: true,
+    };
+    const brandKitPage = readWorkspacePage('', '', '/brand-kit');
+    expect(resolveWorkspaceRouteRedirect(brandKitPage, { ...enabledFlags, brandKitEnabled: false })).toEqual({
+      kind: 'explore',
+    });
+    expect(resolveWorkspaceRouteRedirect(brandKitPage, enabledFlags)).toBeNull();
+    expect(
+      resolveWorkspaceRouteRedirect(readWorkspacePage('', '', '/settings/providers'), {
+        ...enabledFlags,
+        modelProvidersEnabled: false,
+      }),
+    ).toEqual({ kind: 'settings', section: 'models' });
+
+    expect(
+      resolveV2PageArrival(brandKitPage, { templatesPage: false, standaloneMcp: false, redirecting: true }),
+    ).toBeNull();
+    expect(
+      resolveV2PageArrival(brandKitPage, { templatesPage: false, standaloneMcp: false, redirecting: false }),
+    ).toMatchObject({
+      page: 'settings',
+      scene: 'design',
+      arrivalKey: 'settings:brand_kit',
+    });
+  });
+
+  it('R5: WorkspaceFrame defers blocked /editor arrival, handles 0-project + project open + project switch, stamps SPA referrer_kind=internal, and skips disabled /brand-kit ghost arrival', async () => {
+    const { events } = stubTrackingFetch();
+    const origReferrer = Object.getOwnPropertyDescriptor(document, 'referrer');
+    Object.defineProperty(document, 'referrer', { value: 'https://t.co/launch-post', configurable: true });
+    try {
+      // Case A: Cold /editor blocked=true -> hydrates proj-1 -> switches to proj-2.
+      window.history.replaceState({}, '', '/editor');
+      configureTrackingV2(v2RuntimeConfig());
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: true, projectId: undefined }, createElement('div')));
+      });
+      await flushTrackingV2();
+      expect(events.filter(e => e.event_name === 'page_viewed')).toHaveLength(0);
+
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: false, projectId: 'proj-1' }, createElement('div')));
+      });
+      await flushTrackingV2();
+      let pageViews = events.filter(e => e.event_name === 'page_viewed');
+      expect(pageViews).toHaveLength(1);
+      expect(pageViews[0]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'video',
+        work_id: 'proj-1',
+        referrer_kind: 'x',
+      });
+      expect(typeof pageViews[0]!.properties.load_ms).toBe('number');
+
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: false, projectId: 'proj-2' }, createElement('div')));
+      });
+      await flushTrackingV2();
+      pageViews = events.filter(e => e.event_name === 'page_viewed');
+      expect(pageViews).toHaveLength(2);
+      expect(pageViews[1]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'video',
+        work_id: 'proj-2',
+        referrer_kind: 'internal',
+      });
+      expect(pageViews[1]!.properties.load_ms).toBeUndefined();
+
+      // Case B: Cold /editor with 0 projects (blocked true -> false with undefined projectId), then open proj-1.
+      await act(async () => { root!.unmount(); });
+      resetTrackingV2ForTests();
+      configureTrackingV2(v2RuntimeConfig());
+      events.length = 0;
+      window.history.replaceState({}, '', '/editor');
+      root = createRoot(host!);
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: true, projectId: undefined }, createElement('div')));
+      });
+      await flushTrackingV2();
+      expect(events.filter(e => e.event_name === 'page_viewed')).toHaveLength(0);
+
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: false, projectId: undefined }, createElement('div')));
+      });
+      await flushTrackingV2();
+      pageViews = events.filter(e => e.event_name === 'page_viewed');
+      expect(pageViews).toHaveLength(1);
+      expect(pageViews[0]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'video',
+        referrer_kind: 'x',
+      });
+      expect(pageViews[0]!.properties.work_id).toBeUndefined();
+
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {}, blocked: false, projectId: 'proj-1' }, createElement('div')));
+      });
+      await flushTrackingV2();
+      pageViews = events.filter(e => e.event_name === 'page_viewed');
+      expect(pageViews).toHaveLength(2);
+      expect(pageViews[1]!.properties).toMatchObject({
+        page: 'studio',
+        scene: 'video',
+        work_id: 'proj-1',
+        referrer_kind: 'internal',
+      });
+
+      // Case C: Disabled /brand-kit redirects to /explore with 0 ghost settings/design page_viewed and preserves external referrer.
+      await preloadAllWorkspaceSurfaces();
+      await act(async () => { root!.unmount(); });
+      resetTrackingV2ForTests();
+      configureTrackingV2(v2RuntimeConfig());
+      events.length = 0;
+      setCloudFeatureOverridesForTest({ brandKit: false });
+      window.history.replaceState({}, '', '/brand-kit');
+      root = createRoot(host!);
+      await act(async () => {
+        root!.render(createElement(WorkspaceFrame, { waitForSaves: async () => {} }, createElement('div')));
+      });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+      await flushTrackingV2();
+      pageViews = events.filter(e => e.event_name === 'page_viewed');
+      expect(pageViews).toHaveLength(1);
+      expect(pageViews[0]!.properties).toMatchObject({
+        page: 'explore',
+        scene: 'gallery',
+        referrer_kind: 'x',
+      });
+      expect(pageViews.some(pv => pv.properties.page === 'settings')).toBe(false);
+    } finally {
+      if (origReferrer) {
+        Object.defineProperty(document, 'referrer', origReferrer);
+      } else {
+        Object.defineProperty(document, 'referrer', { value: '', configurable: true });
+      }
+    }
+  });
+
+  it('R7: queues live-URL work_detail page_viewed during identity pending for signed-in and guest hydration, keeps click/load blocked, and never poisons arrival dedup when queue is full', async () => {
+    // 1. Signed-in hydration path
+    const { batches: signedInBatches } = stubTrackingFetch();
+    configureTrackingV2(v2RuntimeConfig());
+    setTrackingV2IdentityPending(true);
+
+    expect(
+      trackV2PageViewed(
+        { page: 'work_detail', scene: 'game', work_id: 'g1' },
+        { studio: 'game', workType: 'game', arrivalKey: 'work_detail:game:g1' },
+      ),
+    ).toBe('queued');
+    expect(
+      trackV2ElementClicked({ page: 'work_detail', area: 'header', element: 'share', work_id: 'g1' }),
+    ).toBe('disabled');
+    expect(
+      trackV2WorkLoadFinished({
+        load_id: 'load_r7_1',
+        work_id: 'g1',
+        load_scene: 'studio_preview',
+        outcome: 'success',
+        duration_ms: 88,
+      }),
+    ).toBe('disabled');
+    expect(await flushTrackingV2()).toBe('empty');
+    expect(signedInBatches).toHaveLength(0);
+
+    syncMotionTrackingIdentity({ signedIn: true, userId: 'acct_r7', workspaceId: 'ws_r7' });
+    await flushTrackingV2();
+    expect(signedInBatches).toHaveLength(1);
+    expect(signedInBatches[0]).toMatchObject({
+      expected_authenticated: true,
+      expected_account_id: 'acct_r7',
+      expected_workspace_id: 'ws_r7',
+    });
+    const signedInEvents = signedInBatches[0]!.events as Array<{ event_name: string; properties: Record<string, unknown> }>;
+    expect(signedInEvents).toHaveLength(1);
+    expect(signedInEvents[0]).toMatchObject({
+      event_name: 'page_viewed',
+      properties: { page: 'work_detail', scene: 'game', work_id: 'g1' },
+    });
+
+    // 2. Guest hydration path
+    resetMotionTrackingIdentity();
+    resetTrackingV2ForTests();
+    const { batches: guestBatches } = stubTrackingFetch();
+    configureTrackingV2(v2RuntimeConfig());
+    setTrackingV2IdentityPending(true);
+
+    expect(
+      trackV2PageViewed(
+        { page: 'work_detail', scene: 'game', work_id: 'g2' },
+        { studio: 'game', workType: 'game', arrivalKey: 'work_detail:game:g2' },
+      ),
+    ).toBe('queued');
+    expect(await flushTrackingV2()).toBe('empty');
+
+    syncMotionTrackingIdentity({ signedIn: false });
+    await flushTrackingV2();
+    expect(guestBatches).toHaveLength(1);
+    expect(guestBatches[0]).toMatchObject({ expected_authenticated: false });
+    const guestEvents = guestBatches[0]!.events as Array<{ event_name: string; properties: Record<string, unknown> }>;
+    expect(guestEvents).toHaveLength(1);
+    expect(guestEvents[0]).toMatchObject({
+      event_name: 'page_viewed',
+      properties: { page: 'work_detail', scene: 'game', work_id: 'g2' },
+    });
+
+    // 3. Queue-full rejection MUST NOT poison lastPageArrivalKey.
+    resetMotionTrackingIdentity();
+    resetTrackingV2ForTests();
+    const { events: retryEvents } = stubTrackingFetch();
+    configureTrackingV2(v2RuntimeConfig());
+    setTrackingV2IdentityPending(true);
+    for (let i = 0; i < 64; i += 1) {
+      expect(trackV2ElementClicked({ page: 'explore', area: 'gallery', element: 'card', position: i })).toBe('queued');
+    }
+    expect(
+      trackV2PageViewed({ page: 'explore' }, { arrivalKey: 'explore:full-retry' }),
+    ).toBe('full');
+
+    // Clear identity pending + flush queued clicks, then retry the exact same arrivalKey.
+    syncMotionTrackingIdentity({ signedIn: false });
+    await flushTrackingV2();
+    expect(
+      trackV2PageViewed({ page: 'explore' }, { arrivalKey: 'explore:full-retry' }),
+    ).toBe('queued');
+    await flushTrackingV2();
+    const retriedViews = retryEvents.filter(e => e.event_name === 'page_viewed');
+    expect(retriedViews).toHaveLength(1);
+    expect(retriedViews[0]!.properties).toMatchObject({ page: 'explore' });
+  });
+
+  it('R1+R2: GameCommunityFeed uses slot V2RouteContext and suppresses ghost views on background store updates while hidden in KeepAliveSlot', async () => {
+    const { events } = stubTrackingFetch();
+    configureTrackingV2(v2RuntimeConfig());
+    resetCommunityServerForTests();
+
+    const agentVisited = new Set<'agent'>(['agent']);
+    const gameSlotCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+      suppressed: false,
+    };
+    const exploreCtx: V2RouteContextValue = {
+      arrival: { arrivalKey: 'explore', page: 'explore', scene: 'gallery', studio: 'none', workType: 'none' },
+      suppressed: false,
+    };
+
+    const renderCommunityInAgentSlot = (active: boolean, ctx: V2RouteContextValue) =>
+      createElement(
+        V2RouteContext.Provider,
+        { value: ctx },
+        createElement(
+          KeepAliveSlot,
+          { routeId: 'agent', active, visited: agentVisited, className: '' },
+          createElement(GameCommunityFeed, { items: [] }),
+        ),
+      );
+
+    // 1. Active in agent KeepAliveSlot -> emits with slot's studio/game context even if global context differs.
+    syncV2ActivePageContext({ page: 'explore', scene: 'gallery', studio: 'none', workType: 'none' });
+    await act(async () => { root!.render(renderCommunityInAgentSlot(true, gameSlotCtx)); });
+    await flushTrackingV2();
+
+    const initialCommunityViews = events.filter(
+      e => e.event_name === 'element_viewed' && e.properties.area === 'game_community',
+    );
+    expect(initialCommunityViews).toHaveLength(1);
+    expect(initialCommunityViews[0]).toMatchObject({
+      studio: 'game',
+      work_type: 'game',
+      properties: { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post' },
+    });
+
+    // 2. Hide agent KeepAliveSlot as user navigates to Explore, then trigger a background useCommunityServer() update.
+    await act(async () => { root!.render(renderCommunityInAgentSlot(false, exploreCtx)); });
+    await act(async () => { resetCommunityServerForTests(); });
+    await flushTrackingV2();
+
+    const postHideCommunityViews = events.filter(
+      e => e.event_name === 'element_viewed' && e.properties.area === 'game_community',
+    );
+    expect(postHideCommunityViews).toHaveLength(1);
   });
 });

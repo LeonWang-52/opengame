@@ -153,6 +153,7 @@ import {
   exportWorksDimension,
   parseDimensionPaginationQuery,
 } from '../services/tracking-dimensions.ts';
+import { pilotDeliveryReport } from '../services/pilot-delivery-report.ts';
 import { reconcileLostCloudTasks, resolveTurnLostTimeoutMs } from '../services/tracking-reconciliation.ts';
 import {
   LocalFsColdArchiveBackend,
@@ -3529,6 +3530,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
       'opendesign-cold-archive-v2',
   });
 
+  const isExternalPilot = (actor: CloudTrackingBridgeActor, isPilot?: boolean) =>
+    isPilot === true && actor.caller !== 'external_client'
+    && cloudTracking.isExternalProductionAccount(actor.accountId, actor.email);
+
   activeCloudBridgeTrackingHooks = {
     async onWorkCreated(actor, event) {
       await workUsableMilestones
@@ -3641,6 +3646,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             workspaceType: actor.workspaceType,
             traceId: event.traceId,
             isWorkUsableBeforeTurn,
+            pilotExternal: isExternalPilot(actor, event.isPilot),
             attachmentCount: event.attachmentCount,
             attachmentKinds: event.attachmentKinds.length > 0 ? [...event.attachmentKinds] : null,
             status: 'running',
@@ -3657,6 +3663,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const now = event.occurredAt ?? new Date();
       const safeDurationMs = Number.isFinite(event.durationMs) ? Math.max(0, Math.round(event.durationMs)) : 0;
       const startedAtFallback = new Date(now.getTime() - safeDurationMs);
+      // Business facts stay in the ledger. Never forward them to the v2 emitter.
+      const pilotExternal = isExternalPilot(actor, event.isPilot);
+      const saved = pilotExternal ? event.savedDelivery : undefined;
+      const declared = pilotExternal ? [...new Set(event.declaredKinds)].filter(
+        kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === '3d',
+      ) : [];
+      const confirmed = declared.filter(kind => saved?.kinds.includes(kind) && saved.confirmedKinds?.includes(kind));
+      const delivery = saved ? {
+        deliveryKinds: [...saved.kinds],
+        ...(confirmed.length ? { confirmedKinds: confirmed } : {}),
+        ...(saved.kinds.length ? { deliveredAt: saved.savedAt } : {}),
+      } : {};
       try {
         await db
           .insert(trackingTurnRuns)
@@ -3676,6 +3694,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
             attachmentKinds: event.attachmentKinds.length > 0 ? [...event.attachmentKinds] : null,
             status: 'settled',
             startedAt: startedAtFallback,
+            pilotExternal,
+            ...delivery,
+            ...(declared.length ? { declaredKinds: declared } : {}),
             heartbeatAt: now,
             settledAt: now,
           }))
@@ -3683,6 +3704,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
             target: trackingTurnRuns.turnId,
             set: asUpdate(trackingTurnRuns, {
               status: 'settled',
+              // Freeze all facts on the first real settlement. Watchdog loss is provisional. A replay cannot
+              // move a successful delivery past the 24h boundary or relabel it as a new job.
+              ...(declared.length ? {
+                declaredKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.declared_kinds ELSE ${trackingTurnRuns.declaredKinds} END`,
+              } : {}),
+              ...(saved ? {
+                confirmedKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.confirmed_kinds ELSE ${trackingTurnRuns.confirmedKinds} END`,
+                deliveryKinds: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.delivery_kinds ELSE ${trackingTurnRuns.deliveryKinds} END`,
+                deliveredAt: sql`CASE WHEN ${trackingTurnRuns.status} <> 'settled' THEN excluded.delivered_at ELSE ${trackingTurnRuns.deliveredAt} END`,
+              } : {}),
               heartbeatAt: now,
               settledAt: now,
               ...(event.workId ? { workId: event.workId } : {}),
@@ -5392,6 +5423,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     return null;
   };
+
+  // Read-only scope. The reporting job must never need the internal admin token.
+  app.get('/internal/tracking/pilot-delivery', async (c) => {
+    const token = config.APP_TRACKING_PILOT_REPORT_TOKEN;
+    const firstFullDay = config.APP_TRACKING_PILOT_FIRST_FULL_DAY;
+    if (!token || !firstFullDay) return c.json({ code: 'SERVICE_UNAVAILABLE' }, 503);
+    const auth = c.req.header('authorization') ?? '';
+    if (!timingSafeStringEqual(auth, `Bearer ${token}`)) return c.json({ code: 'UNAUTHORIZED' }, 401);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await pilotDeliveryReport(db, firstFullDay));
+  });
 
   app.get('/internal/tracking/dimensions/works', async (c) => {
     const denied = requireInternalTrackingAuth(c);

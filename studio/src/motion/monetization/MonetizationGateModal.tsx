@@ -20,8 +20,9 @@ import { evaluateEntitlementRefresh, readAccountPlan, readActiveTemplateAttribut
 import { peekCachedGateway } from '../gatewayCache';
 import { gatewayRequest } from '../gatewayClient';
 import { reportEntitlementModalClick, reportEntitlementModalView, reportEntitlementRefresh } from '../pageTracking';
-import { trackV2ElementClicked, trackV2ElementViewed } from '../trackingV2';
+import { trackV2ElementClicked, trackV2ElementViewedWithEntryId } from '../trackingV2';
 import { mapCreativePageToV2Page } from '../../router/routeRegistry';
+import { useV2RouteContext } from '../../router/V2RouteContext';
 import { normalizeHookId } from '../../../../tracking/v2/contract.ts';
 import { notifyProvidersChanged } from '../useProviderDirectory';
 import {
@@ -181,7 +182,14 @@ export function MonetizationGateModal() {
   const openSubscriptionSettings = useOptionalWorkspaceChrome()?.openSubscriptionSettings;
   const { account, refresh } = useAccountSummary({ eager: false });
   const campaign = useBlackFridayActive();
-  const entryId = useMemo(() => gate?.entryId ?? newCampaignEntryId(), [gate]);
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(gate?.pageName ?? 'creative_studio') });
+  const routeCtxRef = useRef(routeCtx);
+  routeCtxRef.current = routeCtx;
+  const initialEntryId = useMemo(() => gate?.entryId ?? newCampaignEntryId(), [gate]);
+  const [adoptedEntry, setAdoptedEntry] = useState<{ gate: MonetizationGateRequest; entryId: string } | null>(null);
+  const resolvedEntryId = gate && adoptedEntry?.gate === gate ? adoptedEntry.entryId : initialEntryId;
+  const resolvedEntryIdRef = useRef(resolvedEntryId);
+  resolvedEntryIdRef.current = resolvedEntryId;
   const [polling, setPolling] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -238,23 +246,34 @@ export function MonetizationGateModal() {
     pollAttemptsRef.current = 0;
 
     const hookId = gate.hookId ?? (gate.reason === 'plan_not_included' ? 'studio_free_gate' : defaultGateHookId(gate.kind));
-    reportEntitlementModalView(gate.pageName ?? 'creative_studio', hookId, {
-      ...(gate.studioId ? { studio_id: gate.studioId } : {}),
-      ...(gate.modality ? { modality: gate.modality } : {}),
-      entry_id: entryId,
-      ...yearEndFields('ye_11', { account, fallbackPlan: cachedAccountPlan(), campaign }),
-    });
-    trackV2ElementViewed(
+    const currentRoute = routeCtxRef.current;
+    const viewKey = gate.entryId
+      ? `monetization_gate_modal:${gate.kind}:${gate.entryId}`
+      : `monetization_gate_modal:${gate.kind}:${gate.reason ?? 'default'}`;
+    const v2Result = trackV2ElementViewedWithEntryId(
       {
-        page: mapCreativePageToV2Page(gate.pageName ?? 'creative_studio'),
+        page: currentRoute.page,
+        ...(currentRoute.scene ? { scene: currentRoute.scene } : {}),
         area: 'entitlement_gate',
         element: 'gate',
         hook_id: normalizeHookId(hookId),
-        entry_id: entryId,
+        entry_id: resolvedEntryIdRef.current,
         ...templateTrackingIds(),
       },
-      { studio: gate.studioId },
+      { studio: gate.studioId, viewKey },
     );
+    const effectiveEntryId =
+      v2Result.status === 'duplicate' && v2Result.entryId ? v2Result.entryId : resolvedEntryIdRef.current;
+    if (effectiveEntryId !== resolvedEntryIdRef.current) {
+      resolvedEntryIdRef.current = effectiveEntryId;
+      setAdoptedEntry({ gate, entryId: effectiveEntryId });
+    }
+    reportEntitlementModalView(gate.pageName ?? 'creative_studio', hookId, {
+      ...(gate.studioId ? { studio_id: gate.studioId } : {}),
+      ...(gate.modality ? { modality: gate.modality } : {}),
+      entry_id: effectiveEntryId,
+      ...yearEndFields('ye_11', { account, fallbackPlan: cachedAccountPlan(), campaign }),
+    });
 
     void refresh(true).then(summary => {
       if (activeGateRef.current !== gate) return;
@@ -264,7 +283,7 @@ export function MonetizationGateModal() {
         quota: quotaShare(summary?.quota),
       };
     });
-  }, [gate, campaign, entryId, refresh]);
+  }, [gate, campaign, initialEntryId, refresh]);
 
   const runOnRecovered = useCallback(async (target: MonetizationGateRequest) => {
     const scheduleClose = () => {
@@ -325,7 +344,7 @@ export function MonetizationGateModal() {
         ...(current.modality ? { modality: current.modality } : {}),
       };
       if (!fromPoll || improved) {
-        reportEntitlementRefresh(pageName, hookId, entryId, billingOk ? 'success' : 'failure', planChanged || improved, refreshExtra);
+        reportEntitlementRefresh(pageName, hookId, resolvedEntryIdRef.current, billingOk ? 'success' : 'failure', planChanged || improved, refreshExtra);
       }
       if (billingOk) {
         notifyEntitlementStateChanged();
@@ -341,7 +360,7 @@ export function MonetizationGateModal() {
       }
     } catch {
       if (!fromPoll) {
-        reportEntitlementRefresh(pageName, hookId, entryId, 'failure', false, {
+        reportEntitlementRefresh(pageName, hookId, resolvedEntryIdRef.current, 'failure', false, {
           ...(current.studioId ? { studio_id: current.studioId } : {}),
           ...(current.modality ? { modality: current.modality } : {}),
         });
@@ -350,7 +369,7 @@ export function MonetizationGateModal() {
       checkInFlightRef.current = false;
       if (!fromPoll) setChecking(false);
     }
-  }, [cloudWeb, entryId, refresh, runOnRecovered]);
+  }, [cloudWeb, refresh, runOnRecovered]);
 
   // 5s background polling after user opens checkout.
   useEffect(() => {
@@ -394,8 +413,8 @@ export function MonetizationGateModal() {
   const source = gateEntrySource(gate);
   const pageName = gate.pageName ?? 'creative_studio';
   const pricingHref = isMediaTopUp ? directAttributedBillingUrl({
-    target: 'r', entryId, touchpoint: hookId, studioId: gate.studioId, modality: gate.modality,
-  }) : campaignPricingUrl(locale, source, entryId, {
+    target: 'r', entryId: resolvedEntryId, touchpoint: hookId, studioId: gate.studioId, modality: gate.modality,
+  }) : campaignPricingUrl(locale, source, resolvedEntryId, {
     hookId,
     studioId: gate.studioId ?? 'unknown',
     modality: gate.modality ?? 'all',
@@ -423,21 +442,23 @@ export function MonetizationGateModal() {
   }
 
   function handleDismiss(method: 'close_button' | 'backdrop' | 'escape_key' = 'close_button') {
+    const activeEntryId = resolvedEntryIdRef.current;
     reportEntitlementModalClick(pageName, 'close_modal', hookId, {
       ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
       ...(gate?.modality ? { modality: gate.modality } : {}),
-      entry_id: entryId,
+      entry_id: activeEntryId,
       ...yearEndFields('ye_11', { account, fallbackPlan: cachedAccountPlan(), campaign }),
     });
     trackV2ElementClicked(
       {
-        page: mapCreativePageToV2Page(pageName),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'dismiss',
         option_value: method,
         ...templateTrackingIds(),
         hook_id: normalizeHookId(hookId),
-        entry_id: entryId,
+        entry_id: activeEntryId,
       },
       { studio: gate?.studioId },
     );
@@ -446,15 +467,17 @@ export function MonetizationGateModal() {
   }
 
   function handleOpenPricing(event: MouseEvent<HTMLAnchorElement>) {
+    const activeEntryId = resolvedEntryIdRef.current;
     const activeTpl = readActiveTemplateAttribution();
     trackV2ElementClicked(
       {
-        page: mapCreativePageToV2Page(pageName),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: isBalance && !isPlanNotIncluded && !isMediaQuota ? 'recharge' : 'upgrade',
         ...templateTrackingIds(activeTpl),
         hook_id: normalizeHookId(hookId),
-        entry_id: entryId,
+        entry_id: activeEntryId,
       },
       { studio: gate?.studioId },
     );
@@ -467,7 +490,7 @@ export function MonetizationGateModal() {
       setPolling(true);
       return;
     }
-    event.currentTarget.href = campaignPricingUrl(locale, source, entryId, {
+    event.currentTarget.href = campaignPricingUrl(locale, source, activeEntryId, {
       ...activeTpl,
       hookId,
       studioId: gate?.studioId,
@@ -475,7 +498,7 @@ export function MonetizationGateModal() {
       ...(isPlanNotIncluded ? { recommendedPlan: (requiresProPlan ? 'pro' : 'plus') as 'plus' | 'pro' } : {}),
       ...(cloudWeb ? { persistAuthContext: true } : {}),
     });
-    routeUpgradeClick(event, source, entryId, {
+    routeUpgradeClick(event, source, activeEntryId, {
       context: {
         hookId,
         studioId: gate?.studioId ?? 'unknown',
@@ -488,7 +511,7 @@ export function MonetizationGateModal() {
         ...(gate?.modality ? { modality: gate.modality } : {}),
         ...(activeTpl?.gameId ? { game_id: activeTpl.gameId } : {}),
         ...(activeTpl?.templateId ? { template_id: activeTpl.templateId } : {}),
-        entry_id: entryId,
+        entry_id: activeEntryId,
         destination,
         ...yearEndFields('ye_11', { account, fallbackPlan: cachedAccountPlan(), campaign }),
       }),
@@ -501,7 +524,7 @@ export function MonetizationGateModal() {
     reportEntitlementModalClick(pageName, 'check_balance', hookId, {
       ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
       ...(gate?.modality ? { modality: gate.modality } : {}),
-      entry_id: entryId,
+      entry_id: resolvedEntryIdRef.current,
       ...yearEndFields('ye_11', { account, fallbackPlan: cachedAccountPlan(), campaign }),
     });
     setPollTimedOut(false);

@@ -325,6 +325,12 @@ spec:
                   name: openmotion-secrets
                   key: OPENDESIGN_INTERNAL_API_TOKEN
                   optional: true
+            - name: APP_TRACKING_PILOT_REPORT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: APP_TRACKING_PILOT_REPORT_TOKEN
+                  optional: true
             - name: OPENGAME_INTERNAL_API_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -423,6 +429,12 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: APP_TRACKING_ENV
+                  optional: true
+            - name: APP_TRACKING_PILOT_FIRST_FULL_DAY
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: APP_TRACKING_PILOT_FIRST_FULL_DAY
                   optional: true
             - name: APP_TRACKING_PROD_HOSTS
               valueFrom:

@@ -658,6 +658,7 @@ describe('OpenDesign Tracking v2 — 3-bucket media generation attribution', () 
       assert.equal(JSON.stringify(captured.properties).includes('sk_live_'), false);
       assert.equal(JSON.stringify(captured.properties).includes('snowy mountain'), false);
       assert.equal(captured.properties.amount_usd, undefined);
+      assert.equal(captured.properties.$insert_id, captured.uuid);
       assert.equal(captured.properties.$geoip_disable, true);
       const flatEvent = Object.fromEntries(
         Object.entries(captured.properties).filter(([k]) => !k.startsWith('$')),
@@ -677,12 +678,15 @@ describe('OpenDesign Tracking v2 — 3-bucket media generation attribution', () 
     );
     assert.equal(capture.events[0]!.properties.work_type, 'none');
     assert.equal(capture.events[0]!.properties.studio, 'super_agent');
+    assert.equal(capture.events[0]!.properties.capability_id, undefined);
     assert.equal(capture.events[1]!.properties.work_type, 'game');
     assert.equal(capture.events[1]!.properties.work_id, 'game-42');
+    assert.equal(capture.events[1]!.properties.capability_id, 'audio_music');
     assert.equal(
       capture.events[3]!.uuid,
       deterministicV2EventId('generation_finished', 'pilot:job:job-img-1', 1),
     );
+    assert.equal(capture.events[3]!.properties.capability_id, 'text_to_image');
   });
 
   it('aligns Pilot media failure classification and forwards upstream_error_code without leaking internal codes', async () => {
@@ -861,5 +865,62 @@ describe('OpenDesign Tracking v2 — 3-bucket media generation attribution', () 
     await tracking.shutdown({ timeoutMs: 2000 });
     assert.equal(capture.events.length, 1);
     assert.equal(capture.events[0]!.properties.upstream_error_code, 'tier_limit_exceeded');
+    assert.equal(capture.events[0]!.properties.$insert_id, capture.events[0]!.uuid);
+  });
+
+  it('normalizes kebab-case and mixed-case capability_id values through trackGenerationFinished', async () => {
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking(
+      '2.2.0',
+      {
+        APP_TRACKING_ENABLED: '1',
+        APP_TRACKING_ENV: 'test',
+        APP_POSTHOG_TOKEN: ['phc', 'testtoken123456'].join('_'),
+      },
+      { posthogFetch: capture.fetchFn },
+    );
+
+    const baseActor = {
+      accountId: 'acc-cap-norm',
+      workspaceId: 'ws-cap-norm',
+      workspaceType: 'personal' as const,
+      studio: 'game' as const,
+      workType: 'game' as const,
+      surface: 'cloud_web' as const,
+    };
+
+    const cases: Array<{ id: string; modality: 'image' | '3d' | 'audio'; raw?: string; expected?: string }> = [
+      { id: 'gen-cap-1', modality: 'image', raw: 'text-to-image', expected: 'text_to_image' },
+      { id: 'gen-cap-2', modality: '3d', raw: '3d-asset', expected: '3d_asset' },
+      { id: 'gen-cap-3', modality: 'audio', raw: 'Sound-Effects', expected: 'sound_effects' },
+      { id: 'gen-cap-4', modality: 'image', raw: undefined, expected: undefined },
+    ];
+
+    for (const entry of cases) {
+      assert.equal(
+        tracking.trackGenerationFinished(baseActor, {
+          generation_id: entry.id,
+          attempt_no: 1,
+          modality: entry.modality,
+          model_id: 'model-test',
+          model_provider: 'provider-test',
+          ...(entry.raw !== undefined ? { capability_id: entry.raw } : {}),
+          billing_route: 'platform',
+          caller: 'own_agent',
+          outcome: 'success',
+          duration_ms: 500,
+        }),
+        true,
+      );
+    }
+
+    await tracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, cases.length);
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const captured = capture.events[i]!;
+      assert.equal(captured.properties.capability_id, cases[i]!.expected);
+      assert.equal(captured.properties.$insert_id, captured.uuid);
+    }
   });
 });

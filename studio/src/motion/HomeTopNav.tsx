@@ -16,6 +16,7 @@ import { reportCreativeClick } from './exploreTracking';
 import { EXTERNAL_PRODUCT_LINKS, externalProductHref } from './externalProductLinks';
 import { send, slugField } from './reporting';
 import { trackV2ElementClicked } from './trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { normalizeStudio, sanitizeSnakeEnum } from '../../../tracking/v2/contract';
 import { GitHubLink } from './GitHubLink';
 import { PricingEntry } from './PricingEntry';
@@ -148,17 +149,20 @@ export function HomeTopNav({
   const openMedia = (scene: StudioScene) => onNavigate(destination?.landing && destination.scene.modality === scene.modality
     ? mediaEditorDestination(destination.scene, destination.model)
     : mediaEditorDestination(scene));
+  const routeCtx = useV2RouteContext({
+    page: currentPage === 'explore' ? 'explore' : currentPage === 'agent' ? 'chat' : currentPage === 'mcp' ? 'settings' : 'studio',
+  });
   // Same events as the sidebar, tagged nav_layout=top so the two layouts can be compared.
   const click = (element: 'nav_explore' | 'nav_studio' | 'nav_media' | 'nav_mcp' | 'nav_more', navTarget: string, inOverflow = false, studioId?: string) => {
     send('ui_click', { page_name: trackingPage, area: 'creative_nav', element, nav_layout: 'top', in_overflow: inOverflow, ...slugField('nav_target', navTarget), ...slugField('studio_id', studioId) });
-    const v2Page = currentPage === 'explore' ? 'explore' : currentPage === 'agent' ? 'chat' : currentPage === 'mcp' ? 'library' : 'studio';
     trackV2ElementClicked({
-      page: v2Page,
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: 'header',
       element: 'nav_item',
       option_value: sanitizeSnakeEnum(navTarget) ?? 'other',
       nav_target: sanitizeSnakeEnum(navTarget) ?? 'other',
-    }, { studio: normalizeStudio(studioId ?? activeStudioContext ?? 'none') });
+    }, { studio: normalizeStudio(studioId ?? activeStudioContext ?? routeCtx.studio) });
   };
   const chooseStudio = (studio: CreativeStudio, inOverflow = false) => {
     click('nav_studio', studio.id, inOverflow, studio.id);

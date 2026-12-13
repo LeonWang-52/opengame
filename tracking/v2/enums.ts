@@ -175,6 +175,7 @@ export const V2_PAGES = [
   'pricing',
   'account',
   'settings',
+  /** @deprecated Retained in V2_PAGES for schema-lock and rolling-deploy compatibility; do not emit in new code. */
   'library',
 ] as const;
 export type V2Page = (typeof V2_PAGES)[number];

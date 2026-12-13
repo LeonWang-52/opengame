@@ -1,5 +1,5 @@
 import type { CreativePage } from '../motion/exploreTracking';
-import type { WorkspacePage } from '../motion/workspacePageRouting';
+import type { SettingsSection, WorkspacePage } from '../motion/workspacePageRouting';
 import type { V2Page, V2PageScene, V2Studio, V2WorkType } from '../../../tracking/v2/enums.ts';
 import { normalizeStudio, normalizeWorkType, sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
 
@@ -29,7 +29,57 @@ export type WorkspaceRouteMatchContext = {
   templatesPage: boolean;
   standaloneMcp: boolean;
   pathname?: string;
+  redirecting?: boolean;
 };
+
+export interface WorkspaceRouteRedirectFlags {
+  readonly modelProvidersEnabled: boolean;
+  readonly localAgentsEnabled: boolean;
+  readonly cloudDiskless: boolean;
+  readonly brandKitEnabled: boolean;
+  readonly designStudioEnabled: boolean;
+  readonly workflowsEnabled: boolean;
+  readonly gameStudioEnabled: boolean;
+  /** True when a dynamic `/create/:scene` path awaits catalog hydration before settling. */
+  readonly pendingCreateSceneUnsettled?: boolean;
+}
+
+export type WorkspaceRouteRedirectTarget =
+  | { readonly kind: 'settings'; readonly section: SettingsSection }
+  | { readonly kind: 'explore' }
+  | { readonly kind: 'pending' };
+
+/**
+ * Pure cross-route feature-gate redirect resolver shared by `WorkspaceFrame` and
+ * `resolveV2PageArrival()`. In-page query cleanup (such as `/sound?tab=sfx`) stays
+ * separate because the user remains on the same route.
+ */
+export function resolveWorkspaceRouteRedirect(
+  page: WorkspacePage,
+  flags: WorkspaceRouteRedirectFlags,
+): WorkspaceRouteRedirectTarget | null {
+  if (flags.pendingCreateSceneUnsettled) {
+    return { kind: 'pending' };
+  }
+  if (
+    (page.settings === 'providers' && !flags.modelProvidersEnabled)
+    || (page.settings === 'local' && !flags.localAgentsEnabled)
+    || (page.settings === 'privacy' && flags.cloudDiskless)
+  ) {
+    const fallbackSection: SettingsSection =
+      page.settings === 'privacy' ? 'general' : flags.modelProvidersEnabled ? 'providers' : 'models';
+    return { kind: 'settings', section: fallbackSection };
+  }
+  if (
+    (page.settings === 'brand-kit' && !flags.brandKitEnabled)
+    || (page.designScene && !flags.designStudioEnabled)
+    || ((page.scenarioHub || page.scenario || page.specialty?.id === 'ads' || page.studio?.studio.id === 'ads') && !flags.workflowsEnabled)
+    || ((page.specialty?.id === 'game' || page.studio?.studio.id === 'game' || page.modelHub === 'fable-5-2') && !flags.gameStudioEnabled)
+  ) {
+    return { kind: 'explore' };
+  }
+  return null;
+}
 
 export type WorkspaceRouteDefinition = {
   id: WorkspaceRouteId;
@@ -292,6 +342,9 @@ export interface V2RouteArrivalDescriptor {
 
 /**
  * Maps any legacy `CreativePage` identifier to the closed Tracking v2 `V2Page` enum.
+ *
+ * @deprecated Prefer `useV2RouteContext()` or `resolveV2PageArrival()` for runtime callers.
+ * Retained as a fallback for isolated component tests and legacy call sites.
  */
 export function mapCreativePageToV2Page(creativePage: string | undefined): V2Page {
   switch (creativePage) {
@@ -332,10 +385,10 @@ export function resolveV2PageArrival(
   context: WorkspaceRouteMatchContext,
   projectId?: string,
 ): V2RouteArrivalDescriptor | null {
-  if (page.notFound) return null;
+  if (page.notFound || context.redirecting) return null;
 
-  // Standalone template detail route (without library wrapper)
-  if (page.template && !context.templatesPage) {
+  // Template detail route (both `/templates?template=<id>` and standalone `?template=<id>` URLs)
+  if (page.template) {
     const templateId = sanitizeV2EntityId(page.template);
     if (templateId) {
       return {
@@ -352,7 +405,7 @@ export function resolveV2PageArrival(
   const route = resolveActiveWorkspaceRoute(page, context);
   switch (route.id) {
     case 'explore':
-      if (context.pathname?.startsWith('/explore/community')) {
+      if (/(?:^|\/)explore\/community(?:\/|$)/.test(context.pathname ?? '')) {
         return {
           arrivalKey: 'explore:community',
           page: 'explore',

@@ -8,6 +8,7 @@ import { studioEvents } from '../../../tracking/events.ts';
 import { validProperties } from '../../../tracking/core.ts';
 import { BLACK_FRIDAY_ENDS_AT } from './campaignAttribution';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { V2RouteContext } from '../router/V2RouteContext';
 import { SidebarUpgradeCard } from './SidebarUpgradeCard';
 import { trackMotion } from './tracking';
 
@@ -199,4 +200,27 @@ it('opens Pricing in a new tab under Cloud Web in both expanded and collapsed st
   const collapsedLink = container.querySelector('section[data-collapsed="true"] a') as HTMLAnchorElement | null;
   expect(collapsedLink?.getAttribute('target')).toBe('_blank');
   expect(collapsedLink?.getAttribute('rel')).toBe('noopener noreferrer');
+});
+
+it('suppresses ghost exposure on redirecting routes while V2RouteContext is suppressed', async () => {
+  await render(
+    <V2RouteContext.Provider value={{ arrival: null, suppressed: true }}>
+      <SidebarUpgradeCard trackingPage="explore" />
+    </V2RouteContext.Provider>,
+  );
+
+  expect(vi.mocked(trackMotion).mock.calls.filter(([name]) => name === 'surface_view')).toHaveLength(0);
+
+  await render(
+    <V2RouteContext.Provider
+      value={{
+        arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+        suppressed: false,
+      }}
+    >
+      <SidebarUpgradeCard trackingPage="skills" />
+    </V2RouteContext.Provider>,
+  );
+
+  expect(vi.mocked(trackMotion).mock.calls.filter(([name]) => name === 'surface_view')).toHaveLength(1);
 });

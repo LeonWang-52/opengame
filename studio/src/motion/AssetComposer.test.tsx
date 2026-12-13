@@ -13,6 +13,9 @@ import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
 import { resetAccountSummaryCacheForTest } from './AccountSettings';
 import { clearGuestStudioAutoSubmit, clearPersistedStudioDraft, hasPendingGuestStudioAutoSubmit, readPersistedStudioDrafts } from './authRecoveryStore';
 import { subscribeEntitlementModal } from './entitlementModalBus';
+import { V2RouteContext } from '../router/V2RouteContext';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from './trackingV2';
 import type { Model, ProviderState } from '../../../shared/gateway';
 import { defaultCapabilities, type CapabilityDefinition } from '../../../shared/capability-registry';
 const { generate, loadGateway, gatewayRequest, chrome, translate } = vi.hoisted(() => ({
@@ -3925,5 +3928,114 @@ it('passes requiredPlan=pro when a Plus user clicks a Pro/Max-locked Seedream 5.
     closeMonetizationGate();
     setCachedCloudDisklessMode(null);
     resetAccountSummaryCacheForTest();
+  }
+});
+
+it('reads canonical { page, scene } from V2RouteContext and suppresses sign-in gate exposure when hidden', async () => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const { useMediaCatalog } = await import('./useMediaCatalog');
+  const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (init?.body && typeof init.body === 'string') {
+        const parsed = JSON.parse(init.body) as { events?: typeof sent };
+        if (parsed.events) sent.push(...parsed.events);
+      }
+      return Response.json({ ok: true, acceptedCount: 1 });
+    }),
+  );
+  resetTrackingV2ForTests();
+  configureTrackingV2(
+    buildBrowserTrackingRuntimeConfig({
+      posthogEnabled: true,
+      allowlistEnabled: true,
+      protocol: 'v2',
+      env: 'test',
+      surface: 'cloud_web',
+      appVersion: '2.0.0',
+      appCommit: '1234567',
+    }),
+  );
+  loadGateway.mockResolvedValue({
+    models: [],
+    status: {
+      routes: {},
+      providers: [
+        { id: 'opendesign', label: 'OpenDesign Cloud', available: false, configured: false },
+        { id: 'account', label: 'OpenDesign', available: false },
+      ],
+    },
+  });
+  function Harness({ suppressed }: { suppressed: boolean }) {
+    const catalog = useMediaCatalog(true, true);
+    const [draft, setDraft] = useState<AssetDraft>({
+      modality: 'image',
+      prompt: 'Clean studio portrait',
+      references: [{ name: 'mug', reference: { assetId: 'asset-mug', versionId: 'v1' } }],
+    });
+    return (
+      <V2RouteContext.Provider
+        value={{
+          arrival: {
+            arrivalKey: 'studio:image',
+            page: 'studio',
+            scene: 'image',
+            studio: 'design',
+            workType: 'design',
+          },
+          suppressed,
+        }}
+      >
+        <AssetComposer
+          {...props}
+          draft={draft}
+          setDraft={setDraft}
+          studio={{
+            catalog,
+            chooseModel: vi.fn(),
+            remember: vi.fn(),
+            destination: mediaEditorDestination('remove-background'),
+          }}
+        />
+      </V2RouteContext.Provider>
+    );
+  }
+  try {
+    await act(async () => root.render(<Harness suppressed={true} />));
+    await act(async () => { await Promise.resolve(); });
+    await flushTrackingV2();
+    expect(sent.filter(e => e.event_name === 'element_viewed')).toHaveLength(0);
+
+    await act(async () => root.render(<Harness suppressed={false} />));
+    await act(async () => { await Promise.resolve(); });
+    await flushTrackingV2();
+    const views = sent.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'entitlement_gate');
+    expect(views).toHaveLength(1);
+    expect(views[0]!.properties).toMatchObject({
+      page: 'studio',
+      scene: 'image',
+      area: 'entitlement_gate',
+      element: 'gate',
+      hook_id: 'onboarding_signin',
+    });
+
+    const signInButton = container.querySelector<HTMLButtonElement>('.om-provider-setup[role="status"] button')!;
+    expect(signInButton).toBeTruthy();
+    await act(async () => signInButton.click());
+    await flushTrackingV2();
+    const clicks = sent.filter(e => e.event_name === 'element_clicked' && e.properties.area === 'entitlement_gate');
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]!.properties).toMatchObject({
+      page: 'studio',
+      scene: 'image',
+      area: 'entitlement_gate',
+      element: 'sign_in',
+      hook_id: 'onboarding_signin',
+      entry_id: views[0]!.properties.entry_id,
+    });
+  } finally {
+    resetTrackingV2ForTests();
+    vi.unstubAllGlobals();
   }
 });

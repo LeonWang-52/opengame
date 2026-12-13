@@ -91,7 +91,9 @@ import { getPrivateCacheEpoch } from '../motion/swrCache';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { useCloudDisklessMode, useIsKnownCloudGuest, usePrivateCacheEpoch } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
+import { generateRandomUuid, sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
 import { reportGameAction, reportGameClick, reportGameDetailShown, reportGamePreviewRefresh, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import { trackV2WorkLoadFinished } from '../motion/trackingV2';
 import { GameBuildWaitStage } from './GameBuildWait';
 import { useCheckoutReturnRefresh } from '../motion/entitlementAttribution';
 import { useCloudWebMode as useBuildWaitCloudWebMode } from '../motion/entitlementModalBus';
@@ -468,6 +470,8 @@ function ProjectPreviewCodeView({
   frameRef,
   iframeRef,
   onIframeLoad,
+  onFrameReady,
+  onFrameFailed,
   fitTrialFrame = false,
   loadingBrand = false,
   revealTimeoutMs,
@@ -497,6 +501,8 @@ function ProjectPreviewCodeView({
   frameRef?: RefObject<HTMLDivElement | null>;
   iframeRef?: RefObject<HTMLIFrameElement | null>;
   onIframeLoad?: () => void;
+  onFrameReady?: () => void;
+  onFrameFailed?: (reason: 'startup_failed' | 'timeout') => void;
   fitTrialFrame?: boolean;
   loadingBrand?: boolean;
   revealTimeoutMs?: number;
@@ -517,14 +523,22 @@ function ProjectPreviewCodeView({
   onRevealTimeoutRef.current = onRevealTimeout;
   const onBackgroundLoadingChangeRef = useRef(onBackgroundLoadingChange);
   onBackgroundLoadingChangeRef.current = onBackgroundLoadingChange;
+  const onFrameReadyRef = useRef(onFrameReady);
+  onFrameReadyRef.current = onFrameReady;
+  const onFrameFailedRef = useRef(onFrameFailed);
+  onFrameFailedRef.current = onFrameFailed;
+  const reportedFrameOutcomeRef = useRef<string | null>(null);
 
   const hasFrameSource = mode === 'preview' && Boolean(previewUrl || srcDoc);
   const localIframeRef = useRef<HTMLIFrameElement | null>(null);
   const effectiveIframeRef = iframeRef ?? localIframeRef;
   const iframeKey = `${frameKey}\0${sandbox}`;
   const sourceReady = useDeferredIframeSource(effectiveIframeRef, iframeKey, hasFrameSource);
-  const [startup, setStartup] = useState<{ frame: string; state: 'loading' | 'ready' | 'failed' } | null>(null);
+  const [startup, setStartup] = useState<{ frame: string; state: 'loading' | 'ready' | 'failed'; reason?: 'startup_failed' | 'timeout' } | null>(null);
   const startupState = startup?.frame === frameIdentity ? startup.state : undefined;
+  const startupFailureReason = startup?.frame === frameIdentity && startup.state === 'failed'
+    ? (startup.reason ?? 'startup_failed')
+    : undefined;
   useEffect(() => {
     if (
       !hasFrameSource
@@ -554,21 +568,49 @@ function ProjectPreviewCodeView({
         return;
       }
       const state = event.data.state;
-      if (state === 'loading' || state === 'ready' || state === 'failed') setStartup({ frame: frameIdentity, state });
+      if (state === 'loading' || state === 'ready' || state === 'failed') {
+        setStartup({
+          frame: frameIdentity,
+          state,
+          ...(state === 'failed' ? { reason: 'startup_failed' as const } : {}),
+        });
+      }
     };
     window.addEventListener('message', onStartup);
     return () => window.removeEventListener('message', onStartup);
   }, [hasFrameSource, frameIdentity, effectiveIframeRef, previewUrl]);
   useEffect(() => {
     if (startupState !== 'loading') return;
-    const timer = window.setTimeout(() => setStartup({ frame: frameIdentity, state: 'failed' }), 120_000);
+    const timer = window.setTimeout(() => setStartup({ frame: frameIdentity, state: 'failed', reason: 'timeout' }), 120_000);
     return () => window.clearTimeout(timer);
   }, [frameIdentity, startupState]);
   const frameLoaded = hasFrameSource && sourceReady && loadedFrameIdentity === frameIdentity && startupState !== 'loading' && startupState !== 'failed';
   const frameRevealTimedOut = hasFrameSource && revealedFrameIdentity === frameIdentity;
 
   useEffect(() => {
+    if (!frameLoaded) return;
+    if (reportedFrameOutcomeRef.current === frameIdentity) return;
+    // Defer one macrotask so any inline opengame:startup failure/loading postMessage
+    // queued during HTML parse (e.g. 503/404 stub) cancels this before reporting success.
+    const timer = window.setTimeout(() => {
+      if (reportedFrameOutcomeRef.current === frameIdentity) return;
+      reportedFrameOutcomeRef.current = frameIdentity;
+      onFrameReadyRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [frameLoaded, frameIdentity]);
+
+  useEffect(() => {
+    if (startupState !== 'failed' || !startupFailureReason) return;
+    if (reportedFrameOutcomeRef.current === frameIdentity) return;
+    reportedFrameOutcomeRef.current = frameIdentity;
+    onFrameFailedRef.current?.(startupFailureReason);
+  }, [startupState, startupFailureReason, frameIdentity]);
+
+  useEffect(() => {
     if (mode !== 'preview') {
+      reportedFrameOutcomeRef.current = null;
+      setStartup(null);
       setLoadedFrameIdentity(null);
       setRevealedFrameIdentity(null);
     }
@@ -856,6 +898,7 @@ function ProjectPreviewCodeView({
               <>
                 <span>{t('This game could not be loaded.')}</span>
                 <Button variant="secondary" onClick={() => {
+                  reportedFrameOutcomeRef.current = null;
                   setStartup(null);
                   setLoadedFrameIdentity(null);
                   if (onRetry) onRetry();
@@ -1839,6 +1882,131 @@ function GameProjectArtifactView({
 
   const resolvedFeedGame = trialActionRail?.game
     ?? matchCurrentFeedGame(artifact, gameFeed?.currentGame) ?? gameMeta;
+  const frameKey = `${projectId || artifact.id}:${effectiveRevision}:${previewPublication ?? ''}:${reloadKey}`;
+  const resolvedWorkId = sanitizeV2EntityId(projectId || resolvedFeedGame?.id || communityMatch?.id || bundledMatch?.id);
+  const knownGameSource = deliveryCard?.source ?? gameMeta?.source;
+  const isOwnerPreview = !isTrial && (
+    knownGameSource
+      ? knownGameSource === 'mine'
+      : Boolean(projectId && !communityMatch && !bundledMatch)
+  );
+  const loadScene: 'studio_preview' | 'gallery' = isOwnerPreview ? 'studio_preview' : 'gallery';
+  const shouldTrackPreviewLoad = (
+    mode === 'preview'
+    && !trialActionRail
+    && !isBuilding
+    && !isDraftOrFailed
+    && !nonEmbeddableExternal
+    && !privatePreviewBlocked
+    && Boolean(resolvedWorkId)
+  );
+  const hasIsolatedPreviewError = Boolean(
+    shouldTrackPreviewLoad
+    && isolatedPreview?.original === defaultPreviewUrl
+    && isolatedPreview.error,
+  );
+  const v2LoadMetaRef = useRef<{
+    workId: string | undefined;
+    loadScene: 'studio_preview' | 'gallery';
+    isOwnerView: boolean;
+  }>({
+    workId: resolvedWorkId,
+    loadScene,
+    isOwnerView: isOwnerPreview,
+  });
+  v2LoadMetaRef.current = {
+    workId: resolvedWorkId,
+    loadScene,
+    isOwnerView: isOwnerPreview,
+  };
+  const v2LoadStateRef = useRef<{
+    frameKey: string;
+    loadId: string;
+    startedAt: number;
+    settled: boolean;
+    workId: string | undefined;
+    loadScene: 'studio_preview' | 'gallery';
+    isOwnerView: boolean;
+  } | null>(null);
+  if (
+    v2LoadStateRef.current
+    && v2LoadStateRef.current.frameKey === frameKey
+    && !v2LoadStateRef.current.settled
+  ) {
+    if (resolvedWorkId) v2LoadStateRef.current.workId = resolvedWorkId;
+    v2LoadStateRef.current.loadScene = loadScene;
+    v2LoadStateRef.current.isOwnerView = isOwnerPreview;
+  }
+  const settleV2PreviewLoad = useCallback(
+    (
+      expectedFrameKey: string,
+      outcome: 'success' | 'failure' | 'cancelled',
+      failure?: { code: 'network_error' | 'timeout' | 'runtime_error'; category: 'upstream' | 'infra' | 'product' },
+    ) => {
+      const state = v2LoadStateRef.current;
+      if (!state || state.settled || state.frameKey !== expectedFrameKey || !state.workId) return;
+      state.settled = true;
+      trackV2WorkLoadFinished(
+        {
+          load_id: state.loadId,
+          work_id: state.workId,
+          load_scene: state.loadScene,
+          is_owner_view: state.isOwnerView,
+          outcome,
+          ...(outcome === 'failure' && failure
+            ? { failure_code: failure.code, failure_category: failure.category }
+            : {}),
+          duration_ms: Math.max(0, Date.now() - state.startedAt),
+        },
+        { studio: 'game', workType: 'game', traceId: state.loadId },
+      );
+    },
+    [],
+  );
+  // Key strictly on [shouldTrackPreviewLoad, frameKey] so async gameMeta hydration
+  // never tears down an active attempt or emits a spurious cancelled event mid-load.
+  useEffect(() => {
+    if (!shouldTrackPreviewLoad) {
+      v2LoadStateRef.current = null;
+      return;
+    }
+    const meta = v2LoadMetaRef.current;
+    const state = {
+      frameKey,
+      loadId: generateRandomUuid(),
+      startedAt: Date.now(),
+      settled: false,
+      workId: meta.workId,
+      loadScene: meta.loadScene,
+      isOwnerView: meta.isOwnerView,
+    };
+    v2LoadStateRef.current = state;
+    return () => {
+      if (!state.settled) {
+        state.settled = true;
+        if (state.workId) {
+          trackV2WorkLoadFinished(
+            {
+              load_id: state.loadId,
+              work_id: state.workId,
+              load_scene: state.loadScene,
+              is_owner_view: state.isOwnerView,
+              outcome: 'cancelled',
+              duration_ms: Math.max(0, Date.now() - state.startedAt),
+            },
+            { studio: 'game', workType: 'game', traceId: state.loadId },
+          );
+        }
+      }
+      if (v2LoadStateRef.current === state) {
+        v2LoadStateRef.current = null;
+      }
+    };
+  }, [shouldTrackPreviewLoad, frameKey]);
+  useEffect(() => {
+    if (!hasIsolatedPreviewError) return;
+    settleV2PreviewLoad(frameKey, 'failure', { code: 'network_error', category: 'upstream' });
+  }, [hasIsolatedPreviewError, frameKey, settleV2PreviewLoad]);
   const detailReportedIdRef = useRef<string | null>(null);
   const playReportedKeyRef = useRef<string | null>(null);
 
@@ -2057,8 +2225,6 @@ function GameProjectArtifactView({
     );
   }
 
-  const frameKey = `${projectId || artifact.id}:${effectiveRevision}:${previewPublication ?? ''}:${reloadKey}`;
-
   const posterUrl = resolvedFeedGame
     ? (coverUrl(resolvedFeedGame) ?? genreCovers[resolvedFeedGame.genre] ?? null)
     : null;
@@ -2121,6 +2287,14 @@ function GameProjectArtifactView({
           focusGameFrame();
         }
       }}
+      onFrameReady={() => settleV2PreviewLoad(frameKey, 'success')}
+      onFrameFailed={reason => settleV2PreviewLoad(
+        frameKey,
+        'failure',
+        reason === 'timeout'
+          ? { code: 'timeout', category: 'infra' }
+          : { code: 'runtime_error', category: 'product' },
+      )}
       loadingBrand
       posterUrl={posterUrl}
       awaitingSource={awaitingTrialPreview}
@@ -2146,7 +2320,7 @@ function GameProjectArtifactView({
         }
       } : undefined}
       onBackgroundLoadingChange={onBackgroundLoadingChange}
-      onRetry={cloudPreview && resolveIsolatedPreview ? onReloadPreview : undefined}
+      onRetry={onReloadPreview}
       overlay={annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
           mode="game-iframe"

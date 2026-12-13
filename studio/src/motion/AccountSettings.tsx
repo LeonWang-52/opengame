@@ -16,6 +16,7 @@ import { suppressOneTapAfterConfirmedLogout } from './googleOneTap';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { clearPrivateSwrCache, getPrivateSwrIdentity, setPrivateSwrIdentity, subscribeRemoteAccountChange } from './swrCache';
 import { resetMotionTrackingIdentity } from './trackingIdentity';
+import type { V2Area, V2Page } from '../../../tracking/v2/enums.ts';
 import { trackV2ElementViewedWithEntryId } from './trackingV2';
 import { startAccountLogin } from './accountLogin';
 export { buildLoginUrl } from './accountLogin';
@@ -284,20 +285,20 @@ function GuideOffer({ callout = false }: { callout?: boolean }) {
 }
 
 /** Sign-in benefits shown in the OpenDesign provider settings. */
-export function SignInGuide({ action, entryId, viewKey, onEntryIdResolved }: { action: ReactNode; entryId?: string; viewKey?: string; onEntryIdResolved?: (resolved: string) => void }) {
+export function SignInGuide({ action, entryId, viewKey, onEntryIdResolved, v2Page = 'account' }: { action: ReactNode; entryId?: string; viewKey?: string; onEntryIdResolved?: (resolved: string) => void; v2Page?: V2Page }) {
   const { t } = useI18n();
   const fallbackEntryIdRef = useRef<string | undefined>(undefined);
   const resolvedEntryId = entryId ?? (fallbackEntryIdRef.current ??= tracking.newTrackingId());
   useEffect(() => {
     const result = trackV2ElementViewedWithEntryId(
-      { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'settings_signin', entry_id: resolvedEntryId },
+      { page: v2Page, area: 'entitlement_gate', element: 'gate', hook_id: 'settings_signin', entry_id: resolvedEntryId },
       viewKey ? { viewKey } : undefined,
     );
     if (result.status === 'duplicate' && result.entryId && result.entryId !== resolvedEntryId) {
       onEntryIdResolved?.(result.entryId);
     }
     tracking.reportEntitlementGateView('settings', 'settings_signin');
-  }, [resolvedEntryId, viewKey, onEntryIdResolved]);
+  }, [resolvedEntryId, viewKey, onEntryIdResolved, v2Page]);
   return <section className="om-card om-plan-guide" data-guide="sign-in">
     <div className="om-plan-guide-head"><h2 className="om-title">{t('Sign in to start multimodal generation')}</h2><span className="om-badge">{t('Plus and above')}</span></div>
     <p className="om-muted" data-quiet>{t('Sign in, then upgrade to Plus to generate 3D assets, game art, SFX, voiceovers, and video right in OpenGame. No API keys to set up.')}</p>
@@ -306,7 +307,7 @@ export function SignInGuide({ action, entryId, viewKey, onEntryIdResolved }: { a
   </section>;
 }
 
-type UpgradeGuideProps = { plan: 'free' | 'go'; subscription: ReturnType<typeof useSubscriptionOpener> };
+type UpgradeGuideProps = { plan: 'free' | 'go'; subscription: ReturnType<typeof useSubscriptionOpener>; v2Page?: V2Page };
 
 const subscriptionImageModels = [
   { id: 'nano-banana-3', name: 'Nano Banana 3' },
@@ -351,14 +352,14 @@ function SubscriptionGuide({ kind, visit, children }: { kind: 'sign-in' | 'upgra
 }
 
 /** Free / Go guide shared by the account page and the OpenDesign provider: what upgrading to Plus unlocks. */
-export function UpgradeGuide({ plan, subscription }: UpgradeGuideProps) {
+export function UpgradeGuide({ plan, subscription, v2Page = 'account' }: UpgradeGuideProps) {
   const { t } = useI18n();
   const pendingEntryId = peekPendingAttribution('subscription')?.entryId;
   const [resolvedEntryId, setResolvedEntryId] = useState<string>(() => pendingEntryId ?? tracking.newTrackingId());
   const v1GateReportedRef = useRef(false);
   useEffect(() => {
     const result = trackV2ElementViewedWithEntryId(
-      { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'workspace_upgrade', entry_id: resolvedEntryId },
+      { page: v2Page, area: 'entitlement_gate', element: 'gate', hook_id: 'workspace_upgrade', entry_id: resolvedEntryId },
       pendingEntryId ? { viewKey: pendingEntryId } : undefined,
     );
     if (!pendingEntryId && result.status === 'duplicate' && result.entryId && result.entryId !== resolvedEntryId) {
@@ -368,13 +369,13 @@ export function UpgradeGuide({ plan, subscription }: UpgradeGuideProps) {
       v1GateReportedRef.current = true;
       tracking.reportEntitlementGateView('settings', 'settings_subscription');
     }
-  }, [resolvedEntryId, pendingEntryId]);
+  }, [resolvedEntryId, pendingEntryId, v2Page]);
   return <section className="om-card om-plan-guide" data-guide="upgrade">
     <div className="om-plan-guide-head"><h2 className="om-title om-plan-name">{plan === 'free' ? t('Free plan') : 'Go'}</h2><span className="om-badge">{t('Current plan')}</span></div>
     <p className="om-muted">{t('Upgrade to Plus to generate 3D assets, game art, SFX, music, and video. Pro and Max include them too.')}</p>
     <GuideCapabilities />
     <GuideOffer />
-    <div className="om-settings-actions">{subscription.button('view_plans', true, resolvedEntryId)}{subscription.button('manage_subscription', false, resolvedEntryId)}{subscription.link}</div>
+    <div className="om-settings-actions">{subscription.button('view_plans', true, resolvedEntryId, { v2Area: 'entitlement_gate' })}{subscription.button('manage_subscription', false, resolvedEntryId, { v2Area: 'entitlement_gate' })}{subscription.link}</div>
   </section>;
 }
 
@@ -969,7 +970,13 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
       );
     }
   }, [account, refresh, inGenerator]);
-  const trackAction = (element: Parameters<typeof tracking.reportSettingsClick>[1], includeProvider = false, attribution?: EntryAttribution, v2Only = false) => {
+  const trackAction = (
+    element: Parameters<typeof tracking.reportSettingsClick>[1],
+    includeProvider = false,
+    attribution?: EntryAttribution,
+    v2Only = false,
+    v2Area?: V2Area,
+  ) => {
     if (inGenerator) reportCreativeClick('creative_studio', 'asset_create', element, destinationTarget(area), attribution, { v2Only });
     else tracking.reportSettingsClick(area, element, {
       ...(includeProvider && provider ? { provider } : {}),
@@ -981,13 +988,12 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
         ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
         ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
       } : {}),
-    }, { v2Only });
+    }, { v2Only, v2Page: area === 'account' ? 'account' : 'settings', ...(v2Area ? { v2Area } : {}) });
   };
   const subscription = useSubscriptionOpener(
-    (element, attribution, cardAttributed) => trackAction(element, false, attribution, cardAttributed),
+    (element, attribution, cardAttributed, clickOptions) => trackAction(element, false, attribution, cardAttributed, clickOptions?.v2Area),
     message => showToast(message, 'error'),
     refreshBilling,
-    { trackCardClicks: true },
   );
   // Order matters: the event below triggers a plain refresh, so the billing refresh must be issued after it to win.
   useEffect(() => {
@@ -1003,7 +1009,7 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
     // The composer replaces its sign-in card when the catalog reloads. Resolve the plan first.
     if (inGenerator) void billing.then(notifyProvidersChanged);
   }, [accountState, inGenerator, refresh]);
-  async function action(name: AccountAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string) {
+  async function action(name: AccountAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string, options?: { v2Area?: V2Area }) {
     const fallbackSignInHook = accountState === 'reauth-required'
       ? 'session_expired_401'
       : inGenerator
@@ -1021,7 +1027,7 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
         ...(attribution.modality ? { modality: attribution.modality } : {}),
         ...(attribution.gameId ? { gameId: attribution.gameId } : {}) }, 'agent_media_sign_in');
     }
-    if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
+    if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution, false, options?.v2Area);
     setBusy(true);
     try {
       if (name === 'logout' && await resolvePendingCloudDisklessMode()) {
@@ -1047,9 +1053,9 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
 }
 
 /** Signed out: the multimodal sign-in guide. Otherwise the sign-in status card: browser authorization, expiry, failure, connected. */
-export function AccountStatus({ account, busy, action, showToast, renderSignIn, onOpenBrowserSignIn }: {
-  account: AccountSummary; busy: boolean; action: (name: AccountAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string) => void | Promise<void>; showToast: ShowToast;
-  renderSignIn?: () => ReactNode; onOpenBrowserSignIn?: () => void;
+export function AccountStatus({ account, busy, action, showToast, renderSignIn, onOpenBrowserSignIn, v2Page = 'account' }: {
+  account: AccountSummary; busy: boolean; action: (name: AccountAction, cardAttribution?: EntryAttribution, fallbackEntryId?: string, options?: { v2Area?: V2Area }) => void | Promise<void>; showToast: ShowToast;
+  renderSignIn?: () => ReactNode; onOpenBrowserSignIn?: () => void; v2Page?: V2Page;
 }) {
   const { t } = useI18n();
   const [linkCopied, setLinkCopied] = useState(false);
@@ -1081,7 +1087,7 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
   const signInIcon = expired || failure
     ? <RemixIcon name={retry ? 'refresh-line' : 'login-box-line'} size={17} />
     : <span className="om-opendesign-mark" aria-hidden="true" />;
-  const signIn = <Button variant="ghost" className="om-button h-auto" data-primary disabled={busy} onClick={() => void action('login', undefined, signInGuideEntryIdRef.current ?? signInGuideEntryId)}>{signInIcon}{t(retry ? 'Retry' : expired || failure ? 'Sign in again' : 'Sign in with OpenDesign')}</Button>;
+  const signIn = <Button variant="ghost" className="om-button h-auto" data-primary disabled={busy} onClick={() => void action('login', undefined, signInGuideEntryIdRef.current ?? signInGuideEntryId, showSignInGuide ? { v2Area: 'entitlement_gate' } : undefined)}>{signInIcon}{t(retry ? 'Retry' : expired || failure ? 'Sign in again' : 'Sign in with OpenDesign')}</Button>;
   // When the service cannot install the sign-in component itself, this command installs it where the service looks,
   // independent of the terminal's PATH; Retry then finds it without a restart.
   const command = failure === 'connector_unavailable' ? account.connectorInstall?.command : undefined;
@@ -1106,10 +1112,10 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
     showToast(t('Could not copy. Select and copy the text manually.'), 'error');
   }
   // The connector opens the activation page itself; the link is the fallback, and leads only when opening failed.
-  const browserLink = authUrl && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={authUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin'))}>{t('Continue in browser')}<RemixIcon name="external-link-line" size={15} /></a>;
+  const browserLink = authUrl && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={authUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin', {}, { v2Page }))}>{t('Continue in browser')}<RemixIcon name="external-link-line" size={15} /></a>;
   const copyAuthLinkButton = authUrl && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyAuthorizationUrl()}><RemixIcon name={linkCopied ? 'check-line' : 'file-copy-line'} size={15} />{t(linkCopied ? 'Sign-in link copied' : 'Copy sign-in link')}</Button>;
   const modelProvidersEnabled = useCloudFeatureEnabled('modelProviders');
-  if (showSignInGuide) return renderSignIn ? renderSignIn() : <SignInGuide action={signIn} entryId={signInGuideEntryId} viewKey={pendingSignInEntryId} onEntryIdResolved={handleSignInGuideEntryIdResolved} />;
+  if (showSignInGuide) return renderSignIn ? renderSignIn() : <SignInGuide action={signIn} entryId={signInGuideEntryId} viewKey={pendingSignInEntryId} onEntryIdResolved={handleSignInGuideEntryIdResolved} v2Page={v2Page} />;
   const signedInSubtitle = modelProvidersEnabled
     ? 'Account models and your own providers can be selected side by side.'
     : 'One account. Your models, together.';

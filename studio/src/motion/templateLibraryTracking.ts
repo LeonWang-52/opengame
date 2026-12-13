@@ -77,7 +77,7 @@ export function reportDetailAction(template: Template, element: DetailAction, vi
   send('ui_click', { ...studio, area: 'template_detail', element, ...templateId(template), ...resource(template), ...detail(view) });
 }
 export function reportGuideShown(template: Template, view: DetailView | undefined) {
-  trackV2ElementViewed({ page: 'library', area: 'template_guide', element: 'guide', ...templateId(template) }, motion);
+  trackV2ElementViewed({ page: 'template_detail', scene: 'templates', area: 'template_guide', element: 'guide', ...templateId(template) }, motion);
   send('surface_view', { ...studio, area: 'template_guide', element: 'guide', ...templateId(template), ...detail(view) });
 }
 export function reportRelatedShown(source: Template, count: number, view: DetailView | undefined) {
@@ -96,7 +96,7 @@ export function reportProjectResult(template: Template, operationId: string, att
     ...(projectId && uuid.test(projectId) ? { project_id: projectId } : {}) });
 }
 export function reportSurprise(context: ListContext, resultCount: number) {
-  trackV2ElementClicked({ page: 'library', area: 'template_discovery', element: 'surprise_me' }, motion);
+  trackV2ElementClicked({ page: 'explore', scene: 'templates', area: 'template_discovery', element: 'surprise_me' }, motion);
   send('ui_click', { ...studio, area: 'template_discovery', element: 'surprise_me', result_count: resultCount, ...list(context) });
 }
 /** Previous/next inside the detail. `template` is the one being left. */
@@ -106,7 +106,7 @@ export function reportDetailStep(template: Template | null, step: number, view: 
 export function reportDetailShown(template: Template, view: DetailView, position: number | undefined) {
   const tid = templateId(template).template_id;
   if (tid) rememberActiveTemplateAttribution({ templateId: tid });
-  trackV2ElementViewed({ page: 'library', area: 'template_detail', element: 'detail', template_id: tid, position }, motion);
+  trackV2ElementViewed({ page: 'template_detail', scene: 'templates', area: 'template_detail', element: 'detail', template_id: tid, position }, motion);
   send('surface_view', { ...studio, area: 'template_detail', element: 'detail', ...templateId(template), ...resource(template), ...detail(view),
     placement: view.placement, ...(position ? { position } : {}) });
 }
@@ -136,7 +136,7 @@ export function reportInstructionExpanded(template: Template, expanded: boolean,
 /** Only `clipboard_written` is a successful copy; showing the text for a manual copy is not. */
 export function reportCopyResult(template: Template, status: Fields<'template_instruction_copy_result'>['copy_status'], copyAttemptId: string, submit: boolean, view: ActionView | undefined, copyMethod?: CopyMethod) {
   if (status !== 'failed') {
-    trackV2ElementClicked({ page: 'library', area: 'template_detail', element: 'copy_instruction', option_value: status, ...templateId(template) }, motion);
+    trackV2ElementClicked({ page: 'template_detail', scene: 'templates', area: 'template_detail', element: 'copy_instruction', option_value: status, ...templateId(template) }, motion);
   }
   send('template_instruction_copy_result', { ...studio, host_product: 'codex', template_entry: 'editor', copy_status: status, ...(copyMethod ? { copy_method: copyMethod } : {}), copy_attempt_id: copyAttemptId, ...templateId(template), ...resource(template), ...instruction(template, submit), ...detail(view) });
 }
@@ -220,7 +220,7 @@ type ReferenceEntry = 'library_home';
 type ReferenceSource = Fields<'template_search_handoff_result'>['source_kind'];
 export function reportRecoveryAction(element: RecoveryAction, context: ListContext, entry?: ReferenceEntry, source?: ReferenceSource) {
   if (element !== 'copy_brief') {
-    trackV2ElementClicked({ page: 'library', area: 'template_discovery', element, option_value: source }, motion);
+    trackV2ElementClicked({ page: 'explore', scene: 'templates', area: 'template_discovery', element, option_value: source }, motion);
   }
   send('ui_click', { ...studio, area: 'template_discovery', element, ...(entry && { reference_entry: entry }),
     ...(source && { source_kind: source }), ...list(context) });
@@ -242,18 +242,18 @@ export function reportReferenceImport(outcome: 'success' | 'failure' | 'unknown'
   });
 }
 export function reportRecoveryShown(reason: 'no_results' | 'unsuitable' | 'catalog_empty', context: ListContext) {
-  trackV2ElementViewed({ page: 'library', area: 'template_discovery', element: 'search_recovery' }, { ...motion, viewKey: reason });
+  trackV2ElementViewed({ page: 'explore', scene: 'templates', area: 'template_discovery', element: 'search_recovery' }, { ...motion, viewKey: reason });
   send('surface_view', { ...studio, area: 'template_discovery', element: 'search_recovery', recovery_reason: reason, ...list(context) });
 }
 export function reportZeroResultSkillsShown(skillCount: number, context: ListContext) {
-  if (skillCount > 0) trackV2ElementViewed({ page: 'library', area: 'template_zero_result_skills', element: 'skill_fallback' }, motion);
+  if (skillCount > 0) trackV2ElementViewed({ page: 'explore', scene: 'templates', area: 'template_zero_result_skills', element: 'skill_fallback' }, motion);
   send('surface_view', { ...studio, area: 'template_zero_result_skills', element: 'skill_fallback', result_count: skillCount, ...list(context) });
 }
 export function reportZeroResultSkillClicked(skill: MotionSkill, position: number, context: ListContext) {
-  trackV2ElementClicked({ page: 'library', area: 'template_zero_result_skills', element: 'open_skill_fallback', option_value: sanitizeSnakeEnum(skill.id), position }, motion);
+  trackV2ElementClicked({ page: 'explore', scene: 'templates', area: 'template_zero_result_skills', element: 'open_skill_fallback', option_value: sanitizeSnakeEnum(skill.id), position }, motion);
   send('ui_click', { ...studio, area: 'template_zero_result_skills', element: 'open_skill_fallback', ...slugField('skill_id', skill.id), skill_category: skillCategoryId(skill.category), position, ...list(context) });
 }
 export function reportSearchHandoff(source: ReferenceSource, attemptId: string, status: 'clipboard_written' | 'manual_fallback', context: ListContext, entry?: ReferenceEntry, copyMethod?: CopyMethod) {
-  trackV2ElementClicked({ page: 'library', area: 'template_discovery', element: 'copy_brief', option_value: status === 'clipboard_written' ? status : 'manual_fallback_shown' }, motion);
+  trackV2ElementClicked({ page: 'explore', scene: 'templates', area: 'template_discovery', element: 'copy_brief', option_value: status === 'clipboard_written' ? status : 'manual_fallback_shown' }, motion);
   send('template_search_handoff_result', { ...studio, area: 'template_discovery', source_kind: source, handoff_attempt_id: attemptId, handoff_status: status, ...(copyMethod ? { copy_method: copyMethod } : {}), ...(entry && { reference_entry: entry }), ...list(context) });
 }

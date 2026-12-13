@@ -45,6 +45,7 @@ import { DesignModuleDeck } from './DesignModuleDeck';
 import { MotionSceneDeck, MOTION_SCENES, type MotionSceneId } from './MotionSceneDeck';
 import { reportCreativeClick } from '../motion/exploreTracking';
 import { trackV2ElementClicked, trackV2ElementViewed } from '../motion/trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { normalizeStudio, sanitizeSnakeEnum } from '../../../tracking/v2/contract';
 import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
@@ -2408,26 +2409,35 @@ export function ModeResourceShowcase({
     onFocusComposer?.();
   }
 
+  const routeCtx = useV2RouteContext({ page: 'studio', studio: normalizeStudio(mode.id) });
+
   useEffect(() => {
-    if (!active || mode.id === 'game' || mode.id === 'coding') return;
+    if (!active || mode.id === 'game' || mode.id === 'coding' || routeCtx.suppressed) return;
     trackV2ElementViewed(
-      { page: 'studio', area: 'template_library', element: 'open_template' },
-      { viewKey: `mode_resource_showcase:${mode.id}`, studio: normalizeStudio(mode.id) },
+      {
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+        area: 'template_library',
+        element: 'open_template',
+      },
+      { viewKey: `mode_resource_showcase:${mode.id}`, studio: routeCtx.studio },
     );
-  }, [active, mode.id]);
+  }, [active, mode.id, routeCtx.suppressed, routeCtx.page, routeCtx.scene, routeCtx.studio]);
 
   function renderGameNews() {
     return (
       <GameCommunityFeed
+        suppressed={!active || routeCtx.suppressed}
         signedIn={cloud ? !cloudGuest : getMotionSignedIn()}
         onRequireSignIn={() => {
           trackV2ElementClicked({
-            page: 'studio',
+            page: routeCtx.page,
+            scene: 'community',
             area: 'game_community',
             element: 'sign_in',
             hook_id: 'onboarding_signin',
             entry_id: newTrackingId(),
-          }, { studio: 'game' });
+          }, { studio: routeCtx.studio, workType: routeCtx.workType });
           void startDirectAccountSignIn('community_signin', communityChrome?.openAccountSettings);
         }}
         games={publishedGameTemplates}
@@ -2834,11 +2844,12 @@ export function ModeResourceShowcase({
                     reportGameClick('game_market', 'category_select', null, optionFilter(categoryKey));
                   } else if (mode.id !== 'game' && activeFilter !== id) {
                     trackV2ElementClicked({
-                      page: 'studio',
+                      page: routeCtx.page,
+                      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
                       area: 'template_library',
                       element: 'filter',
                       option_value: sanitizeSnakeEnum(id) ?? 'other',
-                    }, { studio: normalizeStudio(mode.id) });
+                    }, { studio: routeCtx.studio });
                   }
                   setActiveFilter(id);
                   if (mode.id === 'game' && id !== 'all') {

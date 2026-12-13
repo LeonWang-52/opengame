@@ -13,7 +13,7 @@ import type { MotionSkill, SkillParameters } from './skillCatalog';
 import type { SearchItemKind, SearchScope } from './workspaceSearchTypes';
 import { embeddedView, newTrackingId, optionId, searchKeyword, send, slugField, type Fields, modelFields } from './reporting';
 import { trackV2ElementClicked, trackV2ElementViewed, trackV2SearchFinished } from './trackingV2';
-import type { V2SearchScope } from '../../../tracking/v2/enums.ts';
+import type { V2Area, V2Page, V2SearchScope } from '../../../tracking/v2/enums.ts';
 
 function mapCommandPaletteScopeToV2(scope: SearchScope): V2SearchScope {
   switch (scope) {
@@ -35,7 +35,7 @@ const shell = (hasProject: boolean) => ({ view_id: newTrackingId(), embedded: em
 
 // ---------- Skills ----------
 const skills = { page_name: 'skills' } as const;
-const motion = { studio: 'motion', workType: 'motion' } as const;
+const skillsV2Context = { studio: 'none', workType: 'none' } as const;
 const CATEGORY = { 'Talking-head & editing': 'talking_head', 'Product promos': 'product_promos', Explainers: 'explainers', 'Product ads': 'product_ads', 'Brand & covers': 'brand_covers', 'Motion techniques': 'motion_techniques' } as const;
 export const skillCategoryId = (category: MotionSkill['category']) => CATEGORY[category];
 /** A catalogue id is sent only when it is a bounded slug; anything else is left out, never rewritten. */
@@ -46,7 +46,7 @@ export function reportSkillsPageView(hasProject: boolean) {
 }
 /** `category` null is the「All」button. */
 export function reportSkillCategory(category: MotionSkill['category'] | null, resultCount: number) {
-  trackV2ElementClicked({ page: 'library', area: 'skills_library', element: 'category_select', option_value: category ? skillCategoryId(category) : 'all' }, motion);
+  trackV2ElementClicked({ page: 'explore', scene: 'skills', area: 'skills_library', element: 'category_select', option_value: category ? skillCategoryId(category) : 'all' }, skillsV2Context);
   send('ui_click', { ...skills, area: 'skill_discovery', element: 'category_select', selected: category !== null,
     ...(category ? { skill_category: skillCategoryId(category) } : {}), result_count: resultCount });
 }
@@ -68,11 +68,11 @@ export function reportSkillSearch(searchId: string, query: string, resultCount: 
   });
 }
 export function reportSkillCardOpened(skill: MotionSkill, position: number, searchId: string | undefined, placement?: 'black_friday') {
-  trackV2ElementClicked({ page: 'library', area: 'skills_library', element: 'open_detail', option_value: sanitizeSnakeEnum(skill.id), position }, motion);
+  trackV2ElementClicked({ page: 'explore', scene: 'skills', area: 'skills_library', element: 'open_detail', option_value: sanitizeSnakeEnum(skill.id), position }, skillsV2Context);
   send('ui_click', { ...skills, area: 'skill_card', element: 'open_detail', ...skillFields(skill), position, ...(placement ? { placement } : {}), ...(searchId ? { search_id: searchId } : {}) });
 }
 export function reportSkillDetailShown(skill: MotionSkill, detailViewId: string) {
-  trackV2ElementViewed({ page: 'library', area: 'template_detail', element: 'detail' }, { ...motion, viewKey: sanitizeSnakeEnum(skill.id) });
+  trackV2ElementViewed({ page: 'explore', scene: 'skills', area: 'template_detail', element: 'detail' }, { ...skillsV2Context, viewKey: sanitizeSnakeEnum(skill.id) });
   send('surface_view', { ...skills, area: 'skill_detail', element: 'detail', ...skillFields(skill), detail_view_id: detailViewId });
 }
 export function reportSkillDetailClick(skill: MotionSkill, element: Extract<Click['element'], 'copy_instruction' | 'open_command' | 'view_source' | 'close_detail' | 'toggle_options' | 'toggle_instruction' | 'run_super_agent'>,
@@ -80,13 +80,13 @@ export function reportSkillDetailClick(skill: MotionSkill, element: Extract<Clic
   send('ui_click', { ...skills, area: 'skill_detail', element, ...skillFields(skill), ...(detailViewId ? { detail_view_id: detailViewId } : {}),
     ...(copyAttemptId ? { copy_attempt_id: copyAttemptId } : {}), ...(expanded === undefined ? {} : { expanded }) });
   if (element !== 'copy_instruction' || !copyAttemptId) {
-    trackV2ElementClicked({ page: 'library', area: 'skills_library', element, option_value: sanitizeSnakeEnum(skill.id) }, motion);
+    trackV2ElementClicked({ page: 'explore', scene: 'skills', area: 'skills_library', element, option_value: sanitizeSnakeEnum(skill.id) }, skillsV2Context);
   }
 }
 type CopyOutcome = 'clipboard_written' | 'manual_fallback_shown';
 export function reportSkillCommandCopyClicked(skill: MotionSkill, detailViewId: string | undefined, copyAttemptId: string, outcome?: CopyOutcome) {
   if (outcome) {
-    trackV2ElementClicked({ page: 'library', area: 'skills_library', element: 'copy_command', option_value: outcome }, motion);
+    trackV2ElementClicked({ page: 'explore', scene: 'skills', area: 'skills_library', element: 'copy_command', option_value: outcome }, skillsV2Context);
     return;
   }
   send('ui_click', { ...skills, area: 'skill_command', element: 'copy_command', ...skillFields(skill), copy_attempt_id: copyAttemptId,
@@ -96,7 +96,7 @@ export function reportSkillCommandCopyClicked(skill: MotionSkill, detailViewId: 
 export function reportSkillCopyResult(skill: MotionSkill, surface: 'instruction' | 'command', status: CopyOutcome,
   copyAttemptId: string, parameters: SkillParameters, detailViewId: string | undefined, copyMethod?: CopyMethod) {
   if (surface === 'command') reportSkillCommandCopyClicked(skill, detailViewId, copyAttemptId, status);
-  else trackV2ElementClicked({ page: 'library', area: 'skills_library', element: 'copy_instruction', option_value: status }, motion);
+  else trackV2ElementClicked({ page: 'explore', scene: 'skills', area: 'skills_library', element: 'copy_instruction', option_value: status }, skillsV2Context);
   if (!slug.test(skill.id)) return;
   send('skill_instruction_copy_result', { ...skills, skill_id: skill.id, skill_category: skillCategoryId(skill.category), copy_surface: surface, copy_status: status,
     ...(copyMethod ? { copy_method: copyMethod } : {}), copy_attempt_id: copyAttemptId, duration_seconds: parameters.duration, aspect_ratio: parameters.aspect,
@@ -323,11 +323,13 @@ export function reportSettingsPageView(section: SettingsSectionField, hasProject
 }
 export function reportSettingsClick(area: SettingsClickArea, element: Click['element'],
   fields: Pick<Click, 'settings_section' | 'expanded' | 'position' | 'hook_id' | 'entry_id' | 'studio_id' | 'modality' | 'game_id' | 'template_id'> & { provider?: { id: string; custom?: boolean; protocol?: string }; agent?: string } = {},
-  options?: { v2Only?: boolean },
+  options?: { v2Only?: boolean; v2Page?: V2Page; v2Area?: V2Area },
 ) {
   const { provider, agent, ...rest } = fields;
+  const v2Page: V2Page = options?.v2Page ?? (area === 'account' ? 'account' : 'settings');
+  const v2Area: V2Area = options?.v2Area ?? area;
   trackV2ElementClicked({
-    page: 'settings', area, element, position: rest.position,
+    page: v2Page, area: v2Area, element, position: rest.position,
     option_value: sanitizeSnakeEnum(rest.settings_section ?? (provider?.custom ? 'custom' : provider?.id) ?? agent),
     hook_id: normalizeHookId(rest.hook_id), entry_id: sanitizeV2EntityId(rest.entry_id),
     work_id: sanitizeV2EntityId(rest.game_id), template_id: sanitizeV2EntityId(rest.template_id),

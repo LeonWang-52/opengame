@@ -23,6 +23,7 @@ import { PromoClip, usePromoPlayback } from './EntitlementPromoMedia';
 import { createAuthPopupAttemptId, openAuthPopup } from './popupAuth';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { normalizeHookId } from '../../../tracking/v2/contract.ts';
 import './EntitlementPromoModal.css';
 
@@ -100,6 +101,7 @@ function EntitlementMarketingModal({
   onClose,
 }: EntitlementPromoModalProps) {
   const { t, locale } = useI18n();
+  const routeCtx = useV2RouteContext({ page: 'studio' });
   const toast = useToast();
   const blackFridayActive = useBlackFridayActive();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -107,7 +109,8 @@ function EntitlementMarketingModal({
   const signInCommittedRef = useRef(false);
   const activeAttemptIdRef = useRef<string | null>(null);
   const activePopupAbortRef = useRef<AbortController | null>(null);
-  const [entryId, setEntryId] = useState(() => initialEntryId ?? newCampaignEntryId());
+  const [fallbackEntryId, setFallbackEntryId] = useState(() => initialEntryId ?? newCampaignEntryId());
+  const entryId = initialEntryId ?? fallbackEntryId;
   const mountedKeyRef = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
@@ -164,12 +167,13 @@ function EntitlementMarketingModal({
       setRedirecting(false);
       return;
     }
-    const openKey = `${mode}:${hookId}:${initialEntryId ?? ''}`;
+    const openKey = `${mode}:${hookId}`;
     let nextEntry = entryId;
     if (mountedKeyRef.current !== null && mountedKeyRef.current !== openKey) {
       nextEntry = initialEntryId ?? newCampaignEntryId();
-      if (nextEntry !== entryId) setEntryId(nextEntry);
+      if (!initialEntryId && nextEntry !== fallbackEntryId) setFallbackEntryId(nextEntry);
     }
+    if (mountedKeyRef.current === openKey) return;
     mountedKeyRef.current = openKey;
     void trackMotion('surface_view', {
       page_name: 'studio',
@@ -211,7 +215,8 @@ function EntitlementMarketingModal({
     });
     trackV2ElementClicked(
       {
-        page: 'studio',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'dismiss',
         option_value: dismissMethod,
@@ -219,7 +224,7 @@ function EntitlementMarketingModal({
         entry_id: entryId,
         ...templateTrackingIds(attribution),
       },
-      { studio: attribution?.studioId },
+      { studio: attribution?.studioId ?? routeCtx.studio },
     );
     // If popup sign-in has already succeeded and is finishing its async replay, close
     // visually without firing onAuthCancel / cancelling the committed login.
@@ -246,14 +251,15 @@ function EntitlementMarketingModal({
     });
     trackV2ElementClicked(
       {
-        page: 'studio',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: isGuest ? 'sign_in' : 'upgrade',
         hook_id: normalizeHookId(hookId),
         entry_id: entryId,
         ...templateTrackingIds(attribution),
       },
-      { studio: attribution?.studioId },
+      { studio: attribution?.studioId ?? routeCtx.studio },
     );
     if (isGuest) {
       const fullPageUrl = buildLoginUrl(returnTo, { hookId, entryId });

@@ -12,6 +12,7 @@ import { templateTrackingIds } from './entitlementAttribution';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { isUltraPlanTier } from './yearEndFlagships';
 import { interactionMethod, reportYearEndClick, reportYearEndView, reportYearEndViewV2, useYearEndExposure, yearEndExposureKey, yearEndFields } from './yearEndTracking';
@@ -60,6 +61,7 @@ export function AccountAvatar({ initial, share }: { initial?: string; share: num
  */
 export function BalanceMenuItem({ balance, quota, trackingPage, openUsage }: { balance: string | null; quota?: AccountSummary['quota']; trackingPage?: CreativePage; openUsage: () => void }) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   const share = quotaShare(quota), wallet = balance === null ? null : formatBalance(balance);
   if (share === null && wallet === null) return null;
   const lowQuota = share !== null && share <= 0.25;
@@ -69,7 +71,8 @@ export function BalanceMenuItem({ balance, quota, trackingPage, openUsage }: { b
     if (trackingPage) {
       void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_balance', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
       trackV2ElementClicked({
-        page: mapCreativePageToV2Page(trackingPage),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'header',
         element: 'manage_subscription',
         nav_target: 'account',
@@ -110,13 +113,14 @@ export function YearEndAccountMenuItem({
   const [entryId, setEntryId] = useState(newCampaignEntryId);
   const shown = campaign && !isUltraPlanTier(plan);
   const lowQuota = share !== null && share <= 0.25;
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   // Touchpoint 06: the row is rendered only while the account menu is open, so each opening is one exposure.
   const yearEnd = yearEndFields('ye_06', { account: { state: 'signed-in', plan: plan ?? undefined, billingInterval }, campaign });
   const offerVariant = lowQuota ? { offer_variant: 'low_quota' as const } : {};
-  useYearEndExposure(shown && Boolean(trackingPage), yearEndExposureKey(yearEnd, lowQuota ? 'low_quota' : 'promo'), () => {
+  useYearEndExposure(shown && !routeCtx.suppressed && Boolean(trackingPage), yearEndExposureKey(yearEnd, lowQuota ? 'low_quota' : 'promo'), () => {
     if (!trackingPage) return;
     reportYearEndView(trackingPage, 'account_menu', 'upgrade', { ...yearEnd, hook_id: 'header_pricing', entry_id: entryId, ...offerVariant });
-    reportYearEndViewV2('account_menu', mapCreativePageToV2Page(trackingPage), entryId, {}, templateTrackingIds());
+    reportYearEndViewV2('account_menu', routeCtx.page, entryId, {}, templateTrackingIds());
   });
   if (!shown) return null;
   const source = productCampaignSource('header_pricing');
@@ -133,7 +137,8 @@ export function YearEndAccountMenuItem({
     else onCheckout?.(clickedId);
     if (trackingPage) {
       trackV2ElementClicked({
-        page: mapCreativePageToV2Page(trackingPage),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'user_menu',
         element: 'upgrade',
         nav_target: 'pricing',

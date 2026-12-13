@@ -133,6 +133,12 @@ export function redactColdArchiveText(
   return text;
 }
 
+/** Drop the optional Pilot hint from JSON and nested text previews, including truncated ones. */
+function redactToolPreview(raw: string): string {
+  const text = raw.replace(/\\?"output_?role\\?"\s*:\s*\\?"(?:deliverable|component)\\?"\s*,?/gi, '');
+  return redactColdArchiveText(text.split(/\\?"output_?role/i, 1)[0], MAX_TOOL_DETAIL_CHARS);
+}
+
 export class StoragePortColdArchiveBackend implements ColdArchiveStorageBackend {
   private readonly storage: Pick<StoragePort, 'putObject' | 'getObjectBuffer' | 'deleteObject' | 'listKeys'>;
 
@@ -253,8 +259,8 @@ export class TurnColdArchiveService {
         ? input.toolCalls.slice(0, 20).map((tc) => ({
             tool_name: tc.toolName,
             status: tc.status.slice(0, 32),
-            ...(tc.inputText ? { input_summary: redactColdArchiveText(tc.inputText, MAX_TOOL_DETAIL_CHARS) } : {}),
-            ...(tc.outputText ? { output_summary: redactColdArchiveText(tc.outputText, MAX_TOOL_DETAIL_CHARS) } : {}),
+            ...(tc.inputText ? { input_summary: redactToolPreview(tc.inputText) } : {}),
+            ...(tc.outputText ? { output_summary: redactToolPreview(tc.outputText) } : {}),
           }))
         : undefined;
 

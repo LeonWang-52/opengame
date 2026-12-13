@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n/I18n';
+import { V2RouteContext } from '../../router/V2RouteContext';
 import { FirstExportUpsellBar, resetFirstExportUpsellDismissal } from './FirstExportUpsellBar';
 
 const mocks = vi.hoisted(() => ({
@@ -10,7 +11,11 @@ const mocks = vi.hoisted(() => ({
   openBalanceGate: vi.fn(),
   reportEntitlementGateView: vi.fn(),
   reportEntitlementGateClick: vi.fn(),
-  trackV2ElementViewed: vi.fn(),
+  isTrackingV2Protocol: vi.fn(() => true),
+  trackV2ElementViewedWithEntryId: vi.fn((props: { entry_id?: string }) => ({
+    status: 'queued' as const,
+    entryId: props.entry_id,
+  })),
   trackV2ElementClicked: vi.fn(),
 }));
 
@@ -28,7 +33,9 @@ vi.mock('../pageTracking', () => ({
 }));
 
 vi.mock('../trackingV2', () => ({
-  trackV2ElementViewed: mocks.trackV2ElementViewed,
+  getV2ActivePageContext: () => null,
+  isTrackingV2Protocol: mocks.isTrackingV2Protocol,
+  trackV2ElementViewedWithEntryId: mocks.trackV2ElementViewedWithEntryId,
   trackV2ElementClicked: mocks.trackV2ElementClicked,
 }));
 
@@ -39,6 +46,11 @@ describe('FirstExportUpsellBar', () => {
   beforeEach(() => {
     (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
+    mocks.isTrackingV2Protocol.mockReturnValue(true);
+    mocks.trackV2ElementViewedWithEntryId.mockImplementation((props: { entry_id?: string }) => ({
+      status: 'queued' as const,
+      entryId: props.entry_id,
+    }));
     resetFirstExportUpsellDismissal();
     mocks.account = { state: 'signed-in', appUserId: 'user-a', plan: 'free', billingUnavailable: false };
     host = document.createElement('div');
@@ -62,14 +74,14 @@ describe('FirstExportUpsellBar', () => {
 
     const bar = host.querySelector('[data-testid="first-export-upsell-bar"]');
     expect(bar).not.toBeNull();
-    expect(mocks.trackV2ElementViewed).toHaveBeenCalledWith(
+    expect(mocks.trackV2ElementViewedWithEntryId).toHaveBeenCalledWith(
       expect.objectContaining({
         page: 'studio',
         area: 'entitlement_gate',
         element: 'gate',
         hook_id: 'artifact_upgrade',
       }),
-      { studio: 'motion' },
+      { studio: 'motion', viewKey: 'first_export_upsell_bar:motion' },
     );
 
     const upgradeBtn = Array.from(bar!.querySelectorAll('button')).find(b => /Upgrade to Plus/i.test(b.textContent ?? ''));
@@ -105,7 +117,7 @@ describe('FirstExportUpsellBar', () => {
     });
 
     expect(host.querySelector('[data-testid="first-export-upsell-bar"]')).toBeNull();
-    expect(mocks.trackV2ElementViewed).not.toHaveBeenCalled();
+    expect(mocks.trackV2ElementViewedWithEntryId).not.toHaveBeenCalled();
   });
 
   it('dismisses permanently once closed and tracks V2 dismiss', async () => {
@@ -175,5 +187,59 @@ describe('FirstExportUpsellBar', () => {
     });
 
     expect(host.querySelector('[data-testid="first-export-upsell-bar"]')).not.toBeNull();
+  });
+
+  it('adopts duplicate entry_id on remount, preserves entry_id across repeat clicks under v2, and suppresses views when route is suppressed', async () => {
+    const adoptedId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    mocks.trackV2ElementViewedWithEntryId.mockReturnValueOnce({
+      status: 'duplicate',
+      entryId: adoptedId,
+    });
+
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <V2RouteContext.Provider
+            value={{
+              arrival: { arrivalKey: 'studio:motion', page: 'studio', scene: 'video', studio: 'motion', workType: 'motion' },
+              suppressed: false,
+            }}
+          >
+            <FirstExportUpsellBar studioId="motion" pageName="studio" />
+          </V2RouteContext.Provider>
+        </I18nProvider>,
+      );
+    });
+
+    const upgradeBtn = Array.from(host.querySelectorAll('button')).find(b => /Upgrade to Plus/i.test(b.textContent ?? ''))!;
+    await act(async () => { upgradeBtn.click(); });
+    await act(async () => { upgradeBtn.click(); });
+
+    expect(mocks.trackV2ElementClicked).toHaveBeenCalledTimes(2);
+    for (const [props] of mocks.trackV2ElementClicked.mock.calls) {
+      expect(props).toMatchObject({
+        page: 'studio',
+        scene: 'video',
+        area: 'entitlement_gate',
+        element: 'upgrade',
+        hook_id: 'artifact_upgrade',
+        entry_id: adoptedId,
+      });
+    }
+
+    // Suppressed route context must emit zero views.
+    mocks.trackV2ElementViewedWithEntryId.mockClear();
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <V2RouteContext.Provider value={{ arrival: null, suppressed: true }}>
+            <FirstExportUpsellBar studioId="motion" pageName="studio" />
+          </V2RouteContext.Provider>
+        </I18nProvider>,
+      );
+    });
+    expect(mocks.trackV2ElementViewedWithEntryId).not.toHaveBeenCalled();
   });
 });

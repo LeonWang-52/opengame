@@ -12,6 +12,7 @@ import { syncMotionTrackingIdentity } from './trackingIdentity';
 import {
   buildV2RequestHeaders,
   getOrCreateV2DeviceId,
+  getV2ActivePageContext,
   isTrackingV2Active,
   readV2FirstTouch,
   readV2LastTouch,
@@ -20,7 +21,7 @@ import {
 } from './trackingV2';
 import { readWorkspacePage } from './workspacePageRouting';
 import { ENTITLEMENT_MODAL_OPEN_EVENT, isEntitlementModalOpen } from './entitlementModalBus';
-import { mapCreativePageToV2Page, resolveNavTrackingPage } from '../router/routeRegistry';
+import { resolveV2PageArrival } from '../router/routeRegistry';
 
 export const GOOGLE_GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client' as const;
 export const GOOGLE_GIS_LOAD_TIMEOUT_MS = 5000;
@@ -820,18 +821,28 @@ export function useMotionGoogleOneTap({
     const isExplicitRetry = retrySeq > 0 || Boolean(explicitButton);
     const attemptId = crypto.randomUUID();
     const oneTapEntryId = crypto.randomUUID();
-    const resolveCurrentV2Page = () => {
+    const resolveCurrentV2Context = () => {
+      const active = getV2ActivePageContext();
+      if (active) return active;
       try {
         const route = readWorkspacePage(window.location.search, window.location.hash, window.location.pathname);
-        return mapCreativePageToV2Page(
-          resolveNavTrackingPage(route, {
-            templatesPage: route.templates,
-            standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
-          }),
-        );
+        const arrival = resolveV2PageArrival(route, {
+          templatesPage: route.templates,
+          standaloneMcp: route.settings === 'mcp' && !route.mcpInSettings,
+          pathname: window.location.pathname,
+        });
+        if (arrival) {
+          return {
+            page: arrival.page,
+            ...(arrival.scene ? { scene: arrival.scene } : {}),
+            studio: arrival.studio,
+            workType: arrival.workType,
+          };
+        }
       } catch {
-        return 'explore' as const;
+        // Fall back to explore when URL parsing fails.
       }
+      return { page: 'explore' as const, studio: 'none' as const, workType: 'none' as const };
     };
     const deviceType: 'desktop' | 'mobile' =
       window.innerWidth >= ONETAP_DESKTOP_MIN_WIDTH ? 'desktop' : 'mobile';
@@ -1001,16 +1012,20 @@ export function useMotionGoogleOneTap({
           reason: sanitizeTelemetryCode(rawReason) ?? 'unknown',
         });
         if (outcome === 'displayed') {
+          const v2Ctx = resolveCurrentV2Context();
           trackV2ElementViewed({
-            page: resolveCurrentV2Page(),
+            page: v2Ctx.page,
+            ...(v2Ctx.scene ? { scene: v2Ctx.scene } : {}),
             area: 'onetap_prompt',
             element: 'prompt',
             hook_id: 'onetap_prompt',
             entry_id: oneTapEntryId,
           });
         } else if (outcome === 'dismissed') {
+          const v2Ctx = resolveCurrentV2Context();
           trackV2ElementClicked({
-            page: resolveCurrentV2Page(),
+            page: v2Ctx.page,
+            ...(v2Ctx.scene ? { scene: v2Ctx.scene } : {}),
             area: 'onetap_prompt',
             element: 'dismiss',
             option_value: 'close_button',

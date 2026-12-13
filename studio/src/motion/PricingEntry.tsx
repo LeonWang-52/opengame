@@ -9,6 +9,7 @@ import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { useAccountSummary } from './AccountSettings';
 import { isMaxPlanTier, isUltraPlanTier } from './yearEndFlagships';
@@ -46,13 +47,14 @@ export function PricingEntry({
       ? `${t('Upgrade to Ultra')} · ${t('Up to 60% Off')}`
       : t('{label} · Year-End up to 60% off', { label }))
     : label;
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   // Touchpoint 02. Max sees "Upgrade to Ultra"; other campaign states point at the annual plans in general.
   const yearEnd = yearEndFields('ye_02', { account, campaign: showCampaignOffer, ...(showCampaignOffer && isMax ? { targetTier: 'ultra' as const } : {}) });
   // Waits for the account read, so one mount reports one exposure with the viewer's plan (v1 and v2, one entry_id).
   // Keyed by entry: the entry a click rotates in is shown, so it is an exposure of its own.
-  const afterExposure = useYearEndExposure(account !== null, yearEndExposureKey(yearEnd, entryId), () => {
+  const afterExposure = useYearEndExposure(!routeCtx.suppressed && account !== null, yearEndExposureKey(yearEnd, entryId), () => {
     reportYearEndView(trackingPage, 'header', 'pricing_entry', { ...yearEnd, hook_id: 'header_pricing', entry_id: entryId });
-    reportYearEndViewV2(layout === 'sidebar' ? 'sidebar_card' : 'pricing_entry', mapCreativePageToV2Page(trackingPage), entryId, {}, templateTrackingIds());
+    reportYearEndViewV2(layout === 'sidebar' ? 'sidebar_card' : 'pricing_entry', routeCtx.page, entryId, {}, templateTrackingIds());
   });
 
   function open(event: MouseEvent<HTMLAnchorElement>) {
@@ -60,7 +62,8 @@ export function PricingEntry({
     (onCheckout ?? markCheckoutReturn)(clickedEntryId);
     const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
     trackV2ElementClicked({
-      page: mapCreativePageToV2Page(trackingPage),
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: layout === 'sidebar' ? 'sidebar' : 'header',
       element: 'pricing_entry',
       nav_target: 'pricing',

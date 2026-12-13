@@ -16,6 +16,7 @@ import { readActiveTemplateAttribution, templateTrackingIds, useCheckoutReturnRe
 import { useCloudWebMode } from './entitlementModalBus';
 import type { CreativePage } from './exploreTracking';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { trackV2ElementClicked } from './trackingV2';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import {
@@ -116,14 +117,15 @@ export function SidebarUpgradeCard({
   const strategy: StrategyKey = isAnnual
     ? (isMaxPlan ? 'annual-max' : isProPlan ? 'annual-pro' : isGoOrPlusPlan ? 'annual-low' : 'non-annual-free')
     : (isPaidPlan ? 'non-annual-paid' : 'non-annual-free');
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   // Touchpoint 04: the offer each strategy recommends — the next annual tier, or annual on the current/entry tier.
   const targetTier: YearEndTargetTier | undefined = strategy === 'annual-max' ? 'ultra' : strategy === 'annual-pro' ? 'max' : strategy === 'annual-low' ? 'pro' : undefined;
   const yearEnd = { ...yearEndFields('ye_04', { account, campaign, ...(targetTier ? { targetTier } : {}), targetInterval: 'year' }), offer_variant: STRATEGY_VARIANT[strategy] };
-  // A collapsed card is still an exposure of the same offer; a collapsed sidebar is not. Each entry (a new one after
-  // every click) is one exposure; v1 and v2 share the entry_id the next click reuses.
-  const afterExposure = useYearEndExposure(visible && !hidden && account !== null, yearEndExposureKey(yearEnd, `${strategy}|${entryId}`), () => {
+  // A collapsed card is still an exposure of the same offer; a collapsed sidebar or suppressed/redirecting route is not.
+  // Each entry (a new one after every click) is one exposure; v1 and v2 share the entry_id the next click reuses.
+  const afterExposure = useYearEndExposure(visible && !hidden && !routeCtx.suppressed && account !== null, yearEndExposureKey(yearEnd, `${strategy}|${entryId}`), () => {
     reportYearEndView(trackingPage, 'sidebar', 'upgrade', { ...yearEnd, hook_id: 'header_pricing', entry_id: entryId });
-    reportYearEndViewV2('sidebar_card', mapCreativePageToV2Page(trackingPage), entryId, {}, templateTrackingIds());
+    reportYearEndViewV2('sidebar_card', routeCtx.page, entryId, {}, templateTrackingIds());
   });
   if (hidden) return null;
 
@@ -240,7 +242,8 @@ export function SidebarUpgradeCard({
     (onCheckout ?? markCheckoutReturn)(clickedEntryId);
     const method = interactionMethod(event);
     trackV2ElementClicked({
-      page: mapCreativePageToV2Page(trackingPage),
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: 'sidebar',
       element: 'pricing_entry',
       nav_target: 'pricing',

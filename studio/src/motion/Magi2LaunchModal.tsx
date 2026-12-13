@@ -3,6 +3,7 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHost';
 import { useAccountSummary } from './AccountSettings';
 import yearendPosterUrl from './black-friday-modal/yearend-hero.webp';
@@ -31,7 +32,7 @@ import {
 } from './magi2LaunchModalConfig';
 import styles from './Magi2LaunchModal.module.css';
 import { trackMotion } from './tracking';
-import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
+import { isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { isUltraPlanTier } from './yearEndFlagships';
 
@@ -58,6 +59,7 @@ export function Magi2LaunchModal({
   const cloudWeb = useCloudWebMode();
   const { locale, t } = useI18n();
   const { account } = useAccountSummary();
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   const isUltra = account?.state === 'signed-in' && !account.billingUnavailable && isUltraPlanTier(account.plan);
   const forcePreview = isMagi2PreviewForced();
   const skipTracking = forcePreview || isYearEndCampaignPreview();
@@ -116,7 +118,8 @@ export function Magi2LaunchModal({
           interaction_method: method,
         });
         trackV2ElementClicked({
-          page: mapCreativePageToV2Page(trackingPage),
+          page: routeCtx.page,
+          ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
           area: 'modal',
           element: 'dismiss',
           option_value: closeOption,
@@ -134,7 +137,7 @@ export function Magi2LaunchModal({
         prefersReducedMotion() ? 0 : 280,
       );
     },
-    [entryId, forcePreview, skipTracking, trackingPage],
+    [entryId, forcePreview, routeCtx.page, routeCtx.scene, skipTracking, trackingPage],
   );
 
   useEffect(() => {
@@ -175,16 +178,19 @@ export function Magi2LaunchModal({
           campaign_id: YEAR_END_CAMPAIGN,
           hook_id: MAGI2_MODAL_HOOK_ID,
         });
-        trackV2ElementViewed({
-          page: mapCreativePageToV2Page(trackingPage),
-          area: 'modal',
-          element: 'modal',
-          hook_id: 'campaign_cta',
-          entry_id: entryId,
-        });
+        if (!routeCtx.suppressed) {
+          trackV2ElementViewed({
+            page: routeCtx.page,
+            ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+            area: 'modal',
+            element: 'modal',
+            hook_id: 'campaign_cta',
+            entry_id: entryId,
+          });
+        }
       }
     }
-  }, [canOpen, entryId, forcePreview, mounted, skipTracking, trackingPage]);
+  }, [canOpen, entryId, forcePreview, mounted, routeCtx.page, routeCtx.scene, routeCtx.suppressed, skipTracking, trackingPage]);
 
   useEffect(() => {
     setMagi2ModalOpenSignal(mounted);
@@ -293,7 +299,8 @@ export function Magi2LaunchModal({
     markCheckoutReturn(clickedEntryId);
     if (!skipTracking) {
       trackV2ElementClicked({
-        page: mapCreativePageToV2Page(trackingPage),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'modal',
         element: 'cta_primary',
         hook_id: 'campaign_cta',
@@ -320,7 +327,9 @@ export function Magi2LaunchModal({
     };
     if (cloudWeb) report('landing_pricing');
     else routeUpgradeClick(event, source, clickedEntryId, { context: { studioId: 'explore', modality: 'all' }, report });
-    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+    if (!isTrackingV2Protocol()) {
+      window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+    }
     if (!event.defaultPrevented && isDesktopApp() && (event.button === 0 || event.button === 1)) {
       event.preventDefault();
       void openBillingAndRefreshOnFocus(event.currentTarget.href);

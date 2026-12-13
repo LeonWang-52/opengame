@@ -11,6 +11,7 @@ import {
   type CommunityReactionId,
 } from './gameCommunityFeedData';
 import { canChangeCommunityMarks, communityServerReactions, saveReaction, useCommunityServer } from './gameCommunityServer';
+import { useV2RouteContext } from '../../router/V2RouteContext';
 import { reportCommunityReaction } from './gameTracking';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -33,6 +34,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
   const [burst, setBurst] = useState<{ id: CommunityReactionId; count: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const server = useCommunityServer();
+  const routeCtx = useV2RouteContext({ page: 'explore', scene: 'community', studio: 'none', workType: 'none' });
   // The server may bring back reactions made on another device or roll back a rejected write.
   useEffect(() => {
     const stored = readCommunityReactions()[item.id] ?? [];
@@ -60,7 +62,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     setMine([...current]);
     if (on) setBurst(previous => ({ id, count: (previous?.count ?? 0) + 1 }));
     void saveReaction(item.id, id, on);
-    reportCommunityReaction(item, id, on);
+    reportCommunityReaction(item, id, on, routeCtx);
   };
 
   const reactionButton = (reaction: typeof COMMUNITY_REACTIONS[number], onPick?: () => void) => (

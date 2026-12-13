@@ -3,10 +3,10 @@
 // instructions and links never leave the browser; only catalogue ids, UUIDs and fixed categories do.
 import type { GameCard } from '../../../../shared/game-contract';
 import { sanitizeSnakeEnum, sanitizeV2EntityId } from '../../../../tracking/v2/contract.ts';
-import { V2_FILTER_CATEGORIES, type V2Area, type V2Element, type V2FilterCategory } from '../../../../tracking/v2/enums.ts';
+import { V2_FILTER_CATEGORIES, type V2Area, type V2Element, type V2FilterCategory, type V2Page, type V2Studio, type V2WorkType } from '../../../../tracking/v2/enums.ts';
 import { rememberActiveTemplateAttribution } from '../entitlementAttribution';
 import { newTrackingId, optionId, searchKeyword, send, slugField, type Fields } from '../reporting';
-import { isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewed, trackV2SearchFinished } from '../trackingV2';
+import { getV2ActivePageContext, isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewed, trackV2SearchFinished } from '../trackingV2';
 
 const FILTER_CATEGORY_SET: ReadonlySet<string> = new Set(V2_FILTER_CATEGORIES);
 
@@ -404,120 +404,209 @@ export function reportGameNewsSourceClick(game: GameCard, item: { id: string; so
 
 type CommunityItem = { id: string; type: NonNullable<Click['news_type']>; sourceType: 'primary' | 'official' | 'reported' };
 
+export interface CommunityV2RouteContext {
+  readonly page: V2Page;
+  readonly studio: V2Studio;
+  readonly workType: V2WorkType;
+  readonly suppressed?: boolean;
+}
+
+/**
+ * Resolves the canonical v2 route context for `GameCommunityFeed`, which mounts on
+ * both `/explore/community` (`page: 'explore', studio: 'none'`) and Game Studio /
+ * SuperAgent Game tabs (`page: 'studio' | 'home', studio: 'game' | 'super_agent'`).
+ * Preferring the caller's slot-scoped `useV2RouteContext()` avoids reading stale or
+ * foreign global active page state inside hidden KeepAlive slots.
+ */
+function resolveCommunityV2Context(routeContext?: CommunityV2RouteContext): {
+  page: V2Page;
+  scene: 'community';
+  ctx: { studio: V2Studio; workType: V2WorkType };
+} | null {
+  if (routeContext) {
+    if (routeContext.suppressed) return null;
+    return {
+      page: routeContext.page,
+      scene: 'community',
+      ctx: { studio: routeContext.studio, workType: routeContext.workType },
+    };
+  }
+  const active = getV2ActivePageContext();
+  if (active) {
+    return {
+      page: active.page,
+      scene: 'community',
+      ctx: { studio: active.studio, workType: active.workType },
+    };
+  }
+  return {
+    page: 'explore',
+    scene: 'community',
+    ctx: { studio: 'none', workType: 'none' },
+  };
+}
+
+function communityV2Payload(
+  element: V2Element,
+  game?: GameCard | string | null,
+  option?: string,
+  position?: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  const resolved = resolveCommunityV2Context(routeContext);
+  if (!resolved) return null;
+  return {
+    props: {
+      ...gameElementProps('game_community', element, game, option, position),
+      page: resolved.page,
+      scene: resolved.scene,
+    },
+    ctx: resolved.ctx,
+  };
+}
+
 /** The Community tab of Discover templates was opened; reported once each time the tab is shown, with how many items it holds
  * and how many of them arrived since this browser last opened the tab (0 on a first visit). */
-export function reportCommunityShown(itemCount: number, newCount: number) {
+export function reportCommunityShown(itemCount: number, newCount: number, routeContext?: CommunityV2RouteContext) {
+  if (routeContext?.suppressed) return;
   send('surface_view', { ...studio, area: 'game_community', element: 'library', news_item_count: itemCount, news_new_count: newCount });
-  trackV2ElementViewed(
-    { ...gameElementProps('game_community', 'community_post'), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('community_post', null, undefined, undefined, routeContext);
+  if (payload) trackV2ElementViewed(payload.props, payload.ctx);
 }
 
 /** A Community filter changed. `filter_value` is `<kind>-<value>` from fixed lists (for example `type-earnings`, `region-cn`). */
-export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic' | 'board' | 'range', value: string) {
+export function reportCommunityFilter(
+  kind: 'type' | 'platform' | 'region' | 'scope' | 'topic' | 'board' | 'range',
+  value: string,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', { ...studio, area: 'game_community', element: 'filter_option', ...slugField('filter_value', `${kind}-${value}`) });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'filter', null, `${kind}_${value}`), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('filter', null, `${kind}_${value}`, undefined, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** The original post of a Community item was opened; `position` is its 1-based place in the filtered feed. */
-export function reportCommunitySourceClick(item: CommunityItem, position: number) {
+export function reportCommunitySourceClick(
+  item: CommunityItem,
+  position: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_news_source', position,
     ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'open_news_source', null, item.sourceType, position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('open_news_source', null, item.sourceType, position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** "Make one like this" on a Community item seeded the composer. Only the item id and its kind are sent, never the prompt. */
-export function reportCommunityCreateClick(item: CommunityItem, position: number) {
+export function reportCommunityCreateClick(
+  item: CommunityItem,
+  position: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'try_prompt', position,
     ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'create', null, item.type, position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('create', null, item.type, position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** The next page of the Community feed was requested. */
-export function reportCommunityShowMore() {
+export function reportCommunityShowMore(routeContext?: CommunityV2RouteContext) {
+  if (routeContext?.suppressed) return;
   send('ui_click', { ...studio, area: 'game_community', element: 'load_more' });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'load_more'), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('load_more', null, undefined, undefined, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** A hot topic was picked from the ranked list; `position` is its 1-based rank. The topic is a fixed catalogue slug. */
-export function reportCommunityTopicClick(topicId: string, position: number) {
+export function reportCommunityTopicClick(
+  topicId: string,
+  position: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', { ...studio, area: 'game_community', element: 'open_news_topic', position, ...slugField('filter_value', topicId) });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'community_topic', null, topicId, position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('community_topic', null, topicId, position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** A community was followed (`selected: true`) or unfollowed. The community is a game platform id from a fixed list. */
-export function reportCommunityFollow(communityId: string, followed: boolean) {
+export function reportCommunityFollow(
+  communityId: string,
+  followed: boolean,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', { ...studio, area: 'game_community', element: 'follow_community', selected: followed, ...slugField('filter_value', communityId) });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'follow_creator', null, `${communityId}_${followed ? 'on' : 'off'}`), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('follow_creator', null, `${communityId}_${followed ? 'on' : 'off'}`, undefined, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** A post was liked (`selected: true`) or unliked on OpenGame. Only the item id and its kind are sent. */
-export function reportCommunityLike(item: CommunityItem, position: number, liked: boolean) {
+export function reportCommunityLike(
+  item: CommunityItem,
+  position: number,
+  liked: boolean,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'like_post', position, selected: liked,
     ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'like', null, liked ? 'like_add' : 'like_remove', position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('like', null, liked ? 'like_add' : 'like_remove', position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** A post was opened inside the Community tab; `position` is its 1-based place in the list it was opened from. */
-export function reportCommunityPostOpen(item: CommunityItem, position: number) {
+export function reportCommunityPostOpen(
+  item: CommunityItem,
+  position: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_post', position,
     ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'community_post', null, item.type, position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('community_post', null, item.type, position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** An emoji reaction was added (`selected: true`) or removed on a post. The reaction is an id from a fixed list. */
-export function reportCommunityReaction(item: CommunityItem, reaction: string, on: boolean) {
+export function reportCommunityReaction(
+  item: CommunityItem,
+  reaction: string,
+  on: boolean,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'react_post', selected: on,
     ...slugField('news_item_id', item.id), news_type: item.type, ...slugField('filter_value', reaction),
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'react_post', null, `${reaction}_${on ? 'on' : 'off'}`), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('react_post', null, `${reaction}_${on ? 'on' : 'off'}`, undefined, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }
 
 /** A game suggested beside a post was opened to play; `position` is its 1-based place in the suggestions. */
-export function reportCommunityRelatedGame(item: CommunityItem, game: GameCard, position: number) {
+export function reportCommunityRelatedGame(
+  item: CommunityItem,
+  game: GameCard,
+  position: number,
+  routeContext?: CommunityV2RouteContext,
+) {
+  if (routeContext?.suppressed) return;
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_game', position, ...gameFields(game),
     ...slugField('news_item_id', item.id), news_type: item.type,
   });
-  trackV2ElementClicked(
-    { ...gameElementProps('game_community', 'open', game, item.type, position), scene: 'community' },
-    v2GameContext,
-  );
+  const payload = communityV2Payload('open', game, item.type, position, routeContext);
+  if (payload) trackV2ElementClicked(payload.props, payload.ctx);
 }

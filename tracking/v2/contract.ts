@@ -1123,6 +1123,13 @@ export function sanitizeV2UpstreamErrorCode(raw: string | null | undefined): str
   return normalized;
 }
 
+/** Normalizes bounded capability IDs (such as kebab-case catalog slugs) to <=64-char snake_case. */
+export function sanitizeV2CapabilityId(raw: string | null | undefined): string | undefined {
+  const normalized = sanitizeSnakeEnum(raw);
+  if (!normalized || normalized.length > 64) return undefined;
+  return normalized;
+}
+
 export function canonicalV2TurnId(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();

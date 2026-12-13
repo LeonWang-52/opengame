@@ -41,6 +41,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { GameRemixChatNote } from './GameRemixChatNote';
 import type { SuperAgentChoiceCardDraft } from './ChoiceCard';
 import { readV2ShareReferral, trackV2ElementClicked, trackV2ElementViewed } from '../motion/trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { normalizeStudio, sanitizeSnakeEnum, sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
 import { getRemixState } from '../motion/game/gameSkins';
 import { DockableModeComposer, type DockableComposerHandle } from './DockableModeComposer';
@@ -1129,6 +1130,7 @@ export function ConversationStream({
   const busy = chat?.state === 'running' || chat?.state === 'waiting';
   const isRunning = chat?.state === 'running' && !hasPendingApproval;
   const starterStudio = resolvePromptStarterStudio(activeMode?.id, modeOptions.audioType);
+  const routeCtx = useV2RouteContext({ page: 'chat', studio: normalizeStudio(starterStudio) });
   const promptStarters = useMemo(
     () => (starterStudio ? getStudioPromptStarters(starterStudio, locale) : []),
     [starterStudio, locale],
@@ -1167,21 +1169,27 @@ export function ConversationStream({
     return () => window.clearInterval(timer);
   }, [active, showPromptStarters, randomInspirations.length]);
   useEffect(() => {
-    if (!active || !showPromptStarters || promptStarters.length === 0) return;
+    if (!active || !showPromptStarters || promptStarters.length === 0 || routeCtx.suppressed) return;
     trackV2ElementViewed(
-      { page: 'chat', area: 'onboarding', element: 'prompt' },
-      { viewKey: `onboarding_prompt_starters:${starterStudio}`, studio: normalizeStudio(starterStudio) },
+      {
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+        area: 'onboarding',
+        element: 'prompt',
+      },
+      { viewKey: `onboarding_prompt_starters:${starterStudio}`, studio: routeCtx.studio },
     );
-  }, [active, showPromptStarters, promptStarters.length, starterStudio]);
+  }, [active, showPromptStarters, promptStarters.length, starterStudio, routeCtx.suppressed, routeCtx.page, routeCtx.scene, routeCtx.studio]);
   const applyStarterPrompt = useCallback((starter: StudioPromptStarter, position?: number) => {
     if (sending || scaffoldingGame || submittingRef.current) return;
     trackV2ElementClicked({
-      page: 'chat',
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: 'onboarding',
       element: 'prompt',
       option_value: sanitizeSnakeEnum(starter.id) ?? 'other',
       ...(position !== undefined ? { position } : {}),
-    }, { studio: normalizeStudio(starterStudio) });
+    }, { studio: routeCtx.studio });
 
     setStarterHandDismissed(true);
     setSelectedStarterId(starter.id);
@@ -1243,19 +1251,20 @@ export function ConversationStream({
     setText(starter.prompt);
     composerRef.current?.setPlainText(starter.prompt);
     composerRef.current?.focus();
-  }, [activeMode?.id, enterMode, focusModeComposer, onAttachmentsChange, sending, scaffoldingGame, setGameExampleDraft, starterStudio, triggerRemixAttention, updateModeOptions]);
+  }, [activeMode?.id, enterMode, focusModeComposer, onAttachmentsChange, routeCtx.page, routeCtx.scene, routeCtx.studio, sending, scaffoldingGame, setGameExampleDraft, starterStudio, triggerRemixAttention, updateModeOptions]);
   const handlePickRandomStarter = useCallback(() => {
     if (sending || scaffoldingGame || submittingRef.current) return;
     const picked = pickNextRandomInspiration(randomInspirations, text, lastRandomPromptRef.current);
     if (!picked) return;
     trackV2ElementClicked(
       {
-        page: 'home',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'prompt_starters',
         element: 'random_inspiration',
         option_value: sanitizeSnakeEnum(starterStudio ?? activeMode?.id ?? 'agent'),
       },
-      { studio: 'super_agent' },
+      { studio: routeCtx.studio === 'none' ? 'super_agent' : routeCtx.studio },
     );
     setStarterHandDismissed(true);
     setSelectedStarterId(null);
@@ -1264,7 +1273,7 @@ export function ConversationStream({
     setText(picked);
     composerRef.current?.setPlainText(picked);
     composerRef.current?.focus();
-  }, [randomInspirations, text, sending, scaffoldingGame, starterStudio, activeMode?.id]);
+  }, [randomInspirations, routeCtx.page, routeCtx.scene, routeCtx.studio, text, sending, scaffoldingGame, starterStudio, activeMode?.id]);
   const queuedMessages = chat?.queuedMessages ?? [];
 
   useEffect(() => {
@@ -1328,7 +1337,8 @@ export function ConversationStream({
     });
     trackV2ElementClicked(
       {
-        page: 'chat',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'composer',
         element: 'sign_in',
         hook_id: 'onboarding_signin',
@@ -1616,12 +1626,15 @@ export function ConversationStream({
       composerRef.current?.setPlainText(saved.text);
     }
     const restoredWorkId = picked ? sanitizeV2EntityId(picked.id) : undefined;
-    trackV2ElementViewed({
-      page: 'chat',
-      area: 'onboarding',
-      element: 'handoff',
-      ...(restoredWorkId ? { work_id: restoredWorkId } : {}),
-    }, { viewKey: `guest_draft_resumed:${restoredWorkId ?? saved.modeId ?? 'default'}`, studio: picked ? 'game' : 'super_agent' });
+    if (!routeCtx.suppressed) {
+      trackV2ElementViewed({
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+        area: 'onboarding',
+        element: 'handoff',
+        ...(restoredWorkId ? { work_id: restoredWorkId } : {}),
+      }, { viewKey: `guest_draft_resumed:${restoredWorkId ?? saved.modeId ?? 'default'}`, studio: picked ? 'game' : routeCtx.studio });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- restore only when the originating composer is active
   }, [active]);
 

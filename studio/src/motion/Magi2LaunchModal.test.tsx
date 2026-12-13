@@ -65,6 +65,7 @@ vi.mock('./entitlementAttribution', async importOriginal => {
 
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import { Magi2LaunchModal } from './Magi2LaunchModal';
+import { V2RouteContext } from '../router/V2RouteContext';
 import { trackMotion } from './tracking';
 import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
 
@@ -328,5 +329,41 @@ describe('OpenGame cloud/main Year-End LaunchModal visibility, tracking, and dai
 
     const end = endOfLocalDay(new Date(2026, 10, 30, 13, 45, 10));
     expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 1, 0, 0]);
+  });
+
+  it('inherits canonical page/scene from V2RouteContext and suppresses v2 exposure when route is suppressed', () => {
+    renderWithI18n(
+      <V2RouteContext.Provider value={{ arrival: null, suppressed: true }}>
+        <Magi2LaunchModal trackingPage="explore" />
+      </V2RouteContext.Provider>,
+    );
+    act(() => vi.advanceTimersToNextFrame());
+    expect(vi.mocked(trackV2ElementViewed)).not.toHaveBeenCalled();
+
+    clearCookies();
+    window.localStorage.clear();
+    act(() => root.unmount());
+    root = createRoot(host);
+
+    renderWithI18n(
+      <V2RouteContext.Provider
+        value={{
+          arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+          suppressed: false,
+        }}
+      >
+        <Magi2LaunchModal trackingPage="skills" />
+      </V2RouteContext.Provider>,
+    );
+    act(() => vi.advanceTimersToNextFrame());
+    expect(vi.mocked(trackV2ElementViewed)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: 'studio',
+        scene: 'game',
+        area: 'modal',
+        element: 'modal',
+        hook_id: 'campaign_cta',
+      }),
+    );
   });
 });

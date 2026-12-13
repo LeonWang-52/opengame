@@ -43,11 +43,13 @@ it('reports distinct template and Skill detail exposures and deduplicates each w
   pages.reportSkillDetailShown(motionSkills[0]!, 'skill-view-3');
   expect(await flushTrackingV2()).toBe('accepted');
   expect(properties('element_viewed')).toEqual([
-    { page: 'library', area: 'template_detail', element: 'detail', template_id: 'title-reveal', position: 2 },
-    { page: 'library', area: 'template_detail', element: 'detail' },
-    { page: 'library', area: 'template_detail', element: 'detail' },
+    { page: 'template_detail', scene: 'templates', area: 'template_detail', element: 'detail', template_id: 'title-reveal', position: 2 },
+    { page: 'explore', scene: 'skills', area: 'template_detail', element: 'detail' },
+    { page: 'explore', scene: 'skills', area: 'template_detail', element: 'detail' },
   ]);
-  expect(events.every(event => event.studio === 'motion' && event.work_type === 'motion')).toBe(true);
+  expect(events[0]).toMatchObject({ studio: 'motion', work_type: 'motion' });
+  expect(events.slice(1).every(event => event.studio === 'none' && event.work_type === 'none')).toBe(true);
+  expect(events.some(event => event.properties.page === 'library' || event.properties.nav_target === 'library')).toBe(false);
 });
 
 it('records one outcome per copy and omits failures that never show a template fallback', async () => {
@@ -65,12 +67,18 @@ it('records one outcome per copy and omits failures that never show a template f
   pages.reportMcpCopyResult('manual_config', 'failed', 'claude');
   pages.reportMcpCopyResult('connection_instruction', 'clipboard_written', 'claude');
   expect(await flushTrackingV2()).toBe('accepted');
-  expect(properties('element_clicked').map(({ area, element, option_value }) => [area, element, option_value])).toEqual([
-    ['template_detail', 'copy_instruction', 'clipboard_written'], ['template_detail', 'copy_instruction', 'manual_fallback_shown'],
-    ['skills_library', 'copy_instruction', 'clipboard_written'], ['skills_library', 'copy_command', 'manual_fallback_shown'],
-    ['skills_library', 'open_command', 'anime_js'], ['mcp_connect', 'client_tab', 'claude'],
-    ['mcp_connect', 'copy_config', 'manual_fallback_shown'], ['mcp_connect', 'copy_instruction', 'clipboard_written'],
+  expect(properties('element_clicked').map(({ page, scene, area, element, option_value }) => [page, scene, area, element, option_value])).toEqual([
+    ['template_detail', 'templates', 'template_detail', 'copy_instruction', 'clipboard_written'],
+    ['template_detail', 'templates', 'template_detail', 'copy_instruction', 'manual_fallback_shown'],
+    ['explore', 'skills', 'skills_library', 'copy_instruction', 'clipboard_written'],
+    ['explore', 'skills', 'skills_library', 'copy_command', 'manual_fallback_shown'],
+    ['explore', 'skills', 'skills_library', 'open_command', 'anime_js'],
+    ['settings', undefined, 'mcp_connect', 'client_tab', 'claude'],
+    ['settings', undefined, 'mcp_connect', 'copy_config', 'manual_fallback_shown'],
+    ['settings', undefined, 'mcp_connect', 'copy_instruction', 'clipboard_written'],
   ]);
+  expect(events.filter(event => event.properties.area === 'skills_library').every(event => event.studio === 'none' && event.work_type === 'none')).toBe(true);
+  expect(events.some(event => event.properties.page === 'library' || event.properties.nav_target === 'library')).toBe(false);
   expect(JSON.stringify(events)).not.toMatch(/PRIVATE_/);
 });
 
@@ -88,11 +96,22 @@ it('connects search recovery exposure and choices with safe, distinct option val
   templates.reportUseClicked(template, 'open_edit', view);
   templates.reportUseClicked(template, 'recreate', view);
   expect(await flushTrackingV2()).toBe('accepted');
-  expect(properties('element_viewed').map(event => event.element)).toEqual(['search_recovery', 'skill_fallback', 'guide']);
-  expect(properties('element_clicked').map(({ element, option_value }) => [element, option_value])).toEqual([
-    ['open_skill_fallback', 'anime_js'], ['reference_source_select', 'local'], ['copy_brief', 'manual_fallback_shown'],
-    ['surprise_me', undefined], ['filter', 'film_noir'], ['filter', undefined], ['use_template', 'open_edit'], ['use_template', 'recreate'],
+  expect(properties('element_viewed').map(({ page, scene, element }) => [page, scene, element])).toEqual([
+    ['explore', 'templates', 'search_recovery'],
+    ['explore', 'templates', 'skill_fallback'],
+    ['template_detail', 'templates', 'guide'],
   ]);
+  expect(properties('element_clicked').map(({ page, scene, element, option_value }) => [page, scene, element, option_value])).toEqual([
+    ['explore', 'templates', 'open_skill_fallback', 'anime_js'],
+    ['explore', 'templates', 'reference_source_select', 'local'],
+    ['explore', 'templates', 'copy_brief', 'manual_fallback_shown'],
+    ['explore', 'templates', 'surprise_me', undefined],
+    ['explore', undefined, 'filter', 'film_noir'],
+    ['explore', undefined, 'filter', undefined],
+    ['template_detail', undefined, 'use_template', 'open_edit'],
+    ['template_detail', undefined, 'use_template', 'recreate'],
+  ]);
+  expect(events.some(event => event.properties.page === 'library' || event.properties.nav_target === 'library')).toBe(false);
   expect(JSON.stringify(events)).not.toContain('private.example');
 });
 
@@ -117,13 +136,29 @@ it('reports Explore, hub, palette, Skill and Settings actions without another pa
   const clicks = properties('element_clicked');
   expect(clicks).toHaveLength(8);
   expect(clicks).toEqual(expect.arrayContaining([
-    expect.objectContaining({ element: 'open_collection', option_value: 'fable_5_2', nav_target: 'model_hub' }),
-    expect.objectContaining({ area: 'hub_videos', template_id: template.id, position: 2 }),
-    expect.objectContaining({ element: 'select_result', option_value: 'motion_template_edit_template', template_id: template.id, position: 1 }),
-    expect.objectContaining({ element: 'category_select', option_value: 'motion_techniques' }),
-    expect.objectContaining({ element: 'open_detail', area: 'skills_library', option_value: 'anime_js' }),
-    expect.objectContaining({ element: 'manage_subscription', hook_id: 'workspace_upgrade', entry_id: 'billing-entry', work_id: 'test-game', template_id: template.id }),
-    expect.objectContaining({ element: 'select_provider', option_value: 'custom' }),
+    expect.objectContaining({ page: 'explore', element: 'open_collection', option_value: 'fable_5_2', nav_target: 'model_hub' }),
+    expect.objectContaining({ page: 'explore', area: 'hub_videos', template_id: template.id, position: 2 }),
+    expect.objectContaining({ page: 'studio', element: 'select_result', option_value: 'motion_template_edit_template', template_id: template.id, position: 1 }),
+    expect.objectContaining({ page: 'explore', scene: 'skills', element: 'category_select', option_value: 'motion_techniques' }),
+    expect.objectContaining({ page: 'explore', scene: 'skills', element: 'open_detail', area: 'skills_library', option_value: 'anime_js' }),
+    expect.objectContaining({ page: 'account', area: 'account', element: 'manage_subscription', hook_id: 'workspace_upgrade', entry_id: 'billing-entry', work_id: 'test-game', template_id: template.id }),
+    expect.objectContaining({ page: 'settings', area: 'provider_list', element: 'select_provider', option_value: 'custom' }),
   ]));
+  expect(events.some(event => event.properties.page === 'library' || event.properties.nav_target === 'library')).toBe(false);
   expect(JSON.stringify(events)).not.toContain('PRIVATE_CUSTOM_PROVIDER');
+});
+
+it('maps skills and assets creative clicks away from deprecated page=library and supports settings v2 overrides', async () => {
+  explore.reportCreativeClick('skills', 'creative_nav', 'nav_item', { navTarget: 'explore' });
+  explore.reportCreativeClick('assets', 'creative_nav', 'nav_item', { navTarget: 'home' });
+  pages.reportSettingsClick('account', 'refresh_billing');
+  pages.reportSettingsClick('provider_detail', 'view_plans', { hook_id: 'settings_subscription', entry_id: 'ent-1' }, { v2Page: 'settings', v2Area: 'entitlement_gate' });
+  expect(await flushTrackingV2()).toBe('accepted');
+  expect(properties('element_clicked')).toEqual([
+    expect.objectContaining({ page: 'explore', area: 'creative_nav', element: 'nav_item', nav_target: 'explore' }),
+    expect.objectContaining({ page: 'home', area: 'creative_nav', element: 'nav_item', nav_target: 'home' }),
+    expect.objectContaining({ page: 'account', area: 'account', element: 'refresh_billing' }),
+    expect.objectContaining({ page: 'settings', area: 'entitlement_gate', element: 'view_plans', hook_id: 'workspace_upgrade', entry_id: 'ent-1' }),
+  ]);
+  expect(events.some(event => event.properties.page === 'library' || event.properties.nav_target === 'library')).toBe(false);
 });

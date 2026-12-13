@@ -10,6 +10,7 @@ import { V2_AREAS, V2_ELEMENTS, V2_HOOK_IDS, V2_NAV_TARGETS, V2_PAGES } from '..
 import { I18nProvider } from '../i18n/I18n';
 import { preloadAllLocales } from '../i18n/messages';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { V2RouteContext } from '../router/V2RouteContext';
 import { AgentModelPicker } from '../super-agent/AgentModelPicker';
 import { GameBuildWaitStage } from '../super-agent/GameBuildWait';
 import { CreationModelPicker } from './GenerationModelPickers';
@@ -232,5 +233,33 @@ describe('Year-End touchpoints report v1 and v2 exposure and click under one ent
     await clickLink(container.querySelector<HTMLAnchorElement>('.om-sa-build-wait-yearend')!);
     expect(onCheckout).toHaveBeenCalledExactlyOnceWith(entry);
     expect(checkout.external).not.toHaveBeenCalled();
+  });
+
+  it('suppresses SidebarUpgradeCard and PricingEntry exposures when V2RouteContext is suppressed and uses canonical page on /studios/game', async () => {
+    await render(
+      <V2RouteContext.Provider value={{ arrival: null, suppressed: true }}>
+        <PricingEntry trackingPage="skills" />
+        <SidebarUpgradeCard trackingPage="skills" />
+      </V2RouteContext.Provider>,
+    );
+    expect(v1Calls('surface_view')).toHaveLength(0);
+    expect(v2Views()).toHaveLength(0);
+
+    await render(
+      <V2RouteContext.Provider
+        value={{
+          arrival: { arrivalKey: 'studio:game', page: 'studio', scene: 'game', studio: 'game', workType: 'game' },
+          suppressed: false,
+        }}
+      >
+        <PricingEntry trackingPage="skills" />
+        <SidebarUpgradeCard trackingPage="skills" />
+      </V2RouteContext.Provider>,
+    );
+    await vi.waitFor(() => expect(v2Views()).toHaveLength(2));
+    expect(v2Views()).toEqual([
+      expect.objectContaining({ page: 'studio', area: 'header', element: 'pricing_entry', hook_id: 'pricing_cta' }),
+      expect.objectContaining({ page: 'studio', area: 'sidebar', element: 'pricing_entry', hook_id: 'pricing_cta' }),
+    ]);
   });
 });

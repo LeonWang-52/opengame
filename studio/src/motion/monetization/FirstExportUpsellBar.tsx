@@ -7,11 +7,12 @@ import type { CreativePage } from '../exploreTracking';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { mapCreativePageToV2Page } from '../../router/routeRegistry';
+import { useV2RouteContext } from '../../router/V2RouteContext';
 import { useAccountSummary } from '../AccountSettings';
 import { newCampaignEntryId } from '../campaignAttribution';
 import { templateTrackingIds } from '../entitlementAttribution';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../pageTracking';
-import { trackV2ElementClicked, trackV2ElementViewed } from '../trackingV2';
+import { isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewedWithEntryId } from '../trackingV2';
 import { openBalanceGate } from './monetizationGateBus';
 
 const DISMISSED_KEY_PREFIX = 'opengame.first-export-upsell.dismissed.v1:';
@@ -96,7 +97,10 @@ export function FirstExportUpsellBar({
   const { account } = useAccountSummary({ eager: false });
   const accountKey = accountDismissalKey(account);
   const [dismissed, setDismissed] = useState(() => readDismissed(accountKey));
-  const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const [entryId, setEntryId] = useState<string>(newCampaignEntryId);
+  const entryIdRef = useRef(entryId);
+  entryIdRef.current = entryId;
+  const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(pageName) });
   const viewedAccountRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -116,38 +120,46 @@ export function FirstExportUpsellBar({
   );
 
   useEffect(() => {
-    if (!eligible || viewedAccountRef.current === accountKey) return;
+    if (!eligible || routeCtx.suppressed || viewedAccountRef.current === accountKey) return;
     viewedAccountRef.current = accountKey;
-    reportEntitlementGateView(pageName, 'export_done_upsell', {
-      studio_id: studioId,
-      entry_id: entryId,
-    });
-    trackV2ElementViewed(
+    const v2Result = trackV2ElementViewedWithEntryId(
       {
-        page: mapCreativePageToV2Page(pageName),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'gate',
         hook_id: 'artifact_upgrade',
-        entry_id: entryId,
+        entry_id: entryIdRef.current,
         ...templateTrackingIds(),
       },
-      { studio: studioId },
+      { studio: studioId, viewKey: `first_export_upsell_bar:${studioId}` },
     );
-  }, [eligible, accountKey, pageName, studioId, entryId]);
+    const effectiveEntryId =
+      v2Result?.status === 'duplicate' && v2Result.entryId ? v2Result.entryId : entryIdRef.current;
+    if (effectiveEntryId !== entryIdRef.current) {
+      entryIdRef.current = effectiveEntryId;
+      setEntryId(effectiveEntryId);
+    }
+    reportEntitlementGateView(pageName, 'export_done_upsell', {
+      studio_id: studioId,
+      entry_id: effectiveEntryId,
+    });
+  }, [eligible, routeCtx.suppressed, routeCtx.page, routeCtx.scene, accountKey, pageName, studioId]);
 
   if (!eligible) return null;
 
   const copy = STUDIO_COPY[studioId];
 
   function handleUpgrade() {
-    const clickedId = entryId;
+    const clickedId = entryIdRef.current;
     reportEntitlementGateClick(pageName, 'open_pricing', 'export_done_upsell', {
       studio_id: studioId,
       entry_id: clickedId,
     });
     trackV2ElementClicked(
       {
-        page: mapCreativePageToV2Page(pageName),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'upgrade',
         hook_id: 'artifact_upgrade',
@@ -164,17 +176,20 @@ export function FirstExportUpsellBar({
       entryId: clickedId,
       hookId: 'export_done_upsell',
     });
-    setEntryId(newCampaignEntryId());
+    if (typeof isTrackingV2Protocol !== 'function' || !isTrackingV2Protocol()) {
+      setEntryId(newCampaignEntryId());
+    }
   }
 
   function handleDismiss() {
     trackV2ElementClicked(
       {
-        page: mapCreativePageToV2Page(pageName),
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'dismiss',
         hook_id: 'artifact_upgrade',
-        entry_id: entryId,
+        entry_id: entryIdRef.current,
         ...templateTrackingIds(),
       },
       { studio: studioId },

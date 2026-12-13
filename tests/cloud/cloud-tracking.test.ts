@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import { Hono } from 'hono';
 import {
   CLOUD_V2_CLIENT_EVENTS,
+  clampClientOccurredAt,
   createCloudTracking,
   isCloudBrowserEventAllowed,
   resolveCloudTrackingAppCommit,
@@ -114,6 +115,7 @@ import {
   resolveCanonicalFeedbackTurnId,
   resolveLocalAgentUtmCampaign,
   sanitizeSearchQuery,
+  sanitizeV2CapabilityId,
   sanitizeV2EntityId,
   sanitizeV2ShortText,
   validateV2Event,
@@ -678,6 +680,7 @@ describe('OpenDesign Tracking v2 — Client Batch Ingestion, Privacy & Enrichmen
     assert.equal(pv.device_type, 'desktop');
     assert.equal(pv.os, 'macos');
     assert.equal(pv.browser, 'chrome');
+    assert.equal(pv.$insert_id, byName.get('page_viewed')!.uuid);
     assert.equal(pv.$geoip_disable, true);
 
     const search = byName.get('search_finished')!.properties;
@@ -951,6 +954,7 @@ describe('OpenDesign Tracking v2 — All 8 Server Events, Strict Nulls, Arrays &
       assert.equal(evt.properties.country, null);
       assert.equal(evt.properties.region, null);
       assert.equal(evt.properties.device_type, null);
+      assert.equal(evt.properties.$insert_id, evt.uuid);
       assert.equal(evt.properties.$geoip_disable, true);
     }
 
@@ -1467,6 +1471,18 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
             inputText: 'edit by bob@company.com',
             outputText: `error ${['sk', 'live', '1234567890123456'].join('_')}`,
           },
+          {
+            toolName: 'other_tool',
+            status: 'completed',
+            inputText: '{"output_role":"deliverable","filename":"poster.png"}',
+            outputText: JSON.stringify({ text: '{"job":{"outputRole":"deliverable","state":"queued"}}' }),
+          },
+          {
+            toolName: 'other_tool',
+            status: 'completed',
+            inputText: '{"output_role":"component',
+            outputText: '{"job":{"outputRole":"comp',
+          },
         ],
         attachmentKinds: ['runtime_errors'],
         userText: 'Fix broken jump bug, email bob@company.com',
@@ -1479,7 +1495,10 @@ describe('OpenDesign Tracking v2 — Milestones, P1 Cold Archive, Offline Labeli
       assert.equal('workspace_id' in failedRec, false);
       assert.doesNotMatch(serializedRecord, /acct_1|bob@company\.com|sk_live_/);
       assert.match(failedRec.anon_session_key, /^anon_[0-9a-f]{32}$/);
-      assert.equal(failedRec.redacted_tool_calls?.length, 1);
+      assert.equal(failedRec.redacted_tool_calls?.length, 3);
+      assert.doesNotMatch(serializedRecord, /output_?role|deliverable|component/i);
+      assert.match(serializedRecord, /poster.png/);
+      assert.match(serializedRecord, /queued/);
       assert.equal(failedRec.redacted_tool_calls?.[0]?.tool_name, 'opendesign_edit');
 
       // Verify S3/Object-storage StoragePortColdArchiveBackend round-trip + prune
@@ -7806,5 +7825,406 @@ describe('OpenDesign Tracking v2 -- Backend Coverage & Attribution Regression Su
     await tracking.flush();
     assert.equal(capture.events.length, 1);
     assert.equal(capture.events[0]!.properties.app_commit, 'f701d27');
+    assert.equal(capture.events[0]!.properties.$insert_id, capture.events[0]!.uuid);
+  });
+});
+
+describe('OpenDesign Tracking v2 — R6 Collector $insert_id, Clock-Skew Clamp & capability_id Normalization', () => {
+  it('sets properties.$insert_id equal to event_id across client, server, and offline events including 5xx requeue retries', async () => {
+    const attempts: CapturedPosthogEvent[][] = [];
+    let callCount = 0;
+    const posthogFetch: typeof fetch = async (_input, init) => {
+      callCount += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { batch?: CapturedPosthogEvent[] };
+      attempts.push(parsed.batch ?? []);
+      if (callCount === 1) {
+        return new Response('transient upstream failure', { status: 503 });
+      }
+      return Response.json({ status: 1 });
+    };
+
+    const tracking = createCloudTracking('2.3.0', baseTestEnv(), { posthogFetch });
+    const deviceId = randomUUID();
+    const visitId = randomUUID();
+    const clientEventId = randomUUID();
+
+    assert.equal(
+      tracking.acceptBrowserBatch(
+        {
+          device_id: deviceId,
+          events: [
+            {
+              event_name: 'page_viewed',
+              event_id: clientEventId,
+              occurred_at: new Date().toISOString(),
+              visit_id: visitId,
+              properties: { page: 'explore', scene: 'gallery' },
+            },
+          ],
+        },
+        { host: 'app.open-design.ai' },
+      ),
+      1,
+    );
+
+    assert.equal(
+      tracking.trackWorkCreated(
+        {
+          accountId: 'acct_r6_1',
+          workspaceId: 'ws_ext_r6_1',
+          workspaceType: 'personal',
+          studio: 'game',
+          workType: 'game',
+          surface: 'cloud_web',
+        },
+        { work_id: 'work_r6_insert_id', create_mode: 'brief', caller: 'user' },
+      ),
+      true,
+    );
+
+    const offlineOccurredAt = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+    assert.equal(
+      tracking.trackTurnLabeled(
+        {
+          anonymousKey: `anon_${'a'.repeat(32)}`,
+          workspaceType: 'personal',
+          studio: 'game',
+          workType: 'game',
+          surface: 'cloud_web',
+        },
+        {
+          turn_id: 'turn_r6_insert_id',
+          chat_id: 'chat_r6_insert_id',
+          work_id: 'work_r6_insert_id',
+          intent_stage: 'new_build',
+          is_correction: false,
+          failure_type: 'none',
+          has_unmet_template_need: false,
+          label_version: 'v2.0',
+          label_model_id: 'labeler-test',
+          sample_reason: 'random_sample',
+          sample_weight: 10,
+        },
+        { occurredAt: offlineOccurredAt },
+      ),
+      true,
+    );
+
+    await tracking.flush({ timeoutMs: 2000 });
+    await tracking.shutdown({ timeoutMs: 2000 });
+
+    assert.equal(attempts.length, 2, '503 requeue should trigger a second batch attempt with identical records');
+    const [firstAttempt, retryAttempt] = attempts;
+    assert.equal(firstAttempt!.length, 3);
+    assert.equal(retryAttempt!.length, 3);
+
+    const emitters = retryAttempt!.map((evt) => evt.properties.emitter).sort();
+    assert.deepEqual(emitters, ['client', 'offline', 'server']);
+
+    for (let i = 0; i < 3; i += 1) {
+      const firstEvt = firstAttempt![i]!;
+      const retryEvt = retryAttempt![i]!;
+      assert.equal(firstEvt.properties.$insert_id, firstEvt.uuid);
+      assert.equal(firstEvt.properties.$insert_id, firstEvt.properties.event_id);
+      assert.equal(retryEvt.properties.$insert_id, firstEvt.properties.$insert_id);
+      assert.equal(retryEvt.properties.$geoip_disable, true);
+    }
+    assert.equal(
+      retryAttempt!.find((evt) => evt.event === 'page_viewed')!.properties.$insert_id,
+      clientEventId,
+    );
+    assert.equal(
+      retryAttempt!.find((evt) => evt.event === 'work_created')!.properties.$insert_id,
+      deterministicV2EventId('work_created', 'work_r6_insert_id'),
+    );
+    assert.equal(
+      retryAttempt!.find((evt) => evt.event === 'turn_labeled')!.properties.$insert_id,
+      deterministicV2EventId('turn_labeled', 'turn_r6_insert_id', 'v2.0'),
+    );
+  });
+
+  it('clamps skewed client occurred_at timestamps to received_at while preserving within-window timestamps and offline/server history', async () => {
+    const receivedAt = new Date('2026-12-13T12:00:00.000Z');
+    const receivedIso = receivedAt.toISOString();
+
+    // Unit boundary tests on clampClientOccurredAt
+    const exactPastBoundary = new Date(receivedAt.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const justPastBoundary = new Date(receivedAt.getTime() - 24 * 60 * 60 * 1000 - 1).toISOString();
+    const exactFutureBoundary = new Date(receivedAt.getTime() + 60_000).toISOString();
+    const justFutureBoundary = new Date(receivedAt.getTime() + 60_001).toISOString();
+    const minusFiveMin = new Date(receivedAt.getTime() - 5 * 60_000).toISOString();
+    const plusThirtySec = new Date(receivedAt.getTime() + 30_000).toISOString();
+
+    assert.equal(clampClientOccurredAt(exactPastBoundary, receivedAt), exactPastBoundary);
+    assert.equal(clampClientOccurredAt(exactFutureBoundary, receivedAt), exactFutureBoundary);
+    assert.equal(clampClientOccurredAt(minusFiveMin, receivedAt), minusFiveMin);
+    assert.equal(clampClientOccurredAt(plusThirtySec, receivedAt), plusThirtySec);
+    assert.equal(clampClientOccurredAt('2026-12-13T19:55:00+08:00', receivedAt), '2026-12-13T11:55:00.000Z');
+
+    assert.equal(clampClientOccurredAt(justPastBoundary, receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt(justFutureBoundary, receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('2026-12-13T12:10:00.000Z', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('2035-01-01T00:00:00.000Z', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('2026-12-11T11:59:59.000Z', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('1970-01-01T00:00:00.000Z', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt(undefined, receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('   ', receivedAt), receivedIso);
+    assert.equal(clampClientOccurredAt('not-a-timestamp', receivedAt), receivedIso);
+
+    // End-to-end collector tests: client batch clamping vs offline & server historical timestamp exemption
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking('2.3.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const deviceId = randomUUID();
+    const visitId = randomUUID();
+    const nowMs = Date.now();
+    const validPastTs = new Date(nowMs - 5 * 60_000).toISOString();
+    const validFutureTs = new Date(nowMs + 30_000).toISOString();
+    const futureSkewTs = new Date(nowMs + 10 * 60_000).toISOString();
+    const extremePastTs = new Date(nowMs - 48 * 60 * 60 * 1000).toISOString();
+    const offline36hTs = new Date(nowMs - 36 * 60 * 60 * 1000).toISOString();
+    const serverLost36hTs = new Date(nowMs - 36 * 60 * 60 * 1000).toISOString();
+
+    const accepted = tracking.acceptBrowserBatch(
+      {
+        device_id: deviceId,
+        events: [
+          {
+            event_name: 'page_viewed',
+            event_id: randomUUID(),
+            occurred_at: validPastTs,
+            visit_id: visitId,
+            properties: { page: 'explore', scene: 'gallery' },
+          },
+          {
+            event_name: 'element_viewed',
+            event_id: randomUUID(),
+            occurred_at: validFutureTs,
+            visit_id: visitId,
+            properties: { page: 'explore', area: 'hero', element: 'banner' },
+          },
+          {
+            event_name: 'element_clicked',
+            event_id: randomUUID(),
+            occurred_at: futureSkewTs,
+            visit_id: visitId,
+            properties: { page: 'explore', area: 'hero', element: 'cta_primary', option_value: 'primary' },
+          },
+          {
+            event_name: 'element_clicked',
+            event_id: randomUUID(),
+            occurred_at: extremePastTs,
+            visit_id: visitId,
+            properties: { page: 'explore', area: 'hero', element: 'cta_secondary', option_value: 'manual' },
+          },
+          {
+            event_name: 'element_clicked',
+            event_id: randomUUID(),
+            occurred_at: 'not-a-valid-date',
+            visit_id: visitId,
+            properties: { page: 'explore', area: 'hero', element: 'dismiss', option_value: 'close_button' },
+          },
+        ],
+      },
+      { host: 'app.open-design.ai' },
+    );
+    assert.equal(accepted, 5);
+
+    assert.equal(
+      tracking.trackTurnLabeled(
+        {
+          anonymousKey: `anon_${'b'.repeat(32)}`,
+          workspaceType: 'personal',
+          studio: 'design',
+          workType: 'ppt',
+          surface: 'cloud_web',
+        },
+        {
+          turn_id: 'turn_r6_skew_offline',
+          chat_id: 'chat_r6_skew_offline',
+          intent_stage: 'revise',
+          is_correction: false,
+          failure_type: 'none',
+          has_unmet_template_need: false,
+          label_version: 'v2.0',
+          label_model_id: 'labeler-test',
+          sample_reason: 'random_sample',
+          sample_weight: 5,
+        },
+        { occurredAt: offline36hTs },
+      ),
+      true,
+    );
+
+    assert.equal(
+      tracking.trackGenerationFinished(
+        {
+          accountId: 'acct_r6_skew',
+          workspaceId: 'ws_ext_r6_skew',
+          workspaceType: 'personal',
+          studio: 'motion',
+          workType: 'motion',
+          surface: 'cloud_web',
+          traceId: randomUUID(),
+        },
+        {
+          generation_id: 'gen_r6_lost_36h',
+          attempt_no: 1,
+          modality: 'video',
+          model_id: 'happywan/happywan-lite',
+          model_provider: 'happywan',
+          billing_route: 'platform',
+          caller: 'user',
+          outcome: 'lost',
+          duration_ms: 90_000,
+        },
+        { occurredAt: serverLost36hTs },
+      ),
+      true,
+    );
+
+    await tracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, 7);
+
+    const [validPastEvt, validFutureEvt, futureSkewEvt, extremePastEvt, invalidTsEvt, offlineEvt, serverLostEvt] =
+      capture.events;
+
+    // Within-window client timestamps remain exact and preserve intra-batch ordering
+    assert.equal(validPastEvt!.timestamp, validPastTs);
+    assert.equal(validPastEvt!.properties.occurred_at, validPastTs);
+    assert.equal(validFutureEvt!.timestamp, validFutureTs);
+    assert.equal(validFutureEvt!.properties.occurred_at, validFutureTs);
+    assert.ok(Date.parse(validPastEvt!.timestamp) < Date.parse(validFutureEvt!.timestamp));
+
+    // Skewed/invalid client timestamps clamp cleanly to received_at
+    assert.equal(futureSkewEvt!.timestamp, futureSkewEvt!.properties.received_at);
+    assert.equal(futureSkewEvt!.properties.occurred_at, futureSkewEvt!.properties.received_at);
+    assert.equal(extremePastEvt!.timestamp, extremePastEvt!.properties.received_at);
+    assert.equal(extremePastEvt!.properties.occurred_at, extremePastEvt!.properties.received_at);
+    assert.equal(invalidTsEvt!.timestamp, invalidTsEvt!.properties.received_at);
+    assert.equal(invalidTsEvt!.properties.occurred_at, invalidTsEvt!.properties.received_at);
+
+    // Offline turn_labeled and server historical events stay untouched
+    assert.equal(offlineEvt!.event, 'turn_labeled');
+    assert.equal(offlineEvt!.timestamp, offline36hTs);
+    assert.equal(offlineEvt!.properties.occurred_at, offline36hTs);
+    assert.notEqual(offlineEvt!.properties.occurred_at, offlineEvt!.properties.received_at);
+
+    assert.equal(serverLostEvt!.event, 'generation_finished');
+    assert.equal(serverLostEvt!.timestamp, serverLost36hTs);
+    assert.equal(serverLostEvt!.properties.occurred_at, serverLost36hTs);
+  });
+
+  it('normalizes kebab-case and mixed-case capability_id to snake_case in sanitizeV2CapabilityId and trackGenerationFinished', async () => {
+    assert.equal(sanitizeV2CapabilityId('text-to-image'), 'text_to_image');
+    assert.equal(sanitizeV2CapabilityId('3d-asset'), '3d_asset');
+    assert.equal(sanitizeV2CapabilityId('3d-world'), '3d_world');
+    assert.equal(sanitizeV2CapabilityId('sound-effects'), 'sound_effects');
+    assert.equal(sanitizeV2CapabilityId('Text-To-Image'), 'text_to_image');
+    assert.equal(sanitizeV2CapabilityId('3D-Asset'), '3d_asset');
+    assert.equal(sanitizeV2CapabilityId('IMAGE.TO.VIDEO'), 'image_to_video');
+    assert.equal(sanitizeV2CapabilityId('  audio--music__v2  '), 'audio_music_v2');
+    assert.equal(sanitizeV2CapabilityId('audio_music'), 'audio_music');
+    assert.equal(sanitizeV2CapabilityId('a'.repeat(64)), 'a'.repeat(64));
+
+    // Reject empty, over-length, invalid punctuation/whitespace, URLs, emails, and secrets
+    assert.equal(sanitizeV2CapabilityId(undefined), undefined);
+    assert.equal(sanitizeV2CapabilityId(null), undefined);
+    assert.equal(sanitizeV2CapabilityId(''), undefined);
+    assert.equal(sanitizeV2CapabilityId('   '), undefined);
+    assert.equal(sanitizeV2CapabilityId('---'), undefined);
+    assert.equal(sanitizeV2CapabilityId('a'.repeat(65)), undefined);
+    assert.equal(sanitizeV2CapabilityId('has space'), undefined);
+    assert.equal(sanitizeV2CapabilityId('bad/slash'), undefined);
+    assert.equal(sanitizeV2CapabilityId('https://evil.test/cap'), undefined);
+    assert.equal(sanitizeV2CapabilityId('www.example.com'), undefined);
+    assert.equal(sanitizeV2CapabilityId('user@example.com'), undefined);
+    assert.equal(sanitizeV2CapabilityId(['sk', 'live', '1234567890abcdef'].join('_')), undefined);
+
+    const capture = createPosthogCapture();
+    const tracking = createCloudTracking('2.3.0', baseTestEnv(), { posthogFetch: capture.fetchFn });
+    const actor = {
+      accountId: 'acct_r6_cap',
+      workspaceId: 'ws_ext_r6_cap',
+      workspaceType: 'personal' as const,
+      studio: 'game' as const,
+      workType: 'game' as const,
+      surface: 'cloud_web' as const,
+    };
+
+    const rawProps = {
+      generation_id: 'gen_r6_cap_1',
+      attempt_no: 1,
+      modality: 'image' as const,
+      model_id: 'google/imagen-4',
+      model_provider: 'google',
+      capability_id: 'text-to-image',
+      billing_route: 'platform' as const,
+      caller: 'own_agent' as const,
+      outcome: 'success' as const,
+      duration_ms: 1200,
+    };
+    assert.equal(tracking.trackGenerationFinished(actor, rawProps), true);
+    assert.equal(rawProps.capability_id, 'text-to-image', 'caller props object must not be mutated');
+
+    assert.equal(
+      tracking.trackGenerationFinished(actor, {
+        ...rawProps,
+        generation_id: 'gen_r6_cap_2',
+        modality: '3d',
+        capability_id: '3D-Asset',
+      }),
+      true,
+    );
+    assert.equal(
+      tracking.trackGenerationFinished(actor, {
+        ...rawProps,
+        generation_id: 'gen_r6_cap_3',
+        modality: 'audio',
+        capability_id: 'Sound-Effects',
+      }),
+      true,
+    );
+    assert.equal(
+      tracking.trackGenerationFinished(actor, {
+        generation_id: 'gen_r6_cap_omitted',
+        attempt_no: 1,
+        modality: 'image',
+        model_id: 'google/imagen-4',
+        model_provider: 'google',
+        billing_route: 'platform',
+        caller: 'user',
+        outcome: 'success',
+        duration_ms: 900,
+      }),
+      true,
+    );
+    assert.equal(
+      tracking.trackGenerationFinished(actor, {
+        ...rawProps,
+        generation_id: 'gen_r6_cap_invalid',
+        capability_id: 'https://evil.test/leak?email=a@b.com',
+      }),
+      true,
+    );
+
+    await tracking.shutdown({ timeoutMs: 2000 });
+    assert.equal(capture.events.length, 5);
+
+    const byGenId = new Map(capture.events.map((evt) => [String(evt.properties.generation_id), evt]));
+    assert.equal(byGenId.get('gen_r6_cap_1')!.properties.capability_id, 'text_to_image');
+    assert.equal(byGenId.get('gen_r6_cap_2')!.properties.capability_id, '3d_asset');
+    assert.equal(byGenId.get('gen_r6_cap_3')!.properties.capability_id, 'sound_effects');
+    assert.equal('capability_id' in byGenId.get('gen_r6_cap_omitted')!.properties, false);
+    assert.equal('capability_id' in byGenId.get('gen_r6_cap_invalid')!.properties, false);
+
+    for (const evt of capture.events) {
+      assert.equal(evt.properties.$insert_id, evt.uuid);
+      const flat = Object.fromEntries(
+        Object.entries(evt.properties).filter(([k]) => !k.startsWith('$')),
+      );
+      const check = validateV2Event(flat);
+      assert.equal(check.ok, true, `unexpected validation error: ${check.errors.join('; ')}`);
+    }
   });
 });

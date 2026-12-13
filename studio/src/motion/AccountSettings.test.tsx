@@ -763,7 +763,7 @@ it('gives the Account upgrade card one v2 click with the same template and entry
     expect(checkout.get('template_id')).toBe('motion-demo');
     expect(checkout.get('entry_id')).toMatch(uuid);
     expect(sent.filter(event => event.event_name === 'element_clicked').map(event => event.properties)).toMatchObject([
-      { page: 'settings', element: 'view_plans', template_id: 'motion-demo', hook_id: checkout.get('hook_id'), entry_id: checkout.get('entry_id') },
+      { page: 'account', area: 'offer_card', element: 'view_plans', nav_target: 'pricing', template_id: 'motion-demo', hook_id: checkout.get('hook_id'), entry_id: checkout.get('entry_id') },
     ]);
   } finally {
     openSpy.mockRestore();
@@ -771,6 +771,7 @@ it('gives the Account upgrade card one v2 click with the same template and entry
     resetAccountSummaryCacheForTest();
     setCachedCloudDisklessMode(null);
     resetTrackingV2ForTests();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   }
 });
@@ -817,7 +818,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
       { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'settings_signin', entry_id: loginAttr.entryId },
     ]);
     expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'sign_in').map(e => e.properties)).toMatchObject([
-      { page: 'settings', element: 'sign_in', hook_id: 'settings_signin', entry_id: loginAttr.entryId },
+      { page: 'account', area: 'entitlement_gate', element: 'sign_in', hook_id: 'settings_signin', entry_id: loginAttr.entryId },
     ]);
 
     // 2. UpgradeGuide shares entry_id with view_plans click & subscription POST
@@ -843,7 +844,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
       { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'workspace_upgrade', entry_id: subAttr.entryId },
     ]);
     expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'view_plans').map(e => e.properties)).toMatchObject([
-      { page: 'settings', element: 'view_plans', hook_id: 'workspace_upgrade', entry_id: subAttr.entryId },
+      { page: 'account', area: 'entitlement_gate', element: 'view_plans', hook_id: 'workspace_upgrade', entry_id: subAttr.entryId },
     ]);
 
     // 3. Remounting SignInGuide / UpgradeGuide in the same visit reuses the previously emitted entry_id on click
@@ -862,7 +863,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
       expect((remountLoginCall?.[2] as { entryId: string }).entryId).toBe(loginAttr.entryId);
       expect(sent.filter(e => e.event_name === 'element_viewed' && e.properties.hook_id === 'settings_signin')).toHaveLength(0);
       expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'sign_in').map(e => e.properties)).toMatchObject([
-        { page: 'settings', element: 'sign_in', hook_id: 'settings_signin', entry_id: loginAttr.entryId },
+        { page: 'account', area: 'entitlement_gate', element: 'sign_in', hook_id: 'settings_signin', entry_id: loginAttr.entryId },
       ]);
 
       sent.length = 0;
@@ -877,7 +878,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
       expect((remountSubCall?.[2] as { entryId: string }).entryId).toBe(subAttr.entryId);
       expect(sent.filter(e => e.event_name === 'element_viewed' && e.properties.hook_id === 'workspace_upgrade')).toHaveLength(0);
       expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'view_plans').map(e => e.properties)).toMatchObject([
-        { page: 'settings', element: 'view_plans', hook_id: 'workspace_upgrade', entry_id: subAttr.entryId },
+        { page: 'account', area: 'entitlement_gate', element: 'view_plans', hook_id: 'workspace_upgrade', entry_id: subAttr.entryId },
       ]);
     } finally {
       act(() => remountRoot.unmount());
@@ -904,7 +905,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
         { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'settings_signin', entry_id: pendingSignInB },
       ]);
       expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'sign_in').map(e => e.properties)).toMatchObject([
-        { page: 'settings', element: 'sign_in', hook_id: 'onboarding_signin', entry_id: pendingSignInB },
+        { page: 'account', area: 'entitlement_gate', element: 'sign_in', hook_id: 'onboarding_signin', entry_id: pendingSignInB },
       ]);
 
       sent.length = 0;
@@ -922,7 +923,7 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
         { page: 'account', area: 'entitlement_gate', element: 'gate', hook_id: 'workspace_upgrade', entry_id: pendingSubB },
       ]);
       expect(sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'view_plans').map(e => e.properties)).toMatchObject([
-        { page: 'settings', element: 'view_plans', hook_id: 'plan_tier_gate', entry_id: pendingSubB },
+        { page: 'account', area: 'entitlement_gate', element: 'view_plans', hook_id: 'plan_tier_gate', entry_id: pendingSubB },
       ]);
     } finally {
       act(() => pendingRoot.unmount());
@@ -935,7 +936,141 @@ it('shares the exact entry_id between SignInGuide and UpgradeGuide element_viewe
     setPrivateSwrIdentity(null);
     setCachedCloudDisklessMode(null);
     resetTrackingV2ForTests();
+    sessionStorage.clear();
     vi.stubGlobal('fetch', origFetch);
+  }
+});
+
+it('deduplicates SubscriptionGuide views across Account/Subscription switches, pairs fast (<1000ms) and repeat v2 clicks, and supports fresh pendingEntryId (OPEND-6953)', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+    observe(target: Element) { this.callback([{ target, isIntersecting: true, intersectionRatio: 0.5 }]); }
+    disconnect() {}
+  });
+  setCachedCloudDisklessMode(true);
+  resetAccountSummaryCacheForTest();
+  setPrivateSwrIdentity(null);
+  sessionStorage.clear();
+  const openSpy = vi.spyOn(window, 'open').mockReturnValue({ opener: window } as Window);
+  const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+  vi.stubGlobal('fetch', vi.fn(async (_input, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { events?: typeof sent };
+    if (Array.isArray(body.events)) sent.push(...body.events);
+    return Response.json({ ok: true });
+  }));
+  configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+    protocol: 'v2', env: 'test', surface: 'cloud_web', posthogEnabled: true, allowlistEnabled: true,
+    appVersion: '2.0.0', appCommit: '1234567', testRunId: '55555555-5555-4555-8555-555555555555',
+  }));
+  try {
+    // 1. Account section: wait 1000ms for IO impression -> paired click -> repeat click reuses same entry_id
+    const accountPage = await open({ state: 'signed-in', plan: 'free', authMode: 'oidc' }, 'en', 'account');
+    act(() => vi.advanceTimersByTime(1000));
+    const accountUpgrade = [...accountPage.querySelectorAll('button')].find(item => item.textContent === 'Upgrade to Plus')!;
+    await act(async () => accountUpgrade.click());
+    await act(async () => accountUpgrade.click());
+    await flushTrackingV2();
+
+    const views1 = sent.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'offer_card');
+    const clicks1 = sent.filter(e => e.event_name === 'element_clicked' && e.properties.area === 'offer_card');
+    expect(views1).toHaveLength(1);
+    expect(views1[0]!.properties).toMatchObject({
+      page: 'account', area: 'offer_card', element: 'card', hook_id: 'workspace_upgrade', entry_id: expect.stringMatching(uuid),
+    });
+    const firstEntryId = String(views1[0]!.properties.entry_id);
+    expect(clicks1).toHaveLength(2);
+    for (const click of clicks1) {
+      expect(click.properties).toMatchObject({
+        page: 'account', area: 'offer_card', element: 'view_plans', nav_target: 'pricing',
+        hook_id: 'workspace_upgrade', entry_id: firstEntryId,
+      });
+    }
+
+    // 2. Switch to Subscription section (new OfferVisit): fast-click at <1000ms before IO settles reuses visit's entry_id, and later IO emits 0 duplicate views
+    sent.length = 0;
+    const subPage = await open({ state: 'signed-in', plan: 'free', authMode: 'oidc' }, 'en', 'subscription');
+    const subUpgrade = [...subPage.querySelectorAll('button')].find(item => item.textContent === 'Upgrade to Plus')!;
+    await act(async () => subUpgrade.click());
+    act(() => vi.advanceTimersByTime(1000));
+    await flushTrackingV2();
+
+    expect(sent.filter(e => e.event_name === 'element_viewed')).toHaveLength(0);
+    expect(sent.filter(e => e.event_name === 'element_clicked').map(e => e.properties)).toEqual([
+      expect.objectContaining({
+        page: 'account', area: 'offer_card', element: 'view_plans', nav_target: 'pricing',
+        hook_id: 'workspace_upgrade', entry_id: firstEntryId,
+      }),
+    ]);
+
+    // 3. Arriving with a fresh pendingEntryId emits a new paired view + click
+    sent.length = 0;
+    const freshPendingEntryId = '33333333-3333-4333-8333-333333333333';
+    setPendingAttribution('subscription', 'studio_free_gate', freshPendingEntryId);
+    const pendingPage = await open({ state: 'signed-in', plan: 'free', authMode: 'oidc' }, 'en', 'account');
+    act(() => vi.advanceTimersByTime(1000));
+    const pendingUpgrade = [...pendingPage.querySelectorAll('button')].find(item => item.textContent === 'Upgrade to Plus')!;
+    await act(async () => pendingUpgrade.click());
+    await flushTrackingV2();
+
+    expect(sent.filter(e => e.event_name === 'element_viewed').map(e => e.properties)).toEqual([
+      expect.objectContaining({
+        page: 'account', area: 'offer_card', element: 'card', hook_id: 'workspace_upgrade', entry_id: freshPendingEntryId,
+      }),
+    ]);
+    expect(sent.filter(e => e.event_name === 'element_clicked').map(e => e.properties)).toEqual([
+      expect.objectContaining({
+        page: 'account', area: 'offer_card', element: 'view_plans', nav_target: 'pricing',
+        hook_id: 'free_limit_gate', entry_id: freshPendingEntryId,
+      }),
+    ]);
+
+    // 4. Standalone Subscription actions (manage_subscription, refresh_billing) emit page='account'
+    sent.length = 0;
+    const plusSubPage = await open({ state: 'signed-in', plan: 'plus', balance: '10.00', authMode: 'oidc' }, 'en', 'subscription');
+    const manageBtn = [...plusSubPage.querySelectorAll('button')].find(item => item.textContent === 'Manage subscription')!;
+    const refreshBtn = plusSubPage.querySelector<HTMLButtonElement>('button[aria-label="Refresh account"]')!;
+    await act(async () => manageBtn.click());
+    await act(async () => refreshBtn.click());
+    await flushTrackingV2();
+
+    expect(sent.filter(e => e.event_name === 'element_clicked').map(e => e.properties)).toEqual([
+      expect.objectContaining({ page: 'account', area: 'account', element: 'manage_subscription' }),
+      expect.objectContaining({ page: 'account', area: 'account', element: 'refresh_billing' }),
+    ]);
+
+    // 5. Cold fast-click (<1000ms before IO settles) on SubscriptionGuide sign-in card shares entry_id with subsequent IO view
+    sent.length = 0;
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    try {
+      const guestPage = await open({ state: 'signed-out', authMode: 'oidc' }, 'en', 'account');
+      const signInNow = [...guestPage.querySelectorAll('button')].find(item => item.textContent === 'Sign in now')!;
+      await act(async () => signInNow.click());
+      act(() => vi.advanceTimersByTime(1000));
+      await flushTrackingV2();
+
+      const signInClick = sent.filter(e => e.event_name === 'element_clicked' && e.properties.area === 'offer_card');
+      const signInView = sent.filter(e => e.event_name === 'element_viewed' && e.properties.area === 'offer_card');
+      expect(signInClick).toHaveLength(1);
+      expect(signInView).toHaveLength(1);
+      expect(signInClick[0]!.properties).toMatchObject({
+        page: 'account', area: 'offer_card', element: 'sign_in', hook_id: 'settings_signin', entry_id: expect.stringMatching(uuid),
+      });
+      expect(signInView[0]!.properties).toMatchObject({
+        page: 'account', area: 'offer_card', element: 'card', hook_id: 'settings_signin', entry_id: signInClick[0]!.properties.entry_id,
+      });
+    } finally {
+      assign.mockRestore();
+    }
+  } finally {
+    openSpy.mockRestore();
+    resetAccountSummaryCacheForTest();
+    setPrivateSwrIdentity(null);
+    setCachedCloudDisklessMode(null);
+    resetTrackingV2ForTests();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   }
 });
 

@@ -804,4 +804,75 @@ describe('SC-4 ArtifactBrowserPane cross-origin preview bridge hardening', () =>
       screenshotUrl: '/cloud-api/super-agent/chats/chat-sc4/annotations/shot-slow.png',
     });
   });
+
+  it('settles opaque-origin 503/404 startup failure instead of false success when posted on the same tick as cross-origin iframe load (OPEND-6953)', async () => {
+    const { buildBrowserTrackingRuntimeConfig } = await import('../../../shared/tracking-runtime-config.ts');
+    const { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } = await import('../motion/trackingV2');
+    const packets: Array<{ event_name: string; studio: string; work_type: string; properties: Record<string, unknown> }> = [];
+    const gameA = makeGameArtifact('artifact-game-503', 'proj-game-503', 'Game 503', 'rev-503');
+
+    Object.defineProperty(navigator, 'doNotTrack', { configurable: true, value: '0' });
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+      posthogEnabled: true, allowlistEnabled: true,
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/motion-api/tracking')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { events?: typeof packets };
+          if (Array.isArray(body.events)) packets.push(...body.events);
+          return Response.json({ ok: true });
+        }
+        if (url.includes('/games/proj-game-503/preview-url')) {
+          return Response.json({
+            url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-503/play/~t/om_gpt_503.sig/index.html?rev=rev-503`,
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          });
+        }
+        if (url.includes('/games/proj-game-503/card')) {
+          return Response.json({ id: 'proj-game-503', title: 'Game 503', source: 'mine', status: 'ready' });
+        }
+        return Response.json({});
+      }),
+    );
+
+    try {
+      await renderPane({ artifacts: [gameA], activeTabId: gameA.id });
+      await flush(6);
+
+      const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="Game 503"]')!;
+      expect(iframe).toBeTruthy();
+
+      await act(async () => {
+        iframe.dispatchEvent(new Event('load'));
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          origin: 'null',
+          data: { type: 'opengame:startup', state: 'failed' },
+        }));
+        await new Promise(resolve => setTimeout(resolve, 20));
+      });
+      await flushTrackingV2();
+
+      const workLoads = packets.filter(packet => packet.event_name === 'work_load_finished');
+      expect(workLoads).toHaveLength(1);
+      expect(workLoads[0]).toMatchObject({
+        studio: 'game',
+        work_type: 'game',
+        properties: {
+          work_id: 'proj-game-503',
+          load_scene: 'studio_preview',
+          is_owner_view: true,
+          outcome: 'failure',
+          failure_code: 'runtime_error',
+          failure_category: 'product',
+        },
+      });
+    } finally {
+      resetTrackingV2ForTests();
+      sessionStorage.clear();
+    }
+  });
 });

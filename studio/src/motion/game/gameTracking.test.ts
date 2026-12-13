@@ -4,7 +4,7 @@ import type { GameCard } from '../../../../shared/game-contract';
 import { buildBrowserTrackingRuntimeConfig } from '../../../../shared/tracking-runtime-config';
 import { validProperties } from '../../../../tracking/core.ts';
 import { studioEvents } from '../../../../tracking/events.ts';
-import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } from '../trackingV2';
+import { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests, syncV2ActivePageContext } from '../trackingV2';
 
 const sent: { event: string; properties: Record<string, unknown> }[] = [];
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async (event: string, properties: Record<string, unknown>) => { sent.push({ event, properties }); return 'queued'; }) }));
@@ -325,7 +325,7 @@ describe('Game Studio tracking v2', () => {
     expect(await flushTrackingV2()).toBe('accepted');
     expect(properties('element_viewed')).toEqual([
       { page: 'studio', area: 'game_gallery', element: 'banner' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post' },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'community_post' },
     ]);
     expect(properties('element_clicked')).toEqual([
       { page: 'studio', area: 'game_detail', element: 'preview_refresh', work_id: 'game-v2-1', option_value: 'preview_auto_refresh' },
@@ -334,17 +334,108 @@ describe('Game Studio tracking v2', () => {
       { page: 'home', scene: 'my_works', area: 'assets_library', element: 'open', work_id: 'game-v2-1' },
       { page: 'home', scene: 'my_works', area: 'assets_library', element: 'view_all' },
       { page: 'home', scene: 'my_works', area: 'assets_library', element: 'nav_item', nav_target: 'studio' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'filter', option_value: 'type_earnings' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'open_news_source', option_value: 'reported', position: 1 },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'create', option_value: 'earnings', position: 2 },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'load_more' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'community_topic', option_value: 'mini_games', position: 3 },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'follow_creator', option_value: 'wechat_on' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'like', option_value: 'like_add', position: 4 },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post', option_value: 'earnings', position: 5 },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'react_post', option_value: 'fire_on' },
-      { page: 'studio', scene: 'community', area: 'game_community', element: 'open', work_id: 'game-v2-1', option_value: 'earnings', position: 6 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'filter', option_value: 'type_earnings' },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'open_news_source', option_value: 'reported', position: 1 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'create', option_value: 'earnings', position: 2 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'load_more' },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'community_topic', option_value: 'mini_games', position: 3 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'follow_creator', option_value: 'wechat_on' },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'like', option_value: 'like_add', position: 4 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'community_post', option_value: 'earnings', position: 5 },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'react_post', option_value: 'fire_on' },
+      { page: 'explore', scene: 'community', area: 'game_community', element: 'open', work_id: 'game-v2-1', option_value: 'earnings', position: 6 },
     ]);
+    const communityEvents = events.filter(event => event.properties.area === 'game_community');
+    expect(communityEvents).toHaveLength(11);
+    for (const event of communityEvents) {
+      expect(event).toMatchObject({ studio: 'none', work_type: 'none' });
+    }
+  });
+
+  it('adapts reportCommunity* v2 page, studio, and work_type to the synced active route context', async () => {
+    const communityItem = { id: 'post-99', type: 'earnings' as const, sourceType: 'reported' as const };
+
+    // 1. Explore community route (/explore/community or /zh-CN/explore/community) -> explore / none
+    syncV2ActivePageContext({ page: 'explore', scene: 'community', studio: 'none', workType: 'none' });
+    tracking.reportCommunityShown(5, 1);
+    tracking.reportCommunityFilter('type', 'earnings');
+
+    // 2. Game Studio active route -> studio / game
+    syncV2ActivePageContext({ page: 'studio', scene: 'game', studio: 'game', workType: 'game' });
+    tracking.reportCommunityShown(5, 1);
+    tracking.reportCommunityPostOpen(communityItem, 2);
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    const communityEvents = events.filter(event => event.properties.area === 'game_community');
+    expect(communityEvents).toHaveLength(4);
+    expect(communityEvents[0]).toMatchObject({
+      event_name: 'element_viewed',
+      studio: 'none',
+      work_type: 'none',
+      properties: { page: 'explore', scene: 'community', area: 'game_community', element: 'community_post' },
+    });
+    expect(communityEvents[1]).toMatchObject({
+      event_name: 'element_clicked',
+      studio: 'none',
+      work_type: 'none',
+      properties: { page: 'explore', scene: 'community', area: 'game_community', element: 'filter', option_value: 'type_earnings' },
+    });
+    expect(communityEvents[2]).toMatchObject({
+      event_name: 'element_viewed',
+      studio: 'game',
+      work_type: 'game',
+      properties: { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post' },
+    });
+    expect(communityEvents[3]).toMatchObject({
+      event_name: 'element_clicked',
+      studio: 'game',
+      work_type: 'game',
+      properties: { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post', position: 2 },
+    });
+  });
+
+  it('prefers explicit CommunityV2RouteContext over global active context and skips suppressed slots', async () => {
+    const communityItem = { id: 'post-slot', type: 'earnings' as const, sourceType: 'reported' as const };
+    syncV2ActivePageContext({ page: 'explore', scene: 'gallery', studio: 'none', workType: 'none' });
+
+    // Hidden KeepAlive slot (`suppressed: true`) emits neither legacy surface_view nor v2 element_viewed.
+    tracking.reportCommunityShown(5, 1, {
+      page: 'studio',
+      studio: 'game',
+      workType: 'game',
+      suppressed: true,
+    });
+    expect(of('surface_view')).toHaveLength(0);
+
+    // Active slot context overrides foreign global active page context.
+    tracking.reportCommunityShown(5, 1, {
+      page: 'studio',
+      studio: 'game',
+      workType: 'game',
+      suppressed: false,
+    });
+    tracking.reportCommunityPostOpen(communityItem, 1, {
+      page: 'studio',
+      studio: 'game',
+      workType: 'game',
+      suppressed: false,
+    });
+
+    expect(await flushTrackingV2()).toBe('accepted');
+    const communityEvents = events.filter(event => event.properties.area === 'game_community');
+    expect(communityEvents).toHaveLength(2);
+    expect(communityEvents[0]).toMatchObject({
+      event_name: 'element_viewed',
+      studio: 'game',
+      work_type: 'game',
+      properties: { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post' },
+    });
+    expect(communityEvents[1]).toMatchObject({
+      event_name: 'element_clicked',
+      studio: 'game',
+      work_type: 'game',
+      properties: { page: 'studio', scene: 'community', area: 'game_community', element: 'community_post', position: 1 },
+    });
   });
 });
 

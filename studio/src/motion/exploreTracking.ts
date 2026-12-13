@@ -49,8 +49,9 @@ function creativePageV2(page: CreativePage): V2Page {
     case 'brand_kit':
       return 'settings';
     case 'skills':
+      return 'explore';
     case 'assets':
-      return 'library';
+      return 'home';
     case 'model_hub':
     case 'model_overview':
       return 'explore';

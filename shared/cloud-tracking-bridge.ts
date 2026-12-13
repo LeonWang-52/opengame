@@ -62,6 +62,8 @@ export interface CloudBridgeWorkUsableEvent {
 }
 
 export interface CloudBridgeTurnStartedEvent {
+  /** Internal runtime discriminator only, never a Tracking v2 event property. */
+  readonly isPilot?: boolean;
   readonly turnId: string;
   readonly chatId: string;
   readonly workId?: string;
@@ -73,7 +75,18 @@ export interface CloudBridgeTurnStartedEvent {
   readonly traceId: string;
 }
 
+export type PilotDeliveryKind = 'game' | 'motion' | 'prototype' | 'ppt' | 'design' | 'image' | 'audio' | 'video' | '3d';
+
 export interface CloudBridgeTurnFinishedEvent {
+  /** Internal ledger only. Never forward to Tracking v2 event properties or the cold archive. */
+  readonly isPilot?: boolean;
+  readonly declaredKinds?: readonly PilotDeliveryKind[];
+  readonly savedDelivery?: {
+    savedAt: Date;
+    kinds: readonly PilotDeliveryKind[];
+    /** Subset matched to the very same declared and successfully saved jobs. */
+    confirmedKinds?: readonly PilotDeliveryKind[];
+  };
   readonly turnId: string;
   readonly chatId: string;
   readonly workId?: string;

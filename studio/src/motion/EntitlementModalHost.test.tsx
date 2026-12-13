@@ -4,7 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../tracking/core';
 import { omEvents } from '../../../tracking/events';
+import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runtime-config';
+import { V2RouteContext } from '../router/V2RouteContext';
 import { EntitlementModalHost, preloadEntitlementPromoModal } from './EntitlementModalHost';
+import {
+  configureTrackingV2,
+  flushTrackingV2,
+  resetTrackingV2ForTests,
+  syncV2ActivePageContext,
+} from './trackingV2';
 import {
   isEntitlementModalOpen,
   markExternalCheckoutPending,
@@ -132,5 +140,110 @@ describe('EntitlementModalHost checkout-return telemetry', () => {
 
     expect(document.querySelector('.om-epm-modal')).toBeNull();
     expect(isEntitlementModalOpen()).toBe(false);
+  });
+
+  it('deduplicates self-initiated v2 modal exposures, propagates adopted entry_id to EntitlementPromoModal clicks, and honors caller entryId', async () => {
+    await preloadEntitlementPromoModal();
+    const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          events?: Array<{ event_name: string; properties: Record<string, unknown> }>;
+        };
+        if (Array.isArray(body.events)) sent.push(...body.events);
+        return Response.json({ ok: true });
+      }),
+    );
+    configureTrackingV2(
+      buildBrowserTrackingRuntimeConfig({
+        protocol: 'v2',
+        env: 'test',
+        surface: 'cloud_web',
+        posthogEnabled: true,
+        allowlistEnabled: true,
+        appVersion: '2.0.0',
+        appCommit: '1234567',
+        testRunId: '55555555-5555-4555-8555-555555555555',
+      }),
+    );
+    const routeArrival = {
+      arrivalKey: 'home:my_works',
+      page: 'home' as const,
+      scene: 'my_works' as const,
+      studio: 'none' as const,
+      workType: 'none' as const,
+    };
+    syncV2ActivePageContext(routeArrival);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    try {
+      act(() => {
+        root!.render(
+          <V2RouteContext.Provider value={{ arrival: routeArrival, suppressed: false }}>
+            <EntitlementModalHost />
+          </V2RouteContext.Provider>,
+        );
+      });
+
+      // 1. First self-initiated open emits 1 element_viewed with canonical page/scene.
+      act(() => {
+        openEntitlementModal({ mode: 'upgrade', hookId: 'studio_free_gate' });
+      });
+      await flushTrackingV2();
+      const firstViews = sent.filter(e => e.event_name === 'element_viewed');
+      expect(firstViews).toHaveLength(1);
+      const firstEntryId = firstViews[0]!.properties.entry_id as string;
+      expect(firstViews[0]!.properties).toMatchObject({
+        page: 'home',
+        scene: 'my_works',
+        area: 'entitlement_gate',
+        element: 'gate',
+        hook_id: 'free_limit_gate',
+      });
+
+      // Close and reopen self-initiated modal in same visit: 0 duplicate views, dismiss click adopts firstEntryId.
+      act(() => {
+        document.querySelector<HTMLButtonElement>('.om-epm-close')?.click();
+      });
+      act(() => {
+        openEntitlementModal({ mode: 'upgrade', hookId: 'studio_free_gate' });
+      });
+      act(() => {
+        document.querySelector<HTMLButtonElement>('.om-epm-close')?.click();
+      });
+      await flushTrackingV2();
+
+      expect(sent.filter(e => e.event_name === 'element_viewed')).toHaveLength(1);
+      const clicks = sent.filter(e => e.event_name === 'element_clicked');
+      expect(clicks).toHaveLength(2);
+      expect(clicks[0]!.properties).toMatchObject({
+        page: 'home',
+        scene: 'my_works',
+        element: 'dismiss',
+        entry_id: firstEntryId,
+      });
+      expect(clicks[1]!.properties).toMatchObject({
+        page: 'home',
+        scene: 'my_works',
+        element: 'dismiss',
+        entry_id: firstEntryId,
+      });
+
+      // 2. Caller-seeded entryId gets its own namespaced viewKey and preserves callerEntryId.
+      const callerEntryId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+      act(() => {
+        openEntitlementModal({ mode: 'upgrade', hookId: 'studio_free_gate', entryId: callerEntryId });
+      });
+      await flushTrackingV2();
+      const allViews = sent.filter(e => e.event_name === 'element_viewed');
+      expect(allViews).toHaveLength(2);
+      expect(allViews[1]!.properties.entry_id).toBe(callerEntryId);
+    } finally {
+      resetTrackingV2ForTests();
+      vi.unstubAllGlobals();
+    }
   });
 });

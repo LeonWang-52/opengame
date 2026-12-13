@@ -9,7 +9,8 @@ import {
   type EntitlementAttributionContext,
   type EntitlementHookId,
 } from './entitlementModalBus';
-import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
+import { isTrackingV2Protocol, trackV2ElementClicked, trackV2ElementViewedWithEntryId } from './trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { normalizeHookId } from '../../../tracking/v2/contract.ts';
 import offerStyles from './GenerationOffer.module.css';
 import './EntitlementTouchpointCards.css';
@@ -55,6 +56,7 @@ export function FreePlanGenerationGate({
   entryId?: string;
 }) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext({ page: 'studio' });
   const blackFriday = useBlackFridayActive();
   const entryIdRef = useRef<string>(externalEntryId ?? newCampaignEntryId());
   if (externalEntryId && entryIdRef.current !== externalEntryId) {
@@ -67,31 +69,42 @@ export function FreePlanGenerationGate({
   const attrFields = entitlementAttributionFields(resolvedAttr);
 
   useEffect(() => {
+    let effectiveEntryId = entryIdRef.current;
+    if (!suppressViewTracking && !routeCtx.suppressed) {
+      const result = trackV2ElementViewedWithEntryId(
+        {
+          page: routeCtx.page,
+          ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+          area: 'entitlement_gate',
+          element: 'gate',
+          hook_id: normalizeHookId(hookId),
+          entry_id: effectiveEntryId,
+        },
+        {
+          studio: attribution?.studioId ?? routeCtx.studio,
+          viewKey: `entitlement_touchpoint_card:${hookId}`,
+        },
+      );
+      if (result.status === 'duplicate' && result.entryId) {
+        effectiveEntryId = result.entryId;
+        entryIdRef.current = result.entryId;
+      }
+    }
     trackGateImpression({
       page_name: 'creative_studio',
       area: 'entitlement_gate',
       element: 'banner',
       hook_id: hookId,
-      entry_id: entryIdRef.current,
+      entry_id: effectiveEntryId,
       ...attrFields,
     });
-    if (!suppressViewTracking) {
-      trackV2ElementViewed(
-        {
-          page: 'studio',
-          area: 'entitlement_gate',
-          element: 'gate',
-          hook_id: normalizeHookId(hookId),
-          entry_id: entryIdRef.current,
-        },
-        { studio: attribution?.studioId },
-      );
-    }
-  }, [hookId, suppressViewTracking, attribution?.studioId, attrFields.model_id, attrFields.model_provider, attrFields.modality, attrFields.gate_reason, attrFields.user_plan]);
+  }, [hookId, suppressViewTracking, routeCtx.suppressed, routeCtx.page, routeCtx.scene, routeCtx.studio, attribution?.studioId, attrFields.model_id, attrFields.model_provider, attrFields.modality, attrFields.gate_reason, attrFields.user_plan]);
 
   const openUpgradeModal = () => {
     const clickedEntryId = entryIdRef.current;
-    entryIdRef.current = newCampaignEntryId();
+    if (!isTrackingV2Protocol()) {
+      entryIdRef.current = newCampaignEntryId();
+    }
     trackGateClick({
       page_name: 'creative_studio',
       area: 'entitlement_gate',
@@ -102,13 +115,14 @@ export function FreePlanGenerationGate({
     });
     trackV2ElementClicked(
       {
-        page: 'studio',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'entitlement_gate',
         element: 'upgrade',
         hook_id: normalizeHookId(hookId),
         entry_id: clickedEntryId,
       },
-      { studio: attribution?.studioId },
+      { studio: attribution?.studioId ?? routeCtx.studio },
     );
     openEntitlementModal({
       mode: 'upgrade',
@@ -187,6 +201,7 @@ export function InsufficientBalanceFailureGate({
   entryId?: string;
 }) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext({ page: 'studio' });
   const entryIdRef = useRef<string>(externalEntryId ?? newCampaignEntryId());
   if (externalEntryId && entryIdRef.current !== externalEntryId) {
     entryIdRef.current = externalEntryId;
@@ -198,27 +213,36 @@ export function InsufficientBalanceFailureGate({
   const attrFields = entitlementAttributionFields(resolvedAttr);
 
   useEffect(() => {
+    let effectiveEntryId = entryIdRef.current;
+    if (!suppressViewTracking && !routeCtx.suppressed) {
+      const result = trackV2ElementViewedWithEntryId(
+        {
+          page: routeCtx.page,
+          ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+          area: 'entitlement_gate',
+          element: 'gate',
+          hook_id: normalizeHookId(hookId),
+          entry_id: effectiveEntryId,
+        },
+        {
+          studio: attribution?.studioId ?? routeCtx.studio,
+          viewKey: `entitlement_touchpoint_card:${hookId}`,
+        },
+      );
+      if (result.status === 'duplicate' && result.entryId) {
+        effectiveEntryId = result.entryId;
+        entryIdRef.current = result.entryId;
+      }
+    }
     trackGateImpression({
       page_name: 'creative_studio',
       area: 'entitlement_gate',
       element: 'banner',
       hook_id: hookId,
-      entry_id: entryIdRef.current,
+      entry_id: effectiveEntryId,
       ...attrFields,
     });
-    if (!suppressViewTracking) {
-      trackV2ElementViewed(
-        {
-          page: 'studio',
-          area: 'entitlement_gate',
-          element: 'gate',
-          hook_id: normalizeHookId(hookId),
-          entry_id: entryIdRef.current,
-        },
-        { studio: attribution?.studioId },
-      );
-    }
-  }, [hookId, suppressViewTracking, attribution?.studioId, attrFields.model_id, attrFields.model_provider, attrFields.modality, attrFields.gate_reason, attrFields.user_plan]);
+  }, [hookId, suppressViewTracking, routeCtx.suppressed, routeCtx.page, routeCtx.scene, routeCtx.studio, attribution?.studioId, attrFields.model_id, attrFields.model_provider, attrFields.modality, attrFields.gate_reason, attrFields.user_plan]);
 
   return (
     <div className="om-entitlement-gate" data-tone="warning" role="alert">
@@ -233,7 +257,9 @@ export function InsufficientBalanceFailureGate({
           data-primary
           onClick={() => {
             const clickedEntryId = entryIdRef.current;
-            entryIdRef.current = newCampaignEntryId();
+            if (!isTrackingV2Protocol()) {
+              entryIdRef.current = newCampaignEntryId();
+            }
             trackGateClick({
               page_name: 'creative_studio',
               area: 'entitlement_gate',
@@ -244,13 +270,14 @@ export function InsufficientBalanceFailureGate({
             });
             trackV2ElementClicked(
               {
-                page: 'studio',
+                page: routeCtx.page,
+                ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
                 area: 'entitlement_gate',
                 element: 'recharge',
                 hook_id: normalizeHookId(hookId),
                 entry_id: clickedEntryId,
               },
-              { studio: attribution?.studioId },
+              { studio: attribution?.studioId ?? routeCtx.studio },
             );
             openEntitlementModal({
               mode: 'upgrade',
@@ -273,19 +300,27 @@ export function InsufficientBalanceFailureGate({
  */
 export function AssetsGuestEmptyState({ suppressViewTracking = false }: { suppressViewTracking?: boolean } = {}) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext({ page: 'home' });
   const entryIdRef = useRef<string>(newCampaignEntryId());
 
   useEffect(() => {
-    if (!suppressViewTracking) {
-      trackV2ElementViewed({
-        page: 'home',
-        area: 'entitlement_gate',
-        element: 'gate',
-        hook_id: 'onboarding_signin',
-        entry_id: entryIdRef.current,
-      });
+    if (!suppressViewTracking && !routeCtx.suppressed) {
+      const result = trackV2ElementViewedWithEntryId(
+        {
+          page: routeCtx.page,
+          ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+          area: 'entitlement_gate',
+          element: 'gate',
+          hook_id: 'onboarding_signin',
+          entry_id: entryIdRef.current,
+        },
+        { viewKey: 'entitlement_touchpoint_card:assets_empty' },
+      );
+      if (result.status === 'duplicate' && result.entryId) {
+        entryIdRef.current = result.entryId;
+      }
     }
-  }, [suppressViewTracking]);
+  }, [suppressViewTracking, routeCtx.suppressed, routeCtx.page, routeCtx.scene]);
 
   return (
     <section className="om-assets-guest-empty" aria-label={t('Sign in to access your asset library')}>
@@ -300,10 +335,13 @@ export function AssetsGuestEmptyState({ suppressViewTracking = false }: { suppre
         data-primary
         onClick={() => {
           const clickedEntryId = entryIdRef.current;
-          entryIdRef.current = newCampaignEntryId();
+          if (!isTrackingV2Protocol()) {
+            entryIdRef.current = newCampaignEntryId();
+          }
           trackGateClick({ page_name: 'assets', area: 'entitlement_gate', element: 'sign_in', hook_id: 'assets_empty' });
           trackV2ElementClicked({
-            page: 'home',
+            page: routeCtx.page,
+            ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
             area: 'entitlement_gate',
             element: 'sign_in',
             hook_id: 'onboarding_signin',

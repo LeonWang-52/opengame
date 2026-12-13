@@ -827,4 +827,104 @@ describe('cloud game preview error fallback and narrow mobile viewport scaling (
       await act(async () => pane.root.unmount());
     }
   });
+
+  it('settles isolated preview lease errors as failure(network_error/upstream), recovers on Retry, and emits zero events for private guest previews (OPEND-6953)', async () => {
+    const { buildBrowserTrackingRuntimeConfig } = await import('../../../shared/tracking-runtime-config.ts');
+    const { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } = await import('../motion/trackingV2');
+    type Packet = { event_name: string; studio: string; work_type: string; trace_id?: string; properties: Record<string, unknown> };
+    const packets: Packet[] = [];
+    const workLoads = () => packets.filter(packet => packet.event_name === 'work_load_finished');
+
+    Object.defineProperty(navigator, 'doNotTrack', { configurable: true, value: '0' });
+    configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+      protocol: 'v2', env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+      posthogEnabled: true, allowlistEnabled: true,
+    }));
+
+    // 1. Failed /preview-url lease settles as failure(network_error/upstream), and Retry recovers with a fresh load_id.
+    const pane = ownedGamePane('ready', 'rev-lease');
+    vi.spyOn(gameApi, 'cloudCard').mockResolvedValue(pane.game);
+    let failLease = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init?: RequestInit) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname.endsWith('/motion-api/tracking')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { events?: Packet[] };
+        if (Array.isArray(body.events)) packets.push(...body.events);
+        return Response.json({ ok: true });
+      }
+      if (url.pathname.endsWith('/preview-url')) {
+        if (failLease) return Response.json({ error: 'Preview lease failed' }, { status: 503 });
+        return Response.json({ url: '/signed/rev-lease/index.html', revision: 'rev-lease' });
+      }
+      return Response.json({});
+    });
+
+    try {
+      await pane.render();
+      await flushTrackingV2();
+      expect(workLoads()).toHaveLength(1);
+      expect(workLoads()[0]).toMatchObject({
+        studio: 'game',
+        work_type: 'game',
+        properties: {
+          work_id: 'owned-runner',
+          load_scene: 'studio_preview',
+          is_owner_view: true,
+          outcome: 'failure',
+          failure_code: 'network_error',
+          failure_category: 'upstream',
+        },
+      });
+      const failedLoadId = workLoads()[0]!.properties.load_id;
+
+      failLease = false;
+      const retryBtn = [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find(
+        btn => btn.textContent?.trim() === 'Retry',
+      )!;
+      await act(async () => {
+        retryBtn.click();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const recoveredFrame = pane.frame()!;
+      expect(recoveredFrame).toBeTruthy();
+      act(() => { recoveredFrame.dispatchEvent(new Event('load')); });
+      await act(async () => { vi.advanceTimersByTime(0); });
+      await act(async () => pane.root.unmount());
+      await flushTrackingV2();
+
+      expect(workLoads()).toHaveLength(2);
+      expect(workLoads()[1]!.properties).toMatchObject({
+        work_id: 'owned-runner',
+        load_scene: 'studio_preview',
+        is_owner_view: true,
+        outcome: 'success',
+      });
+      expect(workLoads()[1]!.properties.load_id).not.toBe(failedLoadId);
+
+      // 2. Cloud guest blocked from private preview must emit zero work_load_finished events (no spurious cancelled on unmount).
+      packets.length = 0;
+      setCachedCloudDisklessMode(true);
+      setCloudAuthHint('guest');
+      const guestPane = ownedGamePane('ready', 'rev-private');
+      vi.spyOn(gameApi, 'cloudCard').mockResolvedValue(guestPane.game);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init?: RequestInit) => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname.endsWith('/motion-api/tracking')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { events?: Packet[] };
+          if (Array.isArray(body.events)) packets.push(...body.events);
+          return Response.json({ ok: true });
+        }
+        return Response.json({});
+      });
+      await guestPane.render();
+      await act(async () => guestPane.root.unmount());
+      await flushTrackingV2();
+      expect(workLoads()).toHaveLength(0);
+    } finally {
+      setCloudAuthHint(null);
+      setCachedCloudDisklessMode(null);
+      resetTrackingV2ForTests();
+      sessionStorage.clear();
+    }
+  });
 });

@@ -9,6 +9,7 @@ import { McpCopyFallback } from './McpCopyFallback';
 import { mcpGalleryCards, mcpGalleryCategories, recordMcpGalleryPosition, type McpGalleryCard, type McpGalleryCategory } from './mcpGallery';
 import { formatMcpAgentPrompt, localizedMcpExample, type McpCaseTarget } from './mcpShowcaseData';
 import { trackV2ElementClicked, trackV2ElementViewed } from './trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { sanitizeSnakeEnum, sanitizeV2EntityId } from '../../../tracking/v2/contract';
 
 function cardTarget(card: McpGalleryCard, title: string): McpCaseTarget | null {
@@ -35,6 +36,7 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
   onPreview: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
+  const routeCtx = useV2RouteContext({ page: 'settings', scene: 'mcp', studio: 'none', workType: 'none' });
   const [selectedCategory, setCategory] = useState(initialCategory);
   const category = !brandKitEnabled && selectedCategory === 'brandkit' ? 'all' : selectedCategory;
   const [preview, setPreview] = useState<McpGalleryCard | null>(null);
@@ -64,12 +66,17 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
   }, [copiedCardId]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || routeCtx.suppressed) return;
     trackV2ElementViewed(
-      { page: 'library', area: 'mcp_connect', element: 'open_template' },
-      { viewKey: 'mcp_template_showcase', studio: 'motion' },
+      {
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+        area: 'mcp_connect',
+        element: 'open_template',
+      },
+      { viewKey: 'mcp_template_showcase', studio: routeCtx.studio, workType: routeCtx.workType },
     );
-  }, [enabled]);
+  }, [enabled, routeCtx.suppressed, routeCtx.page, routeCtx.scene, routeCtx.studio, routeCtx.workType]);
 
   useEffect(() => {
     if (!enabled || (!brandKitEnabled && preview?.kind === 'brand-kit')) setPreview(null);
@@ -78,12 +85,13 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
   async function copyPrompt(card: McpGalleryCard) {
     const workId = sanitizeV2EntityId(card.templateId ?? card.skillId ?? card.brandKitId ?? card.id);
     trackV2ElementClicked({
-      page: 'library',
+      page: routeCtx.page,
+      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
       area: 'mcp_connect',
       element: 'copy_instruction',
       ...(workId ? { work_id: workId } : {}),
       option_value: sanitizeSnakeEnum(card.kind) ?? 'template',
-    }, { studio: 'motion' });
+    }, { studio: routeCtx.studio, workType: routeCtx.workType });
     const attempt = ++latestCopy.current;
     setCopiedCardId(null);
     setManualCopy(null);
@@ -104,11 +112,12 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
       const selected = categories.find(([key]) => key === value)?.[0];
       if (!selected) return;
       trackV2ElementClicked({
-        page: 'library',
+        page: routeCtx.page,
+        ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
         area: 'mcp_connect',
         element: 'filter',
         option_value: sanitizeSnakeEnum(selected) ?? 'all',
-      }, { studio: 'motion' });
+      }, { studio: routeCtx.studio, workType: routeCtx.workType });
       setCategory(selected);
       onCategory(selected);
     }}>
@@ -133,12 +142,13 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
                 onClick={event => {
                   const workId = sanitizeV2EntityId(card.templateId ?? card.skillId ?? card.brandKitId ?? card.id);
                   trackV2ElementClicked({
-                    page: 'library',
+                    page: routeCtx.page,
+                    ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
                     area: 'mcp_connect',
                     element: 'open_template',
                     ...(workId ? { work_id: workId } : {}),
                     option_value: sanitizeSnakeEnum(card.kind) ?? 'template',
-                  }, { studio: 'motion' });
+                  }, { studio: routeCtx.studio, workType: routeCtx.workType });
                   previewTrigger.current = event.currentTarget;
                   setPreview(card);
                   onPreview(card.id);
@@ -177,7 +187,16 @@ export function McpTemplateShowcase({ enabled, brandKitEnabled, initialCategory,
     </Tabs>
     <div className="om-mcp-gallery-more">
       <Button variant="plain" className="om-mcp-demo-library" onClick={event => {
-        trackV2ElementClicked({ page: 'library', area: 'mcp_connect', element: 'cta_secondary', option_value: 'all_templates' }, { studio: 'motion' });
+        trackV2ElementClicked(
+          {
+            page: routeCtx.page,
+            ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+            area: 'mcp_connect',
+            element: 'cta_secondary',
+            option_value: 'all_templates',
+          },
+          { studio: routeCtx.studio, workType: routeCtx.workType },
+        );
         openLibrary(event.currentTarget);
       }}>
         <span>{t('All 30+ templates')}</span>

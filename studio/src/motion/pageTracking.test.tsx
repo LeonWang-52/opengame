@@ -232,3 +232,37 @@ it('propagates validated entry_from onto settings page views and account clicks 
   expectAdmitted();
   expect(JSON.stringify(sent)).not.toMatch(/PRIVATE_TEXT/);
 });
+
+it('aligns Skills v2 events to explore/skills and defaults account settings clicks to page=account', async () => {
+  const { buildBrowserTrackingRuntimeConfig } = await import('../../../shared/tracking-runtime-config.ts');
+  const { configureTrackingV2, flushTrackingV2, resetTrackingV2ForTests } = await import('./trackingV2');
+  const { motionSkills } = await import('./skillCatalog');
+  const v2Events: Array<{ event_name: string; studio: string; work_type: string; properties: Record<string, unknown> }> = [];
+  Object.defineProperty(navigator, 'doNotTrack', { configurable: true, value: '0' });
+  vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { events?: typeof v2Events };
+    if (Array.isArray(body.events)) v2Events.push(...body.events);
+    return Response.json({ ok: true });
+  }));
+  configureTrackingV2(buildBrowserTrackingRuntimeConfig({
+    protocol: 'v2', env: 'test', surface: 'cloud_web', appVersion: '2.0.0', appCommit: '1234567',
+    posthogEnabled: true, allowlistEnabled: true,
+  }));
+  try {
+    tracking.reportSkillCategory('Explainers', 4);
+    tracking.reportSkillDetailShown(motionSkills[0]!, 'detail-1');
+    tracking.reportSettingsClick('account', 'refresh_billing');
+    tracking.reportSettingsClick('provider_detail', 'refresh_billing');
+    expect(await flushTrackingV2()).toBe('accepted');
+    expect(v2Events.map(event => ({ name: event.event_name, studio: event.studio, work_type: event.work_type, page: event.properties.page, scene: event.properties.scene, area: event.properties.area, element: event.properties.element }))).toEqual([
+      { name: 'element_clicked', studio: 'none', work_type: 'none', page: 'explore', scene: 'skills', area: 'skills_library', element: 'category_select' },
+      { name: 'element_viewed', studio: 'none', work_type: 'none', page: 'explore', scene: 'skills', area: 'template_detail', element: 'detail' },
+      { name: 'element_clicked', studio: 'none', work_type: 'none', page: 'account', scene: undefined, area: 'account', element: 'refresh_billing' },
+      { name: 'element_clicked', studio: 'none', work_type: 'none', page: 'settings', scene: undefined, area: 'provider_detail', element: 'refresh_billing' },
+    ]);
+    expect(v2Events.some(event => event.properties.page === 'library')).toBe(false);
+  } finally {
+    resetTrackingV2ForTests();
+    sessionStorage.clear();
+  }
+});

@@ -17,9 +17,10 @@ import {
   PILOT_MODEL_SWITCH_MESSAGES,
   pilotModelSwitchRequestId,
 } from '../gateway/cloud/pilot/settings.ts';
-import { PILOT_DELIVERY_NOTICES } from '../gateway/cloud/pilot/delivery.ts';
+import { PILOT_DELIVERY_NOTICES, shelfFilesDigest } from '../gateway/cloud/pilot/delivery.ts';
 import { chatProjectStoreFor } from '../gateway/chat-project-bindings.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
+import { chatOutputsFileUrl } from '../gateway/cloud/shelf/outputs.ts';
 import { gameProjectsFor } from '../game-projects.ts';
 import { designProjectsFor } from '../design-projects.ts';
 import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
@@ -49,10 +50,11 @@ import {
   rememberCloudTrackingActorForDir,
   runWithCloudTrackingActor,
 } from '../gateway/cloud-tracking-context.ts';
-import type { CloudTrackingBridgeActor, CloudTrackingBridgeHooks } from '../shared/cloud-tracking-bridge.ts';
+import type { CloudBridgeTurnFinishedEvent, CloudTrackingBridgeActor, CloudTrackingBridgeHooks } from '../shared/cloud-tracking-bridge.ts';
 import { readWorkspacePaidGenerationPolicy } from '../gateway/settings-storage.ts';
 import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import { turnHolderValue } from '../src/services/agent-turns.ts';
+import { CHAT_SAVE_CONFLICT } from '../src/contracts/agent-conversations.ts';
 import {
   DEFAULT_CLUSTER_CONTROL_TIMEOUT_MS,
   createMemorySuperAgentClusterHub,
@@ -1012,11 +1014,324 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
   });
 }));
 
-test('cloud turn: a design project the Agent changed becomes one Agent version and a preview card; an unchanged one adds neither (OPEND-6489)', () => fixture(async store => {
+function trackPilotTurns(t: test.TestContext, directory: string, onGenerationFinished?: CloudTrackingBridgeHooks['onGenerationFinished']) {
+  const turns: CloudBridgeTurnFinishedEvent[] = [];
+  const starts: Array<boolean | undefined> = [];
+  installCloudTrackingBridgeHooks({
+    onWorkCreated() {},
+    onWorkUsableReached() {},
+    onTurnStarted: async (_actor, event) => {
+      starts.push(event.isPilot);
+      return { isWorkUsableBeforeTurn: false };
+    },
+    onTurnFinished: (_actor, event) => { turns.push(event); },
+    onGenerationFinished,
+    onFeedbackSubmitted() {},
+  });
+  rememberCloudTrackingActorForDir(directory, { accountId: 'pilot-author', externalWorkspaceId: null, workspaceType: 'personal' });
+  t.after(() => {
+    installCloudTrackingBridgeHooks(null);
+    clearCloudTrackingActorCacheForTests();
+    assert.deepEqual(starts, turns.map(() => true));
+    assert.ok(turns.every(turn => turn.isPilot));
+  });
+  return turns;
+}
+
+test('a rejected Pilot input still finishes as Pilot with no delivery', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex' });
+    const requestId = pilotInputRequestId(chat.id, 'reject');
+    pilot.finish(requestId, 'failed', 'quota_exceeded');
+    await service().start(chat.id, { requestId: 'reject', text: 'Create a slide deck' }, runtime);
+    assert.equal((await service().waitForChat(chat.id)).state, 'failed');
+    assert.deepEqual(turns.map(turn => [turn.outcome, turn.savedDelivery?.kinds]), [['failure', []]]);
+  });
+}));
+
+test('Pilot reports the original turn outcome once without saved delivery when the final save fails', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex' });
+    const requestId = pilotInputRequestId(chat.id, 'save-failure');
+    await service().start(chat.id, { requestId: 'save-failure', text: 'Hello' }, runtime);
+    await until(() => pilot.inputs.has(requestId), 'Pilot holds the input');
+    const active = service().active.get(chat.id)!;
+    active.runtimeId = undefined; // The original Pilot identity must survive runtime teardown.
+    const { chats } = (service() as unknown as { stores: { chats: { save: (chat: SuperAgentChat, opts: unknown) => Promise<unknown> } } }).stores;
+    const save = chats.save.bind(chats);
+    t.mock.method(chats, 'save', async (snapshot: SuperAgentChat, opts: unknown) => {
+      if (snapshot.state === 'idle') throw new Error(CHAT_SAVE_CONFLICT);
+      return save(snapshot, opts);
+    });
+    const { submit, finish } = pilotMediaTurn(pilot);
+    submit('lost', 'deliverable', { state: 'completed', path: '/workspace/projects/_outputs/lost.png' });
+    finish(requestId, {});
+    await active.done;
+    assert.deepEqual(turns.map(turn => turn.declaredKinds), [['image']]);
+    assert.equal(active.chat.state, 'failed');
+    assert.deepEqual(turns.map(turn => [turn.outcome, turn.savedDelivery]), [['success', undefined]]);
+  });
+}));
+
+function pilotMediaTurn(pilot: FakePilot) {
+  let cursor = 0;
+  const tool = (name: string, args: unknown, result: unknown, outcome = 'ok') => {
+    const id = 'tool-' + cursor;
+    pilot.emit({ v: 1, type: 'assistant', cursor: String(++cursor), entryId: cursor, text: '', calls: [{ id, name, arguments: args }], usage, outcome: 'toolUse' } as SettledEvent);
+    pilot.emit({ v: 1, type: 'tool', cursor: String(++cursor), entryId: cursor, callId: id, name, outcome, text: JSON.stringify(result) } as SettledEvent);
+  };
+  const finish = (requestId: string, revisions: Record<string, string>) => {
+    pilot.emit(reply(String(++cursor), 'Done.'));
+    pilot.finish(requestId, 'completed', null, revisions);
+  };
+  const submit = (id: string, role?: string, fields = {}, replayed = false) => {
+    const job = { id, requestId: 'req-' + id, state: 'queued', createdAt: Date.now(), modality: 'image', outputRole: role, ...fields };
+    tool('opendesign_capability_run', { requestId: job.requestId, capabilityId: 'text-to-image', output_role: 'deliverable' },
+      { ok: true, replayed, job });
+  };
+  return { tool, finish, submit };
+}
+
+test('Pilot binds declared outputs to submitted jobs across polling, retries and overwrites', t => fixture(async store => {
+  const attempts: [number, string][] = [];
+  const turns = trackPilotTurns(t, store.directory, (_actor, event) => {
+    if (event.generationId === 'pilot:job:retry') attempts.push([event.attemptNo, event.outcome]);
+  });
+  const pilot = new FakePilot();
+  setGameShelfForTesting({ createProject: async () => ({ projectId: 'outputs' }) } as unknown as ShelfClient);
+  t.after(() => setGameShelfForTesting(undefined));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex' });
+    const { tool, finish, submit } = pilotMediaTurn(pilot);
+    const complete = (id: string, path = id + '.png') => ({
+      id, requestId: 'req-' + id, state: 'completed', modality: 'image', path: '/workspace/projects/_outputs/' + path, bytes: 12,
+    });
+    const turn = async (req: string, run: () => void, committed = true) => {
+      const requestId = pilotInputRequestId(chat.id, req);
+      await service().start(chat.id, { requestId: req, text: 'Create' }, runtime);
+      await until(() => pilot.inputs.has(requestId), 'Pilot holds the input');
+      run();
+      finish(requestId, committed ? { outputs: req } : {});
+      const done = await service().waitForChat(chat.id);
+      assert.equal(done.state, 'idle', done.error);
+      const saved = turns.at(-1)?.savedDelivery;
+      return [saved?.kinds, turns.at(-1)?.declaredKinds, saved?.confirmedKinds];
+    };
+    assert.deepEqual(await turn('failed', () => {
+      submit('poster', 'deliverable');
+      submit('sprite', 'component');
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: ['poster', 'sprite'] }, { jobs: [
+        complete('sprite'), { id: 'poster', state: 'failed' }, { ...complete('old'), outputRole: 'deliverable' },
+      ] });
+    }), [[], ['image'], []], 'a successful component and a historical job do not confirm a failed poster');
+    assert.deepEqual(await turn('batch', () => {
+      submit('jingle', 'deliverable', { modality: 'audio' });
+      submit('still', 'component');
+      submit('clip', 'deliverable', { modality: 'video' });
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: ['jingle', 'still', 'clip'] }, { jobs: [
+        { ...complete('clip', 'clip.mp4'), modality: 'video' }, complete('still'),
+        { ...complete('jingle', 'jingle.mp3'), modality: 'audio' },
+      ] });
+    }), [['audio', 'video'], ['audio', 'video'], ['audio', 'video']]);
+    assert.deepEqual(await turn('invalid', () => {
+      submit('unknown', 'not-a-role', complete('unknown'));
+      submit('no-output', 'deliverable');
+      tool('opendesign_job_read', { action: 'status', jobId: 'no-output' }, { job: complete('no-output') }, 'failed');
+    }), [[], ['image'], []]);
+    assert.deepEqual(await turn('overwritten', () => {
+      submit('first', 'deliverable', complete('first', 'shared.png'));
+      submit('second', 'component', complete('second', 'shared.png'));
+    }), [[], ['image'], []]);
+    assert.deepEqual(await turn('poll', () => {
+      submit('old', 'deliverable', complete('old'), true);
+      submit('previous', 'deliverable', { ...complete('previous'), createdAt: 1 });
+      tool('opendesign_job_read', { action: 'status', jobId: 'old' }, { job: { ...complete('old'), outputRole: 'deliverable' } });
+    }), [[], [], []], 'old results or pure reads are not submissions');
+    const recovered = { ...complete('retry'), attemptNo: 3 };
+    assert.deepEqual(await turn('retry', () => {
+      submit('retry', 'deliverable', { state: 'failed' });
+      submit('retry', 'component', {}, true);
+      const failed = { id: 'retry', modality: 'image', state: 'failed', attemptNo: 2 };
+      tool('opendesign_job_write', { action: 'retry_save', jobId: 'retry' }, { job: failed });
+      tool('opendesign_job_read', { action: 'status', jobId: 'retry' }, { job: failed });
+      tool('opendesign_job_write', { action: 'retry_save', jobId: 'retry' }, { job: recovered });
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: ['retry'] }, { jobs: [recovered] });
+    }), [['image'], ['image'], ['image']], 'retry confirms the original job without changing its role');
+    assert.deepEqual(attempts, [[1, 'failure'], [2, 'failure'], [3, 'success']]);
+    assert.deepEqual(await turn('next-turn-replay', () => {
+      submit('retry', 'deliverable', recovered, true);
+      tool('opendesign_job_read', { action: 'status', jobId: 'retry' }, { job: recovered });
+    }), [[], [], []], 'resuming a job already delivered in an earlier turn cannot declare it again');
+    assert.deepEqual(await turn('uncommitted', () => {
+      submit('loose', 'deliverable', complete('loose'));
+    }, false), [[], ['image'], []]);
+    assert.deepEqual(await turn('legacy', () => {
+      submit('legacy', undefined, complete('legacy'));
+    }), [['image'], [], []], 'request arguments alone do not declare a role');
+  });
+}));
+
+test('Pilot distinguishes new games from posters and components in the same writable game', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
+  const pilot = new FakePilot();
+  const games = gameProjectsFor(store.directory);
+  const { game } = await games.create({ prompt: 'Runner', multiplayer: false });
+  const entry = { path: 'index.html', size: 1, etag: 'v1' };
+  const files = [entry];
+  setGameShelfForTesting({
+    createProject: async () => ({ projectId: 'outputs' }),
+    list: async ({ revision }: { revision: string }) => ({ revision, entries: files.map(file => ({ ...file, kind: 'file' })) }),
+  } as unknown as ShelfClient);
+  t.after(() => setGameShelfForTesting(undefined));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const get = games.get.bind(games);
+    t.mock.method(games, 'get', async (id: string) => ({
+      ...await get(id), shelfProjectId: 'shelf-game', shelfRevision: 'starter', status: 'ready',
+    }));
+    let digest = shelfFilesDigest([{ ...entry, etag: 'starter' }]);
+    t.mock.method(games, 'shelfProject', async () => ({ projectId: 'shelf-game', filesDigest: digest }));
+    t.mock.method(games, 'recordShelfDelivery', async (_id: string, next: string) => {
+      digest = next;
+      return { title: game.title };
+    });
+    const chat = await service().create({ intent: 'game' });
+    const { tool, finish, submit } = pilotMediaTurn(pilot);
+    const root = `/workspace/projects/${game.id}/`;
+    const media = (id: string, role?: string, path = `assets/${id}.png`, size = 12) => {
+      const file = files.find(file => file.path === path);
+      if (file) Object.assign(file, { etag: id, size });
+      else files.push({ path, size, etag: id });
+      const job = { id, state: 'completed', path: root + path, projectPath: path, bytes: 12 };
+      submit(id, role);
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: [id] }, { jobs: [job] });
+    };
+    const outcomes: Record<string, unknown> = {};
+    const turn = async (id: string, run: () => void | Promise<void>) => {
+      const requestId = pilotInputRequestId(chat.id, id);
+      await service().start(chat.id, { requestId: id, text: 'Create a poster' }, runtime);
+      await until(() => pilot.inputs.has(requestId), 'Pilot holds the input');
+      await run();
+      files.sort((a, b) => a.path.localeCompare(b.path));
+      finish(requestId, { 'shelf-game': id, ...(id === 'first' ? { outputs: 'o1' } : {}) });
+      const done = await service().waitForChat(chat.id);
+      assert.equal(done.state, 'idle', done.error);
+      assert.equal(done.activeArtifactId, `game:${game.id}@${id}`, 'the game preview remains active');
+      const saved = turns.at(-1)?.savedDelivery;
+      outcomes[id] = [saved?.kinds.slice().sort(), saved?.confirmedKinds];
+      return done;
+    };
+    const oldId = `pilot-asset:${game.id}:assets/old.png`;
+    const first = await turn('first', async () => {
+      // Legacy cards used the active game's ID for output files. Existing links must keep working.
+      service().active.get(chat.id)!.chat.artifacts.push({
+        id: oldId, title: 'Old output', kind: 'asset-image', projectId: game.id, filePath: 'assets/old.png',
+        url: chatOutputsFileUrl(chat.id, 'assets/old.png') + '&v=old', createdAt: 1, updatedAt: 1,
+      });
+      // createGame persists a binding and mounts it while the current session still only lists _outputs.
+      await chatProjectStoreFor(store.directory).add(chat.id, { studio: 'game', projectId: game.id, shelfProjectId: 'shelf-game', access: 'rw' });
+      tool('opendesign_project_write', { studio: 'game', action: 'create' }, {
+        studio: 'game', projectId: game.id, mount: { path: root, writable: true }, status: 'draft',
+      });
+      media('first', 'deliverable');
+      media('old', 'deliverable');
+      submit('outputs', 'deliverable', { state: 'completed', path: '/workspace/projects/_outputs/assets/first.png', bytes: 13 });
+      submit('replace', 'deliverable', { state: 'completed', path: '/workspace/projects/_outputs/assets/old.png', bytes: 9 });
+    });
+    const second = await turn('poster-and-component', () => {
+      media('second', 'deliverable');
+      media('bg', 'component');
+      submit('stale', 'deliverable', { state: 'completed', projectPath: 'assets/stale.png', path: '/workspace/projects/other/assets/stale.png' });
+      submit('mismatch', 'deliverable', { state: 'completed', projectPath: 'assets/mismatch.png', path: root + 'assets/other.png' });
+    });
+    await turn('component-only', () => media('sprite', 'component'));
+    await turn('legacy-only', () => media('legacy'));
+    await turn('overwritten', () => {
+      media('poster', 'deliverable');
+      media('sprite2', 'component', 'assets/poster.png');
+    });
+    await turn('wrong-size', () => media('unexpected', 'deliverable', 'assets/unexpected.png', 19));
+    assert.deepEqual(outcomes, {
+      first: [['game', 'image'], ['image']],
+      'poster-and-component': [['image'], ['image']],
+      'component-only': [[], []],
+      'legacy-only': [[], []],
+      overwritten: [[], []],
+      'wrong-size': [[], []],
+    });
+    assert.equal(second.artifacts.filter(card => card.kind === 'asset-image').length, 5);
+    const old = first.artifacts.find(card => card.id === oldId);
+    assert.ok(old?.url?.includes('/file-content?') && old.url.endsWith('v=req-replace'));
+    assert.equal(old.projectId, undefined);
+    assert.ok(first.artifacts.some(card => card.filePath === 'assets/old.png' && card.projectId === game.id && card.id !== oldId));
+    assert.ok(first.artifacts.find(card => card.id === `pilot-asset:${game.id}:assets/first.png`)?.url?.startsWith(`/motion-api/games/${game.id}/play/`));
+    const loose = first.artifacts.find(card => card.id === `pilot-asset:${chat.id}:assets/first.png`);
+    assert.ok(loose?.url?.includes('/file-content?'));
+    assert.equal(loose.projectId, undefined);
+  });
+}));
+
+test('Pilot counts only authored Motion and independent saved media in a mixed turn', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
+  const pilot = new FakePilot();
+  setGameShelfForTesting({ createProject: async () => ({ projectId: 'outputs' }) } as unknown as ShelfClient);
+  t.after(() => setGameShelfForTesting(undefined));
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex' });
+    const { tool, finish } = pilotMediaTurn(pilot);
+    for (const [req, expected] of Object.entries({
+      'motion-and-metadata': ['motion'],
+      'scratch-only': [],
+      'standalone-after-motion': ['image'],
+      'read-only': [],
+      'uncommitted': [],
+      'project-failed': [],
+      'blank-entry': [],
+    })) {
+      await service().start(chat.id, { requestId: req, text: 'Create' }, runtime);
+      const requestId = pilotInputRequestId(chat.id, req);
+      await until(() => pilot.inputs.has(requestId), 'Pilot holds the input');
+      if (['motion-and-metadata', 'scratch-only', 'blank-entry'].includes(req)) {
+        const path = req === 'scratch-only' ? 'scratch.js' : 'index.html';
+        const write = { action: 'write', studio: 'motion', projectId: 'm', requestId: req, expectedVersionId: 'v0' };
+        tool('opendesign_file_write', { ...write, expectedRevision: 'r0', files: [{ path, content: req === 'blank-entry' ? ' ' : '<p>Film</p>' }] }, {
+          projectId: 'm', revision: 'r1', changedFiles: [path],
+        });
+        tool('opendesign_file_write', { ...write, requestId: req + '-meta', expectedRevision: 'r1', expectedVersionId: 'v1' }, {
+          projectId: 'm', revision: 'r2', changedFiles: ['motion-assets.json'],
+        });
+      }
+      if (req === 'project-failed') {
+        tool('opendesign_project_write', { studio: 'motion', action: 'create' }, { error: 'Could not create project' }, 'failed');
+      }
+      const id = 'image-' + req;
+      if (req !== 'read-only') {
+        tool('opendesign_capability_run', { requestId: id, modality: 'image', capabilityId: 'text-to-image' },
+          { job: { id, requestId: id, state: 'queued', modality: 'image' } });
+      }
+      tool('opendesign_job_read', { action: 'wait_all', jobIds: [id] }, { jobs: [
+        { id, requestId: id, state: 'completed', modality: 'image', path: '/workspace/projects/_outputs/poster.png', bytes: 12 },
+        { id: 'audio', state: 'completed', modality: 'audio', path: 'assets/music.wav', bytes: 12 },
+      ] });
+      finish(requestId, req === 'uncommitted' ? {} : { outputs: 'rev-' + req });
+      const done = await service().waitForChat(chat.id);
+      assert.equal(done.state, 'idle', done.error);
+      assert.ok(done.artifacts.some(card => card.id === 'motion:m'));
+      assert.ok(done.artifacts.some(card => card.kind === 'asset-image'));
+      assert.deepEqual(turns.at(-1)?.savedDelivery?.kinds, expected, req);
+    }
+  });
+}));
+
+test('cloud turn: a design project the Agent changed becomes one Agent version and a preview card; an unchanged one adds neither (OPEND-6489)', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
   const pilot = new FakePilot();
   await cloudService(store, pilot, async ({ service, runtime }) => {
     const designs = designProjectsFor(store.directory);
-    const project = await designs.create({ requestId: 'req-design', title: 'Launch deck' });
+    const project = await designs.create({ requestId: 'req-design', title: 'Launch deck', scenario: 'deck' });
     const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
     await chatProjectStoreFor(store.directory).add(chat.id, { studio: 'design', projectId: project.id, shelfProjectId: 'shelf-d', access: 'rw' });
     const versions = async () => (await designs.listVersions(project.id)).versions.length;
@@ -1030,11 +1345,17 @@ test('cloud turn: a design project the Agent changed becomes one Agent version a
       return service().waitForChat(chat.id);
     };
 
+    await writeFile(path.join(designs.projectDir(project.id), 'README.md'), 'Plan');
+    await turn('plan', { 'shelf-d': 'r-docs' });
+    await writeFile(path.join(designs.projectDir(project.id), 'scratch.js'), 'console.log(1)');
+    await turn('scratch', { 'shelf-d': 'r-scratch' });
+    assert.deepEqual(turns.map(turn => turn.savedDelivery?.kinds), [[], []], 'the blank entry is still the initial starter');
+
     // The Agent edited the mounted files: the turn records them and presents the project.
     await writeFile(path.join(designs.projectDir(project.id), project.entry), '<!doctype html><html><body><h1>Agent edit</h1></body></html>');
     const edited = await turn('req-1', { 'shelf-d': 'r-1' });
     assert.equal(edited.state, 'idle');
-    assert.equal(await versions(), before + 1);
+    assert.equal(await versions(), before + 3);
     const card = edited.artifacts.find(item => item.id === `design:${project.id}`);
     assert.equal(card?.kind, 'design-project');
     assert.equal(card?.revision, (await designs.get(project.id)).revision);
@@ -1042,12 +1363,15 @@ test('cloud turn: a design project the Agent changed becomes one Agent version a
     // Pilot reported the project again but its files did not change: no version, and the card is not presented again.
     const presentedAt = card?.presentedAt;
     const unchanged = await turn('req-2', { 'shelf-d': 'r-1' });
-    assert.equal(await versions(), before + 1);
+    assert.equal(await versions(), before + 3);
     assert.equal(unchanged.artifacts.find(item => item.id === `design:${project.id}`)?.presentedAt, presentedAt);
+    assert.deepEqual(turns.map(turn => turn.savedDelivery?.kinds), [[], [], ['ppt'], []]);
+    assert.ok(turns[2].savedDelivery!.savedAt >= turns[2].occurredAt!);
   });
 }));
 
-test('cloud turn: a design project the Agent created but did not edit is presented once, without a version (OPEND-6489)', () => fixture(async store => {
+test('cloud turn: a design project the Agent created but did not edit is presented once, without a version (OPEND-6489)', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
   const pilot = new FakePilot();
   await cloudService(store, pilot, async ({ service, runtime }) => {
     const designs = designProjectsFor(store.directory);
@@ -1082,6 +1406,7 @@ test('cloud turn: a design project the Agent created but did not edit is present
     const next = await turn('req-2');
     assert.equal(next.artifacts.find(item => item.id === `design:${projectId}`)?.presentedAt, card?.presentedAt);
     assert.equal((await designs.listVersions(projectId)).versions.length, versions);
+    assert.deepEqual(turns.map(turn => turn.savedDelivery?.kinds), [[], []], 'a pristine template is not authored work');
   });
 }));
 
@@ -2445,12 +2770,15 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
 }));
 
 test('a completed cloud turn delivers every edited game of the conversation at the revision Pilot committed', t => fixture(async store => {
+  const turns = trackPilotTurns(t, store.directory);
   const pilot = new FakePilot();
   const listed: Array<[string, string | undefined]> = [];
   setGameShelfForTesting({
     async list(request: { projectId: string; revision?: string }) {
       listed.push([request.projectId, request.revision]);
-      return { revision: request.revision ?? 'latest', entries: [{ kind: 'file', path: 'index.html', size: 1, etag: request.projectId }] };
+      const entries = [{ kind: 'file', path: 'index.html', size: 1, etag: request.projectId }];
+      if (request.revision === 'poster') entries.push({ kind: 'file', path: 'assets/poster.png', size: 12, etag: 'poster' });
+      return { revision: request.revision ?? 'latest', entries };
     },
   } as unknown as ShelfClient);
   t.after(() => setGameShelfForTesting(undefined));
@@ -2460,7 +2788,15 @@ test('a completed cloud turn delivers every edited game of the conversation at t
       await mkdir(path.join(store.directory, 'games', id), { recursive: true });
       await writeFile(path.join(store.directory, 'games', id, 'game.json'), JSON.stringify({ id, title: id, source: 'mine', status: 'draft' }));
     }
-    t.mock.method(games, 'shelfProject', async (id: string) => ({ projectId: `shelf-${id}` }));
+    let posterTurn = false;
+    t.mock.method(games, 'shelfProject', async (id: string) => ({
+      projectId: `shelf-${id}`,
+      ...(posterTurn ? { filesDigest: shelfFilesDigest([{ path: 'index.html', size: 1, etag: `shelf-${id}` }]) } : {}),
+    }));
+    const get = games.get.bind(games);
+    t.mock.method(games, 'get', async (id: string) => ({
+      ...await get(id), shelfProjectId: `shelf-${id}`, shelfRevision: 'starter', status: 'ready',
+    }));
     const recorded: Array<[string, string]> = [];
     t.mock.method(games, 'recordShelfDelivery', async (id: string, _digest: string, _playable: boolean, revision: string) => {
       recorded.push([id, revision]);
@@ -2484,6 +2820,31 @@ test('a completed cloud turn delivers every edited game of the conversation at t
     assert.equal(done.state, 'idle', done.error);
     assert.deepEqual(recorded, [['game-a', 'ra'], ['game-b', 'rb']]);
     assert.deepEqual(listed, [['shelf-game-a', 'ra'], ['shelf-game-b', 'rb']]);
+    assert.deepEqual(turns.map(turn => turn.savedDelivery?.kinds), [['game']], 'two committed ready games count as one kind');
+
+    await service().start(chat.id, { requestId: 'again', text: 'Show them again' }, runtime);
+    const again = pilotInputRequestId(chat.id, 'again');
+    await until(() => pilot.inputs.has(again), 'Pilot received the next turn');
+    pilot.emit(reply('2', 'Done.'));
+    pilot.finish(again, 'completed', null, { 'shelf-game-a': 'ra', 'shelf-game-b': 'starter' });
+    await service().waitForChat(chat.id);
+    assert.deepEqual(turns[1].savedDelivery?.kinds, [], 'an old revision and a starter are not new games');
+    posterTurn = true;
+    await service().start(chat.id, { requestId: 'poster', text: 'Create a poster for B',
+      attachments: [{ id: 'game-a', kind: 'game-project', title: 'A' }] }, runtime);
+    const poster = pilotInputRequestId(chat.id, 'poster');
+    await until(() => pilot.inputs.has(poster), 'Pilot received the poster turn');
+    const active = service().active.get(chat.id)!;
+    assert.equal(active.chat.remote?.session?.gameId, 'game-a');
+    active.chat.artifacts = active.chat.artifacts.filter(card => card.projectId !== 'game-b');
+    const { submit, finish } = pilotMediaTurn(pilot);
+    submit('non-active', 'deliverable', { state: 'completed', path: '/workspace/projects/game-b/assets/poster.png',
+      projectPath: 'assets/poster.png', bytes: 12 });
+    finish(poster, { 'shelf-game-b': 'poster' });
+    const result = await service().waitForChat(chat.id);
+    assert.deepEqual(turns.at(-1)?.savedDelivery?.kinds, ['image']);
+    assert.ok(result.artifacts.some(card => card.projectId === 'game-b' && card.url?.startsWith('/motion-api/games/game-b/play/assets/poster.png')));
+    assert.equal(result.remote?.session?.gameId, 'game-a');
   });
 }));
 
@@ -2587,13 +2948,13 @@ test('Round 3 Fix 2: recordFeedback fails closed when chatId is missing or unrea
 
 test('Round 3 Fix 6: background Pilot restart recovery restores tracking actor identity and emits turn_finished', () => fixture(async store => {
   const pilot = new FakePilot();
-  const finishedTurns: Array<{ actor: CloudTrackingBridgeActor; turnId: string; outcome: string }> = [];
+  const finishedTurns: Array<{ actor: CloudTrackingBridgeActor; turnId: string; outcome: string; isPilot?: boolean }> = [];
   const hooks: CloudTrackingBridgeHooks = {
     onWorkCreated: () => {},
     onWorkUsableReached: async () => {},
     onTurnStarted: async () => ({ isWorkUsableBeforeTurn: false }),
     onTurnFinished: (actor, event) => {
-      finishedTurns.push({ actor, turnId: event.turnId, outcome: event.outcome });
+      finishedTurns.push({ actor, turnId: event.turnId, outcome: event.outcome, isPilot: event.isPilot });
     },
     onFeedbackSubmitted: () => {},
   };
@@ -2633,6 +2994,7 @@ test('Round 3 Fix 6: background Pilot restart recovery restores tracking actor i
       assert.equal(finishedTurns[0]!.actor.externalWorkspaceId, 'ws_ext_restart_recovery_1');
       assert.equal(finishedTurns[0]!.turnId, first);
       assert.equal(finishedTurns[0]!.outcome, 'success');
+      assert.equal(finishedTurns[0]!.isPilot, true);
     });
   } finally {
     installCloudTrackingBridgeHooks(null);

@@ -55,7 +55,7 @@ import { setPendingAttribution } from './entitlementAttribution';
 import { detectMonetizationGateFromError, handleMonetizationGateError, openBalanceGate, openResolutionGate } from './monetization/monetizationGateBus';
 import { newCampaignEntryId } from './campaignAttribution';
 import { saveUpgradeIntent } from './upgradeIntent';
-import { mapCreativePageToV2Page } from '../router/routeRegistry';
+import { useV2RouteContext } from '../router/V2RouteContext';
 import { StudioFreeGateCard } from './monetization/StudioFreeGateCard';
 import { send } from './reporting';
 import { trackV2ElementClicked, trackV2ElementViewedWithEntryId } from './trackingV2';
@@ -130,12 +130,20 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
     ),
     [draft.modality, scene?.id, locale],
   );
-  const v2Page: V2Page = studio ? 'studio' : 'home';
-  const v2Scene: V2PageScene = draft.modality === 'image' ? 'image' : draft.modality === 'video' ? 'video' : 'audio';
+  const fallbackV2Page: V2Page = studio ? 'studio' : 'home';
+  const fallbackV2Scene: V2PageScene = draft.modality === 'image' ? 'image' : draft.modality === 'video' ? 'video' : 'audio';
   const v2StudioCtx = {
     studio: draft.modality === 'image' ? ('design' as const) : ('motion' as const),
     workType: draft.modality === 'image' ? ('design' as const) : draft.modality === 'video' ? ('motion' as const) : ('other' as const),
   };
+  const routeCtx = useV2RouteContext({
+    page: fallbackV2Page,
+    scene: fallbackV2Scene,
+    studio: v2StudioCtx.studio,
+    workType: v2StudioCtx.workType,
+  });
+  const v2Page: V2Page = routeCtx.page;
+  const v2Scene: V2PageScene = routeCtx.scene ?? fallbackV2Scene;
   const handlePickRandomMediaStarter = () => {
     const picked = pickNextRandomInspiration(mediaRandomInspirations, draft.prompt, lastRandomPromptRef.current);
     if (!picked) return;
@@ -691,7 +699,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
     const entryId = signInGateEntryIdRef.current ?? tracking.newTrackingId();
     const workType = draft.modality === 'video' ? 'motion' : draft.modality === 'image' ? 'design' : 'none';
     send('ui_click', { page_name: trackingPage, area: 'asset_create', element: 'sign_in', hook_id: hookId, entry_id: entryId, studio_id: effectiveStudioId, modality: draft.modality });
-    trackV2ElementClicked({ page: mapCreativePageToV2Page(trackingPage), area: 'composer', element: 'sign_in', hook_id: 'onboarding_signin', entry_id: entryId }, { studio: effectiveStudioId, workType });
+    trackV2ElementClicked({ page: v2Page, scene: v2Scene, area: 'composer', element: 'sign_in', hook_id: 'onboarding_signin', entry_id: entryId }, { studio: effectiveStudioId, workType });
     let keepLocked = false;
     signInInFlightRef.current = true;
     setBusy(true);
@@ -872,7 +880,7 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
   const prevSignInGate = useRef(false);
   const signInGateEntryIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (signInGateVisible && !prevSignInGate.current) {
+    if (signInGateVisible && !routeCtx.suppressed && !prevSignInGate.current) {
       const { entryId } = trackV2ElementViewedWithEntryId(
         {
           page: v2Page,
@@ -882,15 +890,15 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
           hook_id: normalizeHookId('studio_generate'),
           entry_id: tracking.newTrackingId(),
         },
-        v2StudioCtx,
+        { ...v2StudioCtx, viewKey: `asset_composer_signin_gate:${effectiveStudioId}` },
       );
       signInGateEntryIdRef.current = entryId ?? null;
       tracking.reportEntitlementGateView(trackingPage, 'studio_generate', { studio_id: effectiveStudioId, modality: draft.modality });
-    } else if (!signInGateVisible) {
+    } else if (!signInGateVisible || routeCtx.suppressed) {
       signInGateEntryIdRef.current = null;
     }
-    prevSignInGate.current = signInGateVisible;
-  }, [signInGateVisible, trackingPage, effectiveStudioId, draft.modality, v2Page, v2Scene]);
+    prevSignInGate.current = signInGateVisible && !routeCtx.suppressed;
+  }, [signInGateVisible, routeCtx.suppressed, trackingPage, effectiveStudioId, draft.modality, v2Page, v2Scene]);
 
   const configureProvider = (providerId: string) => {
     if (providerId === 'account') {
@@ -1042,7 +1050,8 @@ export function AssetComposer({ active, studio, composerLayout, dockHeader, dock
         const entryId = newCampaignEntryId();
         trackV2ElementClicked(
           {
-            page: mapCreativePageToV2Page(trackingPage),
+            page: v2Page,
+            scene: v2Scene,
             area: 'entitlement_gate',
             element: hostedGuest ? 'sign_in' : 'upgrade',
             hook_id: 'model_switcher_gate',
