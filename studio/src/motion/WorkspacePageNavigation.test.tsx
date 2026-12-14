@@ -1149,9 +1149,10 @@ it('opens the design workflow directly while preserving the OpenAds game context
     await waitForMount(() => container.querySelector('[data-studio-view="design-full-chain"]'), 'design workflow');
 
     expect(page()).toMatchObject({ scenario: 'design-full-chain', scenarioEntry: 'design', scenarioRun: null });
-    // Design Studio is highlighted in the persistent top bar; OpenAds stays hidden from navigation.
+    // The OpenAds seed does not change which studio owns this design workflow.
     expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
-    expect(button('OpenAds')).toBeUndefined();
+    expect(container.querySelector('.om-app-sidebar button[data-studio="design"]')?.getAttribute('aria-current')).toBe('page');
+    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
     expect(container.querySelector('.om-scenario-host')?.classList.contains('om-route-surface')).toBe(false);
     expect(container.querySelector('.om-ads-cat-bar')).toBeNull();
     const sampleBoard = container.querySelector('.om-ads-platform-stage');
@@ -1559,7 +1560,7 @@ const clickFromSidebar = async (label: string) => {
   await click(label);
 };
 
-it('lists primary destinations in the persistent top bar and keeps personal workspace items in the docked rail', async () => {
+it('lists primary destinations in the persistent top bar and keeps studio shortcuts in the docked rail', async () => {
   await mount();
   const topNav = container.querySelector('.om-home-topnav nav.om-home-topnav-links')!;
   const topDestinations = [...topNav.querySelectorAll('button')].map(node => node.textContent?.trim());
@@ -1568,7 +1569,7 @@ it('lists primary destinations in the persistent top bar and keeps personal work
   expect(externalDestinations).toEqual(['Nano Banana 3', 'HappyWan']);
   const railNav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const railDestinations = [...railNav.querySelectorAll('button')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim());
-  expect(railDestinations).toEqual(['Library']);
+  expect(railDestinations).toEqual(['Library', 'Game Studio', 'OpenAds', 'Motion Studio', 'Design Studio']);
   expect(container.querySelector('.om-app-sidebar .om-app-sidebar-new-task .om-app-sidebar-item-label')?.textContent?.trim()).toBe('New task');
 
   // Opening Image keeps the persistent top bar full-width without the studio workspace rail.
@@ -1616,7 +1617,7 @@ it('localizes every top navigation destination and workspace rail label in Chine
   expect(externalDestinations).toEqual([['Nano Banana 3', 'https://banana3.live/'], ['HappyWan', 'https://happywan4.live/zh']]);
   const railNav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const railDestinations = [...railNav.querySelectorAll('button')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim());
-  expect(railDestinations).toEqual(['库']);
+  expect(railDestinations).toEqual(['库', '游戏工作室', '宣发工作室', 'Motion 工作室', '设计工作室']);
   expect(container.querySelector('.om-app-sidebar .om-app-sidebar-new-task .om-app-sidebar-item-label')?.textContent?.trim()).toBe('新任务');
 });
 
