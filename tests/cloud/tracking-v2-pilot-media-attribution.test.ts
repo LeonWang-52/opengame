@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extractPilotMediaGenerationEvents } from '../../gateway/cloud/pilot/media-tracking.ts';
+import {
+  extractPilotMediaGenerationEvents,
+  recordPilotMediaJobModels,
+} from '../../gateway/cloud/pilot/media-tracking.ts';
 
 test('Pilot conversation outputs do not inherit an earlier game card', () => {
   const [event] = extractPilotMediaGenerationEvents({
@@ -93,4 +96,64 @@ test('Pilot counts each terminal attempt once and never infers retries from poll
     assert.equal(event.failureCode, 'storage_failed');
     assert.equal(event.upstreamErrorCode, undefined);
   }
+});
+
+test('OPEND-7004: Pilot preserves model_id across capability_run -> job_read and classifies reference_image_not_found / invalid_filename', () => {
+  const knownModels = new Map<string, string>();
+  recordPilotMediaJobModels({
+    tool: 'opendesign_capability_run',
+    args: { requestId: 'req-img-1', capabilityId: 'image-edit', model: 'opendesign:seedream-5.0' },
+    output: { job: { id: 'job-img-1', state: 'queued' } },
+    map: knownModels,
+  });
+
+  const [settledPoll] = extractPilotMediaGenerationEvents({
+    chatId: 'chat-1',
+    callId: 'poll-img-1',
+    tool: 'opendesign_job_read',
+    args: { action: 'wait_all', jobIds: ['job-img-1'] },
+    output: {
+      jobs: [{
+        id: 'job-img-1',
+        modality: 'image',
+        capabilityId: 'image-edit',
+        state: 'failed',
+        errorCode: 'reference_image_not_found',
+        error: 'Reference image assets/missing.png does not exist',
+      }],
+    },
+    ok: true,
+    durationMs: 250,
+    boundProjects: [],
+    activeArtifacts: [],
+    knownModelsByJobId: knownModels,
+  });
+
+  assert.ok(settledPoll);
+  assert.equal(settledPoll.modelId, 'seedream-5.0');
+  assert.equal(settledPoll.failureStage, 'validation');
+  assert.equal(settledPoll.failureCode, 'invalid_input');
+  assert.equal(settledPoll.upstreamErrorCode, 'reference_image_not_found');
+
+  const [snakeCaseFailure] = extractPilotMediaGenerationEvents({
+    chatId: 'chat-1',
+    callId: 'run-music-1',
+    tool: 'opendesign_capability_run',
+    args: { requestId: 'req-music-1', capabilityId: 'music', filename: '../bad?.mp3' },
+    output: {
+      jobId: 'job-music-1',
+      model_id: 'elevenlabs-music-v2',
+      code: 'invalid_filename',
+      error: 'invalid_filename: path traversal rejected',
+    },
+    ok: false,
+    durationMs: 40,
+    boundProjects: [],
+    activeArtifacts: [],
+  });
+  assert.ok(snakeCaseFailure);
+  assert.equal(snakeCaseFailure.modelId, 'elevenlabs-music-v2');
+  assert.equal(snakeCaseFailure.failureStage, 'validation');
+  assert.equal(snakeCaseFailure.failureCode, 'invalid_input');
+  assert.equal(snakeCaseFailure.upstreamErrorCode, 'invalid_filename');
 });

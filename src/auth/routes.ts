@@ -241,6 +241,14 @@ function sanitizeOneTapAttribution(raw: unknown): AmrOneTapAttribution | undefin
   return Object.keys(out).length > 0 ? (out as AmrOneTapAttribution) : undefined;
 }
 
+function isRechargeTargetPath(targetPath: string): boolean {
+  try {
+    return new URL(targetPath, 'https://example.invalid').searchParams.get('billing') === 'recharge';
+  } catch {
+    return false;
+  }
+}
+
 function isPublicPricingTargetPath(targetPath: string): boolean {
   try {
     const parsed = new URL(targetPath, 'https://example.invalid');
@@ -1969,8 +1977,13 @@ function renderAuthPopupCallbackResponse(options: {
       const parsedReqUrl = new URL(c.req.url);
       const expectedAppUserIdParam = c.req.query('expectedAppUserId')?.trim() || null;
       const expectedSessionParam = c.req.query('expectedSession')?.trim() || null;
-      const expectedWorkspaceParam = c.req.query('expectedExternalWorkspaceId')?.trim() || null;
+      const expectedWorkspaceParam =
+        c.req.query('expectedExternalWorkspaceId')?.trim() ||
+        c.req.query('expectedWorkspaceId')?.trim() ||
+        null;
+      const rechargeTarget = isRechargeTargetPath(targetPath);
       const requireAuth =
+        rechargeTarget ||
         c.req.query('requireAuth') === '1' ||
         Boolean(expectedAppUserIdParam) ||
         Boolean(expectedSessionParam) ||
@@ -2172,6 +2185,7 @@ function renderAuthPopupCallbackResponse(options: {
 
       let authUserId: string | null = null;
       let appUserId: string | null = null;
+      let sessionExternalWorkspaceId: string | null = null;
 
       try {
         const resolved = await resolveBrowserSession(deps.store, rawSession, {
@@ -2187,7 +2201,8 @@ function renderAuthPopupCallbackResponse(options: {
             'Your session has expired. Please sign in again before upgrading.',
           );
         }
-        externalWorkspaceId = resolved.auth.externalWorkspaceId ?? null;
+        sessionExternalWorkspaceId = resolved.auth.externalWorkspaceId ?? null;
+        externalWorkspaceId = sessionExternalWorkspaceId;
         const enriched = await amrIdentity.verifyAndEnrichAuthContext(deps.store, resolved.auth);
         authUserId = enriched.authUserId ?? null;
         appUserId = enriched.appUserId ?? null;
@@ -2212,7 +2227,11 @@ function renderAuthPopupCallbackResponse(options: {
         return unavailableResponse(appUserId);
       }
 
-      if (consoleTarget && expectedWorkspaceParam && externalWorkspaceId !== expectedWorkspaceParam) {
+      if (
+        consoleTarget &&
+        ((expectedWorkspaceParam && externalWorkspaceId !== expectedWorkspaceParam) ||
+          (sessionExternalWorkspaceId && externalWorkspaceId !== sessionExternalWorkspaceId))
+      ) {
         const message = 'Your active workspace changed before opening billing. Please reopen subscription management from the intended workspace.';
         return prefersHtml
           ? htmlNoticeResponse(409, renderUpgradeHandoffNoticeHtml({
@@ -2314,10 +2333,12 @@ function renderAuthPopupCallbackResponse(options: {
       const attributionParams = extractUpgradeAttributionParams(c.req.url);
       const targetPath = resolveSafeUpgradeTargetPath(c.req.query('targetPath'), attributionParams);
       const requiresBinding =
+        isRechargeTargetPath(targetPath) ||
         c.req.query('requireAuth') === '1' ||
         Boolean(c.req.query('expectedAppUserId')?.trim()) ||
         Boolean(c.req.query('expectedSession')?.trim()) ||
         Boolean(c.req.query('expectedExternalWorkspaceId')?.trim()) ||
+        Boolean(c.req.query('expectedWorkspaceId')?.trim()) ||
         Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (deps.config.AUTH_MODE === 'oidc' && (requiresBinding || !isPublicPricingTargetPath(targetPath))) {
         const message = 'Subscription management is unavailable because this environment cannot verify your billing account and workspace.';

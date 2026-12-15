@@ -604,7 +604,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--motion-space-12);
-  background: var(--motion-bg);
+  background: light-dark(var(--motion-bg), var(--motion-floating-surface));
   border: 1px solid var(--motion-border);
   border-radius: var(--motion-radius-step-20);
   box-shadow: var(--motion-shadow-lg);
@@ -798,7 +798,7 @@
 
 .om-scenario-run-button:hover,
 .om-scenario-run-button[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -1915,7 +1915,7 @@
   max-height: min(72vh, 560px);
   overflow-y: auto;
   padding: var(--motion-space-12);
-  background: var(--motion-panel);
+  background: light-dark(var(--motion-panel), var(--motion-floating-surface));
 }
 
 .om-scenario-history-popover {
@@ -2546,7 +2546,7 @@
 
 .om-scenario-export-popover {
   width: 268px;
-  background: var(--motion-panel);
+  background: light-dark(var(--motion-panel), var(--motion-floating-surface));
   border: 1px solid var(--motion-border);
 }
 
@@ -2687,7 +2687,7 @@
 
 .om-scenario-step-popover {
   width: 260px;
-  background: var(--motion-panel);
+  background: light-dark(var(--motion-panel), var(--motion-floating-surface));
   border: 1px solid var(--motion-border);
 }
 
@@ -3056,7 +3056,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--motion-space-14);
-  background: var(--motion-bg);
+  background: light-dark(var(--motion-bg), var(--motion-floating-surface));
   border: 1px solid var(--motion-border);
   border-radius: var(--motion-radius-xl);
   box-shadow: var(--motion-shadow-lg);
@@ -3078,7 +3078,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--motion-space-12);
-  background: var(--motion-bg);
+  background: light-dark(var(--motion-bg), var(--motion-floating-surface));
   border: 1px solid var(--motion-border);
   border-radius: var(--motion-radius-xl);
   box-shadow: var(--motion-shadow-lg);
@@ -3895,7 +3895,7 @@
 
 .om-agent-showcase-card:hover {
   border-color: var(--motion-border-strong);
-  background: var(--motion-inset);
+  background: light-dark(var(--motion-inset), var(--motion-hover));
 }
 
 .om-agent-showcase-card[data-selected="true"] {
@@ -4468,7 +4468,7 @@
 }
 
 .om-studio-handoff > button:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover)) !important;
 }
 
 .om-studio-handoff[data-agent-task='failed'],
@@ -4746,7 +4746,7 @@
   transform: translate(-50%, -50%);
   border: 1px solid var(--motion-border);
   border-radius: var(--motion-radius-step-20);
-  background: var(--motion-bg);
+  background: light-dark(var(--motion-bg), var(--motion-floating-surface));
   box-shadow: var(--motion-shadow-lg);
 }
 
@@ -7029,7 +7029,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-angle-chip[data-active="true"] {
-  background: var(--motion-raised);
+  background: light-dark(var(--motion-raised), var(--motion-chrome-active));
   color: var(--motion-strong);
   font-weight: var(--motion-weight-semibold);
 }
@@ -7534,7 +7534,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-inspector-tabs button[aria-selected="true"] {
-  background: var(--motion-panel);
+  background: light-dark(var(--motion-panel), var(--motion-chrome-active));
   color: var(--motion-strong);
   box-shadow: var(--motion-shadow-xs);
 }
@@ -9571,7 +9571,7 @@ div.om-studio-output:hover {
 }
 
 .om-fr-proof-modes button[aria-selected="true"] {
-  background: var(--motion-raised);
+  background: light-dark(var(--motion-raised), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -9604,7 +9604,7 @@ div.om-studio-output:hover {
 
 .om-fr-proof-submit-btn:hover,
 .om-fr-proof-submit-btn[data-ready="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 16%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 16%, transparent), var(--motion-hover)) !important;
   border-color: color-mix(in srgb, var(--motion-strong) 26%, transparent) !important;
   color: var(--motion-strong) !important;
 }
@@ -10243,7 +10243,7 @@ div.om-studio-output:hover {
 }
 
 .om-fr-agent-switch-btn[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
   font-weight: var(--motion-weight-semibold);
 }
@@ -10992,7 +10992,7 @@ div.om-studio-output:hover {
   gap: 26px;
   padding: 22px 24px;
   border-radius: 20px;
-  background: var(--motion-raised, var(--motion-bg));
+  background: var(--motion-floating-surface);
   color: var(--motion-text);
   border: 1px solid var(--om-fr-whisper);
   box-shadow: 0 32px 80px color-mix(in srgb, var(--motion-scrim-solid) 56%, transparent);
@@ -11231,7 +11231,7 @@ div.om-studio-output:hover {
 
 .om-ads-recreate-pack-tile:hover {
   border-color: color-mix(in srgb, var(--motion-accent) 44%, transparent) !important;
-  background: color-mix(in srgb, var(--motion-strong) 5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 5%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-recreate-pack-tile[data-spec="event-banner"],
@@ -11560,7 +11560,7 @@ div.om-studio-output:hover {
 
 .om-ads-recreate-upload:hover,
 .om-ads-recreate-upload[data-filled="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 7.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 7.5%, transparent), var(--motion-hover));
 }
 
 .om-ads-recreate-upload-ico {
@@ -11637,7 +11637,7 @@ div.om-studio-output:hover {
 
 [data-motion-studio] .om-ads-recreate-input:hover,
 .om-ads-recreate-input:hover {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover)) !important;
 }
 
 [data-motion-studio] .om-ads-recreate-input:focus,
@@ -11676,7 +11676,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-recreate-ratio-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -11725,7 +11725,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-recreate-upsell:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover));
 }
 
 .om-ads-recreate-upsell-copy {
@@ -11818,7 +11818,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-filter-pill[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 9%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 9%, transparent), var(--motion-chrome-active));
   border-color: transparent;
   color: var(--motion-strong);
   font-weight: var(--motion-weight-semibold);
@@ -12128,7 +12128,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-source-switch button[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -12167,7 +12167,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-clean-textarea:hover {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-clean-textarea:focus {
@@ -12200,7 +12200,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-clean-input:hover {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-clean-input:focus {
@@ -12264,7 +12264,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-offer-toggle:hover {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -12323,11 +12323,11 @@ div.om-studio-output:hover {
 }
 
 .om-ads-flow-style-item:hover {
-  background: color-mix(in srgb, var(--motion-strong) 7.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 7.5%, transparent), var(--motion-hover));
 }
 
 .om-ads-flow-style-item[data-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -12385,7 +12385,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-flow-deliv-item:hover {
-  background: color-mix(in srgb, var(--motion-strong) 7.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 7.5%, transparent), var(--motion-hover));
 }
 
 .om-ads-flow-deliv-item[data-included="true"] {
@@ -12519,7 +12519,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-flow-back-btn:hover {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-hover));
 }
 
 .om-ads-rail-subhead {
@@ -12638,7 +12638,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-rail-next:hover {
-  background: color-mix(in srgb, var(--motion-strong) 13%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 13%, transparent), var(--motion-hover));
 }
 
 .om-ads-rail-link {
@@ -12688,7 +12688,7 @@ div.om-studio-output:hover {
 
 .om-ads-style-pill:hover,
 .om-ads-inspector .om-studio-choose-chip:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -12696,7 +12696,7 @@ div.om-studio-output:hover {
 .om-ads-style-pill[data-selected="true"],
 .om-ads-inspector .om-studio-choose-chip[data-included="true"] {
   border: 0;
-  background: color-mix(in srgb, var(--motion-strong) 13%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 13%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -12716,7 +12716,7 @@ div.om-studio-output:hover {
 
 .om-ads-inspector .om-studio-product-entry:hover,
 .om-ads-inspector .om-studio-product-selected:hover {
-  background: color-mix(in srgb, var(--motion-strong) 7.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 7.5%, transparent), var(--motion-hover));
 }
 
 .om-ads-inspector .om-studio-product-entry-icon {
@@ -12873,7 +12873,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-dna-style:hover {
-  background: color-mix(in srgb, var(--motion-strong) 10%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 10%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -13288,7 +13288,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-hover-dock button:hover {
-  background: color-mix(in srgb, var(--motion-strong) 10%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 10%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -13436,7 +13436,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-compact-url:hover {
-  background: color-mix(in srgb, var(--motion-strong) 6.5%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6.5%, transparent), var(--motion-hover));
 }
 
 .om-ads-compact-url:focus-within {
@@ -13473,7 +13473,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-compact-url-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--motion-strong) 14%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 14%, transparent), var(--motion-hover));
 }
 
 .om-ads-compact-url-btn:disabled {
@@ -13866,7 +13866,7 @@ div.om-studio-output:hover {
 }
 
 .om-onb-url-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--motion-strong) 14%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 14%, transparent), var(--motion-hover));
 }
 
 .om-onb-url-btn:disabled {
@@ -14604,7 +14604,7 @@ div.om-studio-output:hover {
 .om-ads-real-card:hover,
 .om-ads-real-card:focus-visible {
   border-color: color-mix(in srgb, var(--motion-strong) 34%, transparent);
-  background: color-mix(in srgb, var(--motion-strong) 6%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6%, transparent), var(--motion-hover));
   outline: none;
 }
 
@@ -14684,7 +14684,7 @@ div.om-studio-output:hover {
 
 .om-ads-real-copy-btn:hover {
   border-color: color-mix(in srgb, var(--motion-strong) 36%, transparent);
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover));
 }
 
 .om-ads-real-copy-card p {
@@ -14782,12 +14782,12 @@ div.om-studio-output:hover {
 
 .om-ads-game-option:hover {
   border-color: color-mix(in srgb, var(--motion-strong) 22%, transparent) !important;
-  background: color-mix(in srgb, var(--motion-strong) 6%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-game-option[aria-selected="true"] {
   border-color: color-mix(in srgb, var(--motion-strong) 22%, transparent) !important;
-  background: color-mix(in srgb, var(--motion-strong) 11%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 11%, transparent), var(--motion-chrome-active)) !important;
 }
 
 .om-ads-game-option-thumb {
@@ -14895,7 +14895,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-pack-chip[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 11%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 11%, transparent), var(--motion-chrome-active)) !important;
   color: var(--motion-strong) !important;
   font-weight: var(--motion-weight-semibold) !important;
 }
@@ -14923,7 +14923,7 @@ div.om-studio-output:hover {
 
 .om-fr-track-link:hover {
   color: var(--motion-strong) !important;
-  background: color-mix(in srgb, var(--motion-strong) 5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 5%, transparent), var(--motion-hover)) !important;
   border-color: color-mix(in srgb, var(--motion-strong) 10%, transparent) !important;
 }
 
@@ -14976,7 +14976,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-size-spec-row:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-size-spec-row[aria-checked="true"] {
@@ -15085,7 +15085,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-pack-all-toggle[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 11%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 11%, transparent), var(--motion-chrome-active)) !important;
   color: var(--motion-strong) !important;
   font-weight: var(--motion-weight-semibold) !important;
 }
@@ -15128,7 +15128,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-delivery-tab[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 10%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 10%, transparent), var(--motion-chrome-active)) !important;
   color: var(--motion-strong) !important;
   font-weight: var(--motion-weight-semibold) !important;
 }
@@ -15181,7 +15181,7 @@ div.om-studio-output:hover {
 .om-ads-ui-overlay-toggle:hover,
 .om-ads-sim-trigger:hover,
 .om-ads-export-trigger:hover {
-  background: color-mix(in srgb, var(--motion-strong) 10%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 10%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -15272,12 +15272,12 @@ div.om-studio-output:hover {
 }
 
 .om-ads-progress-slot:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-progress-slot[data-active="true"] {
   border-color: color-mix(in srgb, var(--motion-strong) 22%, transparent) !important;
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-chrome-active)) !important;
 }
 
 .om-ads-progress-slot[data-status="making"] {
@@ -15827,7 +15827,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-social-copy-btn:hover {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -16150,7 +16150,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-source-switch--full button[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 13%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 13%, transparent), var(--motion-chrome-active)) !important;
   color: var(--motion-strong) !important;
   font-weight: var(--motion-weight-semibold) !important;
 }
@@ -16182,7 +16182,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-deliv-row:hover {
-  background: color-mix(in srgb, var(--motion-strong) 5.5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 5.5%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-deliv-row[data-included="true"] {
@@ -16286,7 +16286,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-sync-icon-btn:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -16313,7 +16313,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-game-more-btn:hover {
-  background: color-mix(in srgb, var(--motion-strong) 7%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 7%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -16391,7 +16391,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-collapse-row:hover {
-  background: color-mix(in srgb, var(--motion-strong) 4%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 4%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -16566,7 +16566,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-style-pill:hover {
-  background: color-mix(in srgb, var(--motion-strong) 9%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 9%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -16643,7 +16643,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-preview-close-btn:hover {
-  background: color-mix(in srgb, var(--motion-strong) 16%, var(--motion-raised)) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 16%, var(--motion-raised)), var(--motion-hover)) !important;
 }
 
 .om-ads-preview-shell {
@@ -16893,7 +16893,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-lightbox-dl-link:hover {
-  background: color-mix(in srgb, var(--motion-strong) 14%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 14%, transparent), var(--motion-hover));
 }
 
 /* ==========================================================================
@@ -17586,7 +17586,7 @@ div.om-studio-output:hover {
   flex-direction: column;
   border-radius: 16px;
   overflow: hidden;
-  background: var(--motion-raised, var(--motion-bg));
+  background: var(--motion-floating-surface);
   border: 1px solid color-mix(in srgb, var(--motion-strong) 10%, transparent);
   box-shadow: 0 28px 80px color-mix(in srgb, var(--motion-scrim-solid) 72%, transparent);
 }
@@ -17629,7 +17629,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-export-close:hover {
-  background: color-mix(in srgb, var(--motion-strong) 8%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 8%, transparent), var(--motion-hover)) !important;
   color: var(--motion-strong) !important;
 }
 
@@ -17661,7 +17661,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-export-channel-row:hover {
-  background: color-mix(in srgb, var(--motion-strong) 5%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 5%, transparent), var(--motion-hover)) !important;
 }
 
 .om-ads-export-channel-row[aria-checked="true"] {
@@ -17779,7 +17779,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-cat-tab[aria-selected="true"] {
-  background: color-mix(in srgb, var(--motion-strong) 12%, transparent) !important;
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 12%, transparent), var(--motion-chrome-active)) !important;
   color: var(--motion-strong) !important;
   font-weight: var(--motion-weight-semibold) !important;
 }
@@ -17799,7 +17799,7 @@ div.om-studio-output:hover {
 }
 
 .om-ads-cat-tab[aria-selected="true"] .om-ads-cat-tab-count {
-  background: color-mix(in srgb, var(--motion-strong) 16%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 16%, transparent), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -18009,7 +18009,7 @@ div.om-studio-output:hover {
 
 .om-ads-ref-reset-btn:hover {
   color: var(--motion-strong);
-  background: color-mix(in srgb, var(--motion-strong) 11%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 11%, transparent), var(--motion-hover));
 }
 
 /* Pre-Generation Minimal Proportion Artboards */
@@ -18034,7 +18034,7 @@ div.om-studio-output:hover {
 
 .om-ads-clickable-preview:hover .om-ads-blueprint {
   border-color: color-mix(in srgb, var(--motion-strong) 22%, transparent);
-  background: color-mix(in srgb, var(--motion-strong) 6%, var(--motion-panel));
+  background: light-dark(color-mix(in srgb, var(--motion-strong) 6%, var(--motion-panel)), var(--motion-hover));
 }
 
 .om-ads-blueprint[data-variant="icon-squircle"] {

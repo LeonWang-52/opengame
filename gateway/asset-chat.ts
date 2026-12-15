@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { isAgentQuotaExhausted } from '../shared/agent-quota.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import type { AssetChat, AssetChatInput } from '../shared/asset-chat.ts';
 import { assetLibraryTool, assetUseTool } from '../shared/asset-tools.ts';
@@ -39,10 +40,13 @@ export function classifyAgentCloseError(details: {
   }
   const lower = (details.privateStderr || '').toLowerCase();
   if (lower) {
+    if (isAgentQuotaExhausted(lower)) {
+      return Object.assign(new Error('Agent quota exceeded. Check your plan or balance.'), { code: 'quota_exceeded' });
+    }
     if (/(?:\b401\b|\b403\b|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
       return new Error('Agent authentication required. Sign in to the local Agent CLI and try again.');
     }
-    if (/(?:\b429\b|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
+    if (/(?:\b429\b|rate limit|too many requests)/i.test(lower)) {
       return new Error('Agent rate limit reached. Wait a moment and try again.');
     }
     if (/(?:econnreset|econnrefused|enotfound|etimedout|socket hang up|fetch failed|network|proxy|tls|ssl|\b50[234]\b)/i.test(lower)) {

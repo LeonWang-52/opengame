@@ -1,3 +1,4 @@
+import { getPrivateStorageEpoch, isCurrentPrivateStorageEpoch, subscribePrivateStorageInvalidation } from '../motion/swrCache';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { ScenarioBriefField, ScenarioDefinition, ScenarioStepDefinition } from '../../../shared/scenarios';
@@ -547,6 +548,7 @@ export function ScenarioStudioView({
     return name ? readProducts().find(product => product.name === name) ?? null : null;
   };
   const [product, setProduct] = useState<StudioProduct | null>(() => usesProduct ? productFor(run?.brief) : null);
+  useEffect(() => subscribePrivateStorageInvalidation(() => setProduct(null)), []);
 
   const fieldIds = useMemo(() => {
     const extra = ['salePrice', 'originalPrice', 'promoCode', 'discountPercent', 'cta', 'tone', 'visualStyle', 'voiceStyle', 'codeStyle', 'aspect', 'pageUrl', 'brandName']
@@ -646,6 +648,7 @@ export function ScenarioStudioView({
   const [making, setMaking] = useState(false);
   const [handedOffAt, setHandedOffAt] = useState<number | null>(null);
   const [agentTask, setAgentTask] = useState<AgentTask | null>(() => readAgentTask(run?.id));
+  useEffect(() => subscribePrivateStorageInvalidation(() => setAgentTask(null)), []);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [toggling, setToggling] = useState<string | null>(null);
@@ -1172,6 +1175,7 @@ export function ScenarioStudioView({
 
   const makeKit = async (overrideIdea?: string) => {
     if (making || agentWorking) return;
+    const storageEpoch = getPrivateStorageEpoch();
     const freshValues: Record<string, string> = {
       ...latest.current,
       ...(overrideIdea !== undefined ? { idea: overrideIdea } : {}),
@@ -1244,7 +1248,7 @@ export function ScenarioStudioView({
       const effectiveIdea = [freshValues.idea?.trim(), gameDeliverableSpec, packSpec].filter(Boolean).join('\n');
       if (onRunInSuperAgent) {
         const started = await onRunInSuperAgent(effectiveIdea);
-        if (started) {
+        if (started && isCurrentPrivateStorageEpoch(storageEpoch)) {
           reportAdsClick('ads_workbench', 'create_asset', { sceneId: scenario.id });
           const task: AgentTask = { chatId: started.chatId, runId: started.runId, state: 'running' };
           writeAgentTask(task.runId, task);

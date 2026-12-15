@@ -2,7 +2,7 @@
 // player's look, numbers and hero picture applied. A template that declares no looks, and any game
 // that is not a remix copy, render unchanged.
 import { getCachedCloudDisklessMode, getCloudAuthHint, useCloudAccountEpoch, useIsKnownCloudGuest, usePrivateCacheEpoch } from '../utils/cloudRuntime';
-import { getPrivateCacheEpoch, getPrivateSwrIdentity } from '../motion/swrCache';
+import { getPrivateCacheEpoch, getPrivateStorageEpoch, getPrivateSwrIdentity, isCurrentPrivateStorageEpoch } from '../motion/swrCache';
 import { resolveGameCloudTarget } from './gamePublish/gamePublishEntry';
 import { GameStageOverrideContext } from '../motion/game/gameStageOverride';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -274,7 +274,8 @@ export function GameRemixHost({
     setLoaded(null);
     if (!ownedShelfId) return;
     let active = true;
-    const isCurrent = () => active && scope === getPrivateSwrIdentity() && getCloudAuthHint() !== 'guest';
+    const storageEpoch = getPrivateStorageEpoch();
+    const isCurrent = () => active && isCurrentPrivateStorageEpoch(storageEpoch) && scope === getPrivateSwrIdentity() && getCloudAuthHint() !== 'guest';
     const open = async () => {
       if (hasPendingRemixSaves(gameId)) await flushPendingRemixSaves(gameId).catch(() => undefined);
       if (!isCurrent()) return;

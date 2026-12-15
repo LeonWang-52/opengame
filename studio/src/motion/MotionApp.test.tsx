@@ -48,10 +48,10 @@ it.each(['/templates', '/?templates=1&embed=1'])('lets a guest open and navigate
 });
 
 it.each([
-  ['/create/text-to-image', 'GPT Image', 'Quality', 'design', 'design'],
-  ['/create/text-to-video', 'Seedance', 'Resolution', null, 'motion'],
-  ['/audio/music', 'Eleven Music', 'Duration', null, null],
-  ['/audio/speech', 'Eleven v3', 'Voice', null, null],
+  ['/create/text-to-image', 'GPT Image', 'Generation settings', 'design', 'design'],
+  ['/create/text-to-video', 'Seedance', 'Generation settings', null, 'motion'],
+  ['/audio/music', 'ElevenLabs Music V2', 'Duration', null, null],
+  ['/audio/speech', 'ElevenLabs V3', 'Voice', null, null],
 ])('signs in directly from the public generation preview at %s', async (path, model, parameter, studio, workType) => {
   setCachedCloudDisklessMode(true);
   history.replaceState(null, '', path);
@@ -73,7 +73,7 @@ it.each([
     expect(container.textContent).toContain(model);
     expect(
       container.textContent?.includes(parameter)
-      || Boolean(container.querySelector(`[aria-label="${parameter}"]`)),
+      || Boolean(container.querySelector(`[aria-label^="${parameter}"]`)),
     ).toBe(true);
     expect(container.textContent).not.toContain('Retry loading models');
     const prompt = 'A guest generation draft';

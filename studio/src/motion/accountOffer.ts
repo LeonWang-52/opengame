@@ -128,10 +128,10 @@ export function buildModelSubscriptionUrl(consoleUrl: string | undefined, cloudW
 export function buildCloudSubscriptionUrl(
   attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
   account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
-  options?: { requireAuth?: boolean; persistAuthContext?: boolean },
+  options?: { requireAuth?: boolean; persistAuthContext?: boolean; billing?: 'plan' | 'recharge' },
 ): string {
   const params = new URLSearchParams({
-    billing: 'plan',
+    billing: options?.billing ?? 'plan',
     od_origin: currentProductId(),
     od_entry_source: attribution.hookId,
     od_entry_id: attributedEntryId(attribution.entryId),

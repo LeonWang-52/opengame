@@ -582,7 +582,7 @@ function HomeGameCard({
 
 /**
  * Game templates on home, in the same shelf as Motion templates: title + "All templates",
- * fine-grained genre chips, a count, and a four-column 4:3 grid with the embedded left-side 2x2 game leaderboard.
+ * fine-grained genre chips, and a four-column 4:3 grid with the embedded left-side 2x2 game leaderboard.
  */
 export function HomeGameShelf({ active = true, onOpenGame, onOpenAll }: { active?: boolean; onOpenGame: (id: string) => void; onOpenAll: () => void }) {
   const { t, locale, formatNumber } = useI18n();

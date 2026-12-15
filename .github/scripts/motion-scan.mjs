@@ -69,8 +69,15 @@ export function privacyFindings(name, text, kind = 'source') {
     };
     if (fixtures[name]) text = text.replace(fixtures[name], '/synthetic/redaction-fixture');
   }
+  // Only the credential-free root .npmrc scoped to @powerformer-internal is exempt in source checkouts
+  // (never in release packages, nested directories, or with auth tokens/extra lines).
+  const approvedRootNpmrcContentDigest = '6bce533aec81d7403764783468116b1bcbd2c944b86d8d09206ce166955792bb';
+  const approvedInternalRegistryUrlDigest = 'dc557a7b886920253ee316c524febc4c40178bb9715f01da61ec457465598dae';
+  const isApprovedRootNpmrc = kind === 'source'
+    && name === '.npmrc'
+    && createHash('sha256').update(text.trim()).digest('hex') === approvedRootNpmrcContentDigest;
   if (/(?:^|\/)(?:outputs|research|node_modules|\.artifacts|\.motion-data(?:-dev)?)(?:\/|$)/.test(name)
-    || /(?:^|\/)(?:\.npmrc|\.DS_Store|id_rsa|id_ed25519)$/.test(name)
+    || (/(?:^|\/)(?:\.npmrc|\.DS_Store|id_rsa|id_ed25519)$/.test(name) && !isApprovedRootNpmrc)
     || /\.(?:log|pem|key|p12|pfx)$/.test(name)) add('private-file');
   if (/(?:^|\/)\.env(?:\.|$)/.test(name) && !(kind === 'source' && /(?:^|\/)\.env\.(?:example|development)$/.test(name))) add('environment-file');
   // Only the owner-approved public Feishu invitation in the product READMEs, the shared community link and its
@@ -88,6 +95,7 @@ export function privacyFindings(name, text, kind = 'source') {
   if (urls.some(url => {
     if (!/(?:powerformer\.(?:net|com)|feishu\.(?:cn|com)|larksuite\.com)/i.test(url)) return false;
     const digest = createHash('sha256').update(url).digest('hex');
+    if (isApprovedRootNpmrc && digest === approvedInternalRegistryUrlDigest) return false;
     if (publicCommunity && digest === 'd3337d48607e553372bf4a64d1fb41299487d510b1cc95d565698ff4540003b3') return false;
     if (isBundledStudioAsset && approvedBundledCollectorDigests.has(digest)) return false;
     return true;

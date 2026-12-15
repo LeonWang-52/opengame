@@ -1,4 +1,4 @@
-import { RemixIcon } from "../icons/RemixIcons";
+import { RiMoonLine, RiSunLine } from "open-design-ui/icons";
 import { createContext } from "react";
 import { useI18n } from '../i18n/I18n';
 import { setStudioTheme, studioUsesHostTheme, useShownStudioTheme } from "../utils/studioTheme";
@@ -41,18 +41,6 @@ function cannotReveal(): boolean {
   );
 }
 
-const iconProps = {
-  width: "14",
-  height: "14",
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: "2",
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
-
 export function ThemeToggle() {
   const { t } = useI18n();
   const isDark = useShownStudioTheme() === "dark";
@@ -80,9 +68,9 @@ export function ThemeToggle() {
         aria-label={label}
         icon={
           isDark ? (
-            <RemixIcon name="sun-line" {...iconProps} />
+            <RiSunLine size={14} aria-hidden />
           ) : (
-            <RemixIcon name="moon-line" {...iconProps} />
+            <RiMoonLine size={14} aria-hidden />
           )
         }
       />

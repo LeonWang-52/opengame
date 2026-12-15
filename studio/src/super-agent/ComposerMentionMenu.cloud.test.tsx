@@ -336,7 +336,7 @@ describe('ComposerMentionMenu in cloud diskless mode (CTX-05, CTX-08, CTX-09)', 
     vi.stubGlobal('fetch', createCloudFetchStub(requestedUrls, { games: manyGames }));
 
     const selectedItems: SuperAgentResourceAttachment[] = [];
-    const renderMenu = (props: { source: 'plus' | 'at'; query: string }) => act(async () => {
+    const renderMenu = (props: { source: 'plus' | 'at' | 'motion-workspace'; query: string }) => act(async () => {
       root!.render(
         <I18nProvider initialLocale="en">
           <ComposerMentionMenu
@@ -367,6 +367,14 @@ describe('ComposerMentionMenu in cloud diskless mode (CTX-05, CTX-08, CTX-09)', 
     expect(browseText).toContain('晨光');
     expect(browseText).toContain('Arcade Game 1');
     expect(browseText).not.toContain('Trashed Cut');
+
+    await renderMenu({ source: 'motion-workspace', query: '' });
+    await flush(8);
+    const motionText = document.body.textContent ?? '';
+    expect(motionText).toContain('Hero Sprite Sheet');
+    expect(motionText).toContain('晨光');
+    expect(motionText).not.toContain('Arcade Game 1');
+    expect(motionText).not.toContain('Launch Microsite');
 
     // Searching by Chinese title via @ mention finds the Motion project without an open editor tab.
     vi.useFakeTimers();
@@ -490,6 +498,50 @@ describe('ComposerMentionMenu in cloud diskless mode (CTX-05, CTX-08, CTX-09)', 
       },
     ]);
     expect(resourceAttachmentKey(selectedItems[0]!)).toBe(`motion-project:${MOTION_PROJECT_ID}:`);
+  });
+
+  it.each(['authenticated', 'guest'] as const)('loads the Design attachment submenus for a cloud %s', async auth => {
+    setCachedCloudDisklessMode(true);
+    setCloudAuthHint(auth);
+    const requestedUrls: string[] = [];
+    vi.stubGlobal('fetch', createCloudFetchStub(requestedUrls));
+    const onSelect = vi.fn();
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ComposerMentionMenu
+            open source="design-attachments" anchorRef={{ current: anchor }} query="" selected={[]}
+            onQueryChange={vi.fn()} onSelectItem={onSelect}
+            onUploadFiles={vi.fn()} onUploadFolder={vi.fn()} onClose={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    const open = async (label: string) => {
+      const row = [...document.querySelectorAll<HTMLButtonElement>('[data-source="design-attachments"] [role="option"]')]
+        .find(button => button.textContent === label)!;
+      await act(async () => row.click());
+      await flush(8);
+      return document.querySelector<HTMLElement>('[data-composer-submenu]')!;
+    };
+    const templates = await open('Templates');
+    expect(templates.textContent).toContain('Kinetic Launch Reel');
+    expect(templates.textContent).toContain('SaaS Hero Landing');
+    if (auth === 'guest') {
+      const projects = await open('Reference other projects');
+      expect(projects.textContent).toContain('No projects to reference yet.');
+    }
+    const assets = await open('From asset library');
+    if (auth === 'guest') {
+      expect(assets.textContent).not.toContain('Hero Sprite Sheet');
+      expect(requestedUrls.some(url => /phase1\/call|\/projects|\/games|super-agent\/resources/.test(url))).toBe(false);
+    } else {
+      expect(assets.textContent).toContain('Hero Sprite Sheet');
+      await act(async () => assets.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+      expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'asset', id: 'asset-hero-1', versionId: 'ver-1', modality: 'image',
+      }));
+    }
   });
 
   it('skips private cloud assets, design projects, and motion projects for guests while keeping public templates available', async () => {

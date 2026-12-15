@@ -4,6 +4,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { editorProjectIdFromPath } from '../../../shared/spa-routes';
 import { PILOT_MODEL_AUTH_FAILED_MESSAGE, isPilotModelAuthFailedMessage } from '../../../shared/pilot-errors';
 import {
+  APPROVAL_CONNECTION_MESSAGE,
   describeSuperAgentApproval,
   gameValidationPassed,
   hasStreamingChoiceCardFence,
@@ -479,6 +480,12 @@ function sanitizeUserHomePath(raw?: string): string | undefined {
 }
 
 function normalizeInternalJargon(text: string, t: Translate): string {
+  const compacted = /^Compacted (\d+) messages into a concise context summary\. Your next message will continue seamlessly on a fresh thread\.$/.exec(text);
+  if (compacted) {
+    return t('Compacted {count} messages into a concise context summary. Your next message will continue seamlessly on a fresh thread.', {
+      count: Number(compacted[1]),
+    });
+  }
   const replacement = t('Game creation workflow');
   const protectedPattern = /(```[\s\S]*?```|`[^`\n]+`|!\[[^\]]*\]\((?:<[^>\n]+>|[^)\n]+)\)|\[[^\]]+\]\((?:<[^>\n]+>|[^)\n]+)\))/g;
   return text
@@ -999,6 +1006,9 @@ function resolveConsumerLiveActivity(
   }
   const activity = chat.turnActivity;
   const phase = activity?.phase ?? 'thinking';
+  if (activity?.label === APPROVAL_CONNECTION_MESSAGE) {
+    return { icon: 'error-warning-line', spinning: false, text: t(APPROVAL_CONNECTION_MESSAGE) };
+  }
   if (phase === 'connecting') {
     return {
       icon: 'loader-4-line',
@@ -2747,10 +2757,14 @@ export function ExecutionTimeline({
               onOpenFilePath={onOpenFilePath}
             />
 
-            {[...new Set(turn.workItems.flatMap(item =>
-              item.toolEvent?.status === 'blocked' && item.toolEvent.summary ? [item.toolEvent.summary] : [],
-            ))].map(summary => (
-              <article key={summary} className="om-sa-message" data-role="assistant" role="status">
+            {[
+              ...[...new Set(turn.workItems.flatMap(item =>
+                item.toolEvent?.status === 'blocked' && item.toolEvent.summary ? [item.toolEvent.summary] : [],
+              ))].map(summary => ({ id: summary, summary })),
+              ...turn.workItems.flatMap(item => item.toolEvent?.tool === 'paid_media_approval' && item.toolEvent.summary
+                ? [{ id: item.id, summary: item.toolEvent.summary }] : []),
+            ].map(({ id, summary }) => (
+              <article key={id} className="om-sa-message" data-role="assistant" role="status">
                 <div className="om-sa-message-body">
                   <div className="om-sa-assistant-content"><p>{t(summary)}</p></div>
                 </div>
@@ -3167,6 +3181,22 @@ export function ExecutionTimeline({
       {pilotFailure && <PilotFailureCard failure={pilotFailure} message={chat.error} onChooseModel={onChooseModel} />}
 
       {chat.error && !pilotFailure && !showAgentAuthError && !(chat.errorCode === 'TIMEOUT' && chat.turnLimitReached) && !suppressMonetizationErrorCard && (() => {
+        const quotaOrRateLimited = isQuotaOrRateLimitedTurnError(chat.error, chat.errorCode);
+        if (quotaOrRateLimited === 'quota') {
+          return (
+            <GateActionCard
+              card={{
+                id: 'fallback-quota',
+                kind: 'top_up',
+                entry: 'agent_media_balance_low',
+              }}
+              handoffKey={`fallback-quota:${chat.id}:${chat.updatedAt}`}
+              onTrigger={onTriggerActionCard}
+              onResume={onResumeAfterAccount}
+              onOpenSettings={onOpenActionCardSettings}
+            />
+          );
+        }
         const formattedErr = formatConsumerChatError(chat.error, t);
         return (
           <div className="om-sa-error-card" role="alert">
@@ -3174,9 +3204,22 @@ export function ExecutionTimeline({
               <RemixIcon name="error-warning-line" size={18} />
             </span>
             <div className="om-sa-error-copy">
-              <strong>{t('Conversation paused')}</strong>
-              <p className="om-muted" title={formattedErr.detail}>{formattedErr.summary}</p>
+              <strong>{quotaOrRateLimited === 'rate_limited' ? t('Request temporarily limited') : t('Conversation paused')}</strong>
+              <p className="om-muted" title={formattedErr.detail}>
+                {quotaOrRateLimited === 'rate_limited'
+                  ? t('This can happen when model traffic is high or your current plan quota is reached. Retry now, or check your plan and credits.')
+                  : formattedErr.summary}
+              </p>
             </div>
+            {quotaOrRateLimited === 'rate_limited' && (
+              <Button
+                variant="plain"
+                className="om-sa-continue-btn"
+                onClick={() => openBalanceGate({ reason: 'quota_exceeded', hookId: 'failure_card_topup' })}
+              >
+                <span>{t('Check plan & credits')}</span>
+              </Button>
+            )}
             {onContinue && (
               <Button
                 variant="plain"
@@ -3185,7 +3228,7 @@ export function ExecutionTimeline({
                 onClick={onContinue}
               >
                 <RemixIcon name="play-fill" size={14} />
-                <span>{t('Continue')}</span>
+                <span>{t(quotaOrRateLimited === 'rate_limited' ? 'Retry' : 'Continue')}</span>
               </Button>
             )}
           </div>
@@ -3230,6 +3273,31 @@ export function ExecutionTimeline({
     </div>
     </PreviewLinkContext.Provider>
   );
+}
+
+function isQuotaOrRateLimitedTurnError(
+  rawError: string,
+  errorCode?: string,
+): 'quota' | 'rate_limited' | null {
+  const lower = rawError.toLowerCase();
+  if (
+    /\b402\b/.test(lower)
+    || lower.includes('quota_exceeded')
+    || lower.includes('quota exceeded')
+    || lower.includes('quota depleted')
+    || lower.includes('insufficient_balance')
+    || lower.includes('insufficient balance')
+    || lower.includes('insufficient credits')
+    || lower.includes('credits exhausted')
+    || lower.includes('out of credits')
+    || lower.includes('balance is too low')
+  ) {
+    return 'quota';
+  }
+  if (errorCode === 'RATE_LIMITED' || lower.includes('rate_limited') || lower.includes('rate limit')) {
+    return 'rate_limited';
+  }
+  return null;
 }
 
 function PilotFailureCard({ failure, message, onChooseModel }: {
@@ -4171,25 +4239,27 @@ export function ApprovalCard({
           <RemixIcon name="check-line" size={15} />
           <span>{t('Approve')}</span>
         </Button>
-        <Button
-          variant="plain"
-          className="om-sa-approval-btn"
-          disabled={sending}
-          onClick={() => {
-            trackV2ElementClicked(
-              {
-                page: 'chat',
-                area: 'agent_approval',
-                element: 'always_allow_action',
-                option_value: sanitizeSnakeEnum(approval.kind),
-              },
-              { studio: 'super_agent' },
-            );
-            onApprove(approval.id, true, true);
-          }}
-        >
-          <span>{t('Always allow')}</span>
-        </Button>
+        {!approval.singleUse && (
+          <Button
+            variant="plain"
+            className="om-sa-approval-btn"
+            disabled={sending}
+            onClick={() => {
+              trackV2ElementClicked(
+                {
+                  page: 'chat',
+                  area: 'agent_approval',
+                  element: 'always_allow_action',
+                  option_value: sanitizeSnakeEnum(approval.kind),
+                },
+                { studio: 'super_agent' },
+              );
+              onApprove(approval.id, true, true);
+            }}
+          >
+            <span>{t('Always allow')}</span>
+          </Button>
+        )}
         <Button
           variant="plain"
           className="om-sa-approval-btn"

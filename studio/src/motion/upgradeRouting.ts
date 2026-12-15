@@ -47,7 +47,11 @@ async function openCloudPlansHandoff(attribution: PlansAttribution): Promise<Upg
   }
   const page = window.open(url, '_blank');
   if (!page) throw new Error('Popup blocked');
-  page.opener = null;
+  try {
+    page.opener = null;
+  } catch {
+    // Cross-origin / COOP windows can disallow mutating opener even though the tab opened.
+  }
   return 'sign_in';
 }
 

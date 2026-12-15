@@ -468,6 +468,47 @@ describe('DesignProjectEditor', () => {
     }
   });
 
+  it('shares the viewer toolbar and groups all annotation actions behind one trigger at both widths', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    vi.spyOn(designClient, 'getProject').mockResolvedValue({ project: mockProject });
+    vi.spyOn(designClient, 'listComments').mockResolvedValue({ comments: [mockComment], sourceRevision: revision });
+    vi.spyOn(designClient, 'listVersions').mockResolvedValue({ versions: [], currentVersionId: 'v-1', nextCursor: null });
+    vi.spyOn(designClient, 'readFile').mockResolvedValue({
+      path: 'index.html', content: '<h1>Test</h1>', revision, size: 13, nextOffset: null,
+    });
+    const panel = document.createElement('div');
+    const actions = document.createElement('div');
+    const onAnnotateStateChange = vi.fn();
+    const renderEditor = (compact: boolean) => root.render(
+      <I18nProvider>
+        <DesignProjectEditor projectId={projectId} onBack={() => {}} embedded toolbar={{ panel, actions, compact }}
+          onAnnotateStateChange={onAnnotateStateChange} />
+      </I18nProvider>,
+    );
+    const trigger = () => actions.querySelector<HTMLButtonElement>('button[aria-label="Annotation tools"]')!;
+    await act(async () => { renderEditor(false); });
+    expect(container.querySelector('.om-design-toolbar')).toBeNull();
+    expect(panel.querySelector('button[aria-label="Toggle panel"]')).not.toBeNull();
+    expect(actions.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
+    expect(actions.querySelector('button[aria-label="Comments"]')).toBeNull();
+    await act(async () => { trigger().click(); });
+    const options = document.querySelectorAll<HTMLButtonElement>('.om-design-annotation-options button');
+    expect(Array.from(options, option => option.textContent)).toEqual(['Comment on element', 'Mark region', 'Draw pen annotation']);
+    await act(async () => { options[1]!.click(); });
+    expect(onAnnotateStateChange).toHaveBeenCalledWith(true, 'region');
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+
+    await act(async () => { renderEditor(true); });
+    expect(actions.querySelector('button[aria-label="Zoom"]')).not.toBeNull();
+    expect(actions.querySelector('button[aria-label="Export"]')).not.toBeNull();
+    await act(async () => { trigger().click(); });
+    const comments = document.querySelector<HTMLButtonElement>('.om-design-annotation-menu button[aria-label="Comments"]')!;
+    expect(comments.textContent).toContain('Comments (1)');
+    await act(async () => { comments.click(); });
+    expect(container.querySelector('.om-design-sidebar')?.textContent).toContain(mockComment.text);
+    expect(container.querySelector('input[aria-label="Project title"]')).not.toBeNull();
+  });
+
   it('previews a historical version read-only, exports its entry and makes it current without adding history', async () => {
     const previous = {
       id: 'v-1', label: 'v1', number: 1, createdAt: 1700000000000,

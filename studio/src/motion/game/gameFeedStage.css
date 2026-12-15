@@ -504,7 +504,7 @@
 }
 
 .om-gf-recovery-btn.om-gf-recovery-btn:hover {
-  background: color-mix(in srgb, var(--motion-text) 15%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 15%, transparent), var(--motion-hover));
 }
 
 .om-gf-recovery-btn.om-gf-recovery-btn[data-primary="true"] {
@@ -542,7 +542,7 @@
 }
 
 .om-gf-slow-bar-close.om-gf-slow-bar-close:hover {
-  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 10%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -705,7 +705,7 @@
 }
 
 .om-gf-action-btn.om-gf-action-btn:hover {
-  background: color-mix(in srgb, var(--motion-text) 13%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 13%, transparent), var(--motion-hover));
 }
 
 .om-gf-action-btn.om-gf-action-btn:active {
@@ -1213,7 +1213,7 @@
 }
 
 .om-gf-menu-item[data-active="true"] {
-  background: var(--motion-inset);
+  background: light-dark(var(--motion-inset), var(--motion-chrome-active));
   color: var(--motion-strong);
 }
 
@@ -1278,7 +1278,7 @@
 }
 
 .om-gf-info-close.om-gf-info-close:hover {
-  background: color-mix(in srgb, var(--motion-text) 14%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 14%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -1395,7 +1395,7 @@
 }
 
 .om-gf-info-pill.om-gf-info-pill:hover {
-  background: color-mix(in srgb, var(--motion-text) 14%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 14%, transparent), var(--motion-hover));
 }
 
 .om-gf-info-pill[data-active="like"] {

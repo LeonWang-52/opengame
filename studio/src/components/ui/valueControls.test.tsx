@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /** Value controls: one drag is one commit and one telemetry event; classes resolve; hotkey roles match. */
-import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import React, { act } from "react";
 import { compile } from "tailwindcss";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadStylesheet, STYLES_DIR } from "../../styles/styleSources";
 
 const trackStudioEvent = vi.fn();
 vi.mock("../../utils/studioTelemetry", () => ({
@@ -61,15 +61,6 @@ const designInputCalls = () =>
 
 // -- the compiled stylesheet, built once for the whole file --
 
-const STYLES_DIR = path.resolve(__dirname, "../../styles");
-const require = createRequire(import.meta.url);
-const TAILWIND_DIR = path.dirname(require.resolve("tailwindcss/package.json"));
-
-async function loadStylesheet(id: string, base: string) {
-  const file = id === "tailwindcss" ? path.join(TAILWIND_DIR, "index.css") : path.resolve(base, id);
-  return { path: file, base: path.dirname(file), content: readFileSync(file, "utf8") };
-}
-
 /** How Tailwind escapes a candidate into a selector: `\` before each symbol. */
 function asSelector(candidate: string): string {
   return candidate.replace(/[^a-zA-Z0-9-]/g, (char) => `\\${char}`);
@@ -80,7 +71,7 @@ let compileStudioCss: (candidates: string[]) => string;
 beforeAll(async () => {
   const compiled = await compile(readFileSync(path.join(STYLES_DIR, "studio.css"), "utf8"), {
     base: STYLES_DIR,
-    loadStylesheet,
+    loadStylesheet: async (id, base) => loadStylesheet(id, base),
   });
   // The shared package owns control recipes; feature CSS only composes them.
   const hostCss = readFileSync(path.join(STYLES_DIR, "../../../packages/design-system/studio/control-recipes.css"), "utf8")

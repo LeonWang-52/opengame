@@ -1,1 +1,1 @@
-export { cn } from "../../../../packages/open-design-ui/cn";
+export { cn } from "open-design-ui/cn";

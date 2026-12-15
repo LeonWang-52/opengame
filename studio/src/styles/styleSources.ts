@@ -13,9 +13,16 @@ export const REPO_ROOT = path.resolve(SRC_DIR, "../..");
 const require = createRequire(import.meta.url);
 export const TAILWIND_DIR = path.dirname(require.resolve("tailwindcss/package.json"));
 
-/** Resolves `@import` for Tailwind's compiler: bare `tailwindcss`, or a path. */
+/** Resolves `@import` for Tailwind's compiler: bare package specifiers, or a relative path. */
 export function loadStylesheet(id: string, base: string) {
-  const file = id === "tailwindcss" ? path.join(TAILWIND_DIR, "index.css") : path.resolve(base, id);
+  let file: string;
+  if (id === "tailwindcss") {
+    file = path.join(TAILWIND_DIR, "index.css");
+  } else if (id.startsWith(".") || path.isAbsolute(id)) {
+    file = path.resolve(base, id);
+  } else {
+    file = require.resolve(id);
+  }
   return { path: file, base: path.dirname(file), content: readFileSync(file, "utf8") };
 }
 
@@ -43,6 +50,5 @@ export function listSourceFiles(
     }
   };
   walk(SRC_DIR);
-  walk(path.join(REPO_ROOT, "packages/open-design-ui"), false);
   return files;
 }

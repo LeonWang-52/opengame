@@ -288,6 +288,15 @@ describe('per-locale lazy i18n loading', () => {
     expect(translate('ja', 'Zoom')).toBe('ズーム');
   });
 
+  it('localizes the shared footer links with only the core namespace loaded', async () => {
+    for (const locale of NON_ENGLISH_LOCALES) {
+      await ensureLocaleNamespaces(locale, ['core']);
+      for (const label of ['MCP · Connect Agent', 'Report an issue']) {
+        expect(translate(locale, label), `${locale}: ${label}`).not.toBe(label);
+      }
+    }
+  });
+
   it('localizes the game asset description and copyable instructions using only the MCP route namespaces', async () => {
     const { mcpScenarios } = await import('../motion/mcpCapabilities');
     const scenario = mcpScenarios.find(item => item.id === 'browse-game-models')!;
@@ -305,7 +314,7 @@ describe('per-locale lazy i18n loading', () => {
     }
   });
 
-  it('localizes creation breadcrumbs with only Agent route namespaces loaded', async () => {
+  it('localizes creation controls and modes with only Agent route namespaces loaded', async () => {
     const agentNamespaces = LAZY_PAGE_I18N_MANIFEST['super-agent/SuperAgentWorkspace.tsx'];
     for (const locale of NON_ENGLISH_LOCALES) {
       await ensureLocaleNamespaces(locale, ['core', ...agentNamespaces]);

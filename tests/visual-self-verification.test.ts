@@ -18,6 +18,7 @@ import {
 } from '../game-projects.ts';
 import { renderStandaloneBridgeScript } from '../gateway/agent-bridge-script.ts';
 import { mcpHttpFor } from '../gateway/mcp-http.ts';
+import { TurnTiming } from '../gateway/super-agent-timing.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import { rpc } from '../mcp.ts';
@@ -395,6 +396,7 @@ test('All 4 tool return channels emit prefix-immutable bounded visual payloads (
       const chat = await superAgent.create({ title: 'Visual Verify Codex Test', engine: 'codex' });
       const active = (superAgent as any).active.get(chat.id) ?? {
         chat: await superAgent.get(chat.id),
+        timing: new TurnTiming(),
         stopped: false,
         deleted: false,
         writes: Promise.resolve(),

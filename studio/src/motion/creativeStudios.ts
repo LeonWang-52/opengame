@@ -12,6 +12,12 @@ import {
   type StudioScene,
 } from './studioDestinations';
 
+export function usesCreateVideoLayout({ studio, scene }: StudioDestination) {
+  return studio.id === 'cinema' && (
+    scene.id === 'text-to-video' || scene.id === 'video-camera-control' || scene.id === 'video-multi-shot'
+  );
+}
+
 export {
   capabilityScene,
   creativeStudios,

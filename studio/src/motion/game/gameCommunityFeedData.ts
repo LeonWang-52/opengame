@@ -14,10 +14,13 @@ import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions
 import feedData from '../../../../shared/game-community-feed.json';
 import {
   COMMUNITY_ENTRY_EVENT,
+  COMMUNITY_SEEN_KEY,
   clearCommunityEntryTarget,
   clearCommunityTabRequest,
+  clearCommunityTabVisitedHint,
   consumeCommunityTabRequest,
   consumePendingCommunityEntryTarget,
+  isCommunityTabVisitedHint,
   requestCommunityFeed,
   requestCommunityPost,
   requestCommunityTab,
@@ -122,12 +125,10 @@ export function newestCommunityAddedAt(items: CommunityFeedItem[] = allItems): s
   return shared.newestCommunityAddedAt(items);
 }
 
-const SEEN_KEY = 'openmotion.game.community.seenIds';
-
 /** Ids this browser had already been shown when the tab was last opened; null on a first visit or without storage. */
 export function readCommunitySeenIds(): Set<string> | null {
   try {
-    const raw = globalThis.localStorage?.getItem(SEEN_KEY);
+    const raw = globalThis.localStorage?.getItem(COMMUNITY_SEEN_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? new Set(parsed.filter((id): id is string => typeof id === 'string')) : null;
@@ -139,8 +140,9 @@ export function readCommunitySeenIds(): Set<string> | null {
 /** Remember the current feed as seen. Only ids in the feed are kept, so the record never outgrows it. */
 export function writeCommunitySeenIds(items: CommunityFeedItem[] = allItems): void {
   try {
-    globalThis.localStorage?.setItem(SEEN_KEY, JSON.stringify(items.filter(isDisplayableCommunityItem).map(item => item.id)));
+    globalThis.localStorage?.setItem(COMMUNITY_SEEN_KEY, JSON.stringify(items.filter(isDisplayableCommunityItem).map(item => item.id)));
   } catch { /* Private mode: the marks simply do not persist. */ }
+  clearCommunityTabVisitedHint();
 }
 
 /** Ids not shown on the last visit. A first visit marks nothing: everything would be new, which says nothing. */
@@ -152,10 +154,12 @@ export function newCommunityItemIds(seen: Set<string> | null, items: CommunityFe
 }
 
 /** Whether the tab should show its "new" dot: it was never opened, or it holds items the last visit did not. */
-export function hasUnseenCommunityItems(items: CommunityFeedItem[] = allItems, seen: Set<string> | null = readCommunitySeenIds()): boolean {
+export function hasUnseenCommunityItems(items: CommunityFeedItem[] = allItems, seen?: Set<string> | null): boolean {
   const shown = items.filter(isDisplayableCommunityItem);
   if (shown.length === 0) return false;
-  return !seen || shown.some(item => !seen.has(item.id));
+  const resolvedSeen = seen === undefined ? readCommunitySeenIds() : seen;
+  if (seen === undefined && !resolvedSeen && isCommunityTabVisitedHint()) return false;
+  return !resolvedSeen || shown.some(item => !resolvedSeen.has(item.id));
 }
 
 /** Topics ranked by summed engagement in the `days` days up to the newest post; see the shared implementation. */

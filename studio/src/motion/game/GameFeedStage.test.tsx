@@ -339,7 +339,7 @@ describe('GameFeedStage', () => {
       });
       expect(carousel?.getAttribute('data-tone')).toBe('github');
       const ghLink = carousel?.querySelector<HTMLAnchorElement>('a.om-gf-nudge-slide');
-      expect(ghLink?.getAttribute('href')).toBe('https://github.com/nexu-io/opengame');
+      expect(ghLink?.getAttribute('href')).toBe('https://github.com/nexu-io/open-design');
       expect(ghLink?.textContent).toContain('Star us on GitHub');
 
       // Clicking Like dot switches back and clicking Like slide likes + collapses to GitHub only
@@ -1043,8 +1043,7 @@ describe('GameFeedStage', () => {
       expect(document.body.textContent).toContain('Could not save reaction. Please try again.');
       expect(readGameAudioPref()).toEqual({ muted: true, volume: 0.35 });
 
-      // When a reaction returns 401 (which clears activePrivateScope in motionApi), rollback must
-      // still clear the user's scoped localStorage entry and show the sign-in toast.
+      // A 401 retires the former private scope; show sign-in without reviving its reaction.
       vi.stubGlobal(
         'fetch',
         vi.fn(async () =>
@@ -1060,11 +1059,9 @@ describe('GameFeedStage', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('false');
       expect(document.body.textContent).toContain('Sign in to save your reaction.');
-      expect(JSON.parse(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a') ?? '{}')).toEqual({
-        'feed-game-1': 'like',
-      });
+      expect(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a')).toBeNull();
     } finally {
       setCachedCloudDisklessMode(null);
       setMotionSignedIn(undefined);
@@ -1272,10 +1269,8 @@ describe('GameFeedStage', () => {
       });
       expect(container.querySelector('button[aria-label="Liked"]')).toBeNull();
       expect(container.querySelector('button[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('false');
-      // The former account keeps its own scoped entry; it is simply never read again without that identity.
-      expect(JSON.parse(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a') ?? '{}')).toEqual({
-        'feed-game-1': 'like',
-      });
+      // Confirmed account boundaries retire the former account's persisted cache as well.
+      expect(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a')).toBeNull();
     } finally {
       setCachedCloudDisklessMode(null);
       setPrivateSwrIdentity(null);

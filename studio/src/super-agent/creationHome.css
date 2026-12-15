@@ -119,15 +119,237 @@
   --sa-card-glare-spread: 1.45;
   --sa-card-glare-ink: var(--sa-card-glow-color);
   --sa-card-glare-center-opacity: 19%;
+  gap: var(--motion-space-6);
+  padding: var(--motion-space-10) var(--motion-space-12) var(--motion-space-12);
   background-color: var(--motion-creation-home-secondary-surface);
+  background-image: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 11%, transparent) 0%,
+    transparent 58%
+  );
+}
+:where([data-motion-studio][data-theme='paper']) .om-sa-starter-card:not(.om-sa-game-feature) .om-sa-starter-surface {
+  background-color: color-mix(in srgb, var(--sa-card-glow-color) 10%, var(--motion-panel));
+  background-image: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 24%, transparent) 0%,
+    transparent 62%
+  );
 }
 .om-sa-tile-copy, .om-sa-game-copy { display: flex; flex-direction: column; align-items: flex-start; }
-.om-sa-tile-copy { gap: var(--motion-space-4); }
-.om-sa-tile-copy strong { font-size: var(--motion-text-body); line-height: 18px; font-weight: var(--motion-weight-semibold); }
-.om-sa-tile-copy small { color: var(--motion-dim); font-size: var(--motion-text-step-10); line-height: 14px; }
+.om-sa-tile-copy { gap: var(--motion-space-2); }
+.om-sa-tile-copy strong { font-size: var(--motion-text-body); line-height: 17px; font-weight: var(--motion-weight-semibold); }
+.om-sa-tile-copy small { color: var(--motion-dim); font-size: var(--motion-text-step-10); line-height: 13px; }
 .om-sa-tile-top { color: var(--motion-neutral-n7); }
 .om-sa-tile-icon { color: var(--motion-neutral-n0); }
 :where([data-motion-studio][data-theme='paper']) .om-sa-tile-icon { color: var(--motion-neutral-n11); }
+.om-sa-tile-preview {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--motion-space-4);
+}
+.om-sa-tp-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-4);
+  padding: var(--motion-space-4);
+  border-radius: var(--motion-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 32%, var(--motion-border));
+  background: color-mix(in srgb, var(--sa-card-glow-color) 12%, var(--motion-panel));
+}
+:where([data-motion-studio][data-theme='paper']) .om-sa-tp-frame {
+  border-color: color-mix(in srgb, var(--sa-card-glow-color) 56%, var(--motion-border));
+  background: color-mix(in srgb, var(--motion-panel) 88%, var(--sa-card-glow-color));
+}
+.om-sa-tp-chrome {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.om-sa-tp-chrome i {
+  width: 3px;
+  height: 3px;
+  border-radius: var(--motion-radius-pill);
+  background: color-mix(in srgb, var(--sa-card-glow-color) 64%, var(--motion-dim));
+}
+.om-sa-tp-design-body {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: var(--motion-space-4);
+  align-items: stretch;
+}
+.om-sa-tp-design-canvas {
+  min-height: 24px;
+  border-radius: var(--motion-radius-xs);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 52%, transparent),
+    color-mix(in srgb, var(--motion-brand) 26%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 42%, transparent);
+}
+.om-sa-tp-design-aside {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+}
+.om-sa-tp-bar {
+  display: block;
+  height: 4px;
+  border-radius: var(--motion-radius-pill);
+  background: color-mix(in srgb, var(--motion-strong) 24%, transparent);
+}
+.om-sa-tp-bar.is-short { width: 68%; background: color-mix(in srgb, var(--motion-strong) 16%, transparent); }
+.om-sa-tp-bar.is-title { width: 58%; height: 4px; background: color-mix(in srgb, var(--sa-card-glow-color) 62%, var(--motion-strong)); }
+.om-sa-tp-swatches {
+  display: flex;
+  gap: 3px;
+  margin-top: auto;
+}
+.om-sa-tp-swatches i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--motion-radius-pill);
+  background: color-mix(in srgb, var(--sa-card-glow-color) 72%, var(--motion-strong));
+}
+.om-sa-tp-swatches i:nth-child(2) {
+  background: color-mix(in srgb, var(--motion-brand) 62%, var(--sa-card-glow-color));
+}
+.om-sa-tp-swatches i:nth-child(3) {
+  background: color-mix(in srgb, var(--motion-strong) 30%, transparent);
+}
+.om-sa-tp-video-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border-radius: var(--motion-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 36%, var(--motion-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 28%, var(--motion-panel)),
+    color-mix(in srgb, var(--sa-card-glow-color) 10%, var(--motion-panel))
+  );
+}
+:where([data-motion-studio][data-theme='paper']) .om-sa-tp-video-stage {
+  border-color: color-mix(in srgb, var(--sa-card-glow-color) 58%, var(--motion-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 42%, var(--motion-panel)),
+    color-mix(in srgb, var(--motion-panel) 92%, var(--sa-card-glow-color))
+  );
+}
+.om-sa-tp-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--motion-radius-pill);
+  background: color-mix(in srgb, var(--motion-strong) 84%, transparent);
+  color: var(--motion-panel);
+}
+.om-sa-tp-timeline {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 8px;
+}
+.om-sa-tp-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--motion-radius-pill);
+  background: color-mix(in srgb, var(--motion-strong) 14%, transparent);
+  overflow: hidden;
+}
+.om-sa-tp-clip {
+  display: block;
+  width: 58%;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--sa-card-glow-color) 76%, var(--motion-strong));
+}
+.om-sa-tp-playhead {
+  position: absolute;
+  inset-inline-start: 56%;
+  width: 2px;
+  height: 8px;
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-strong);
+}
+.om-sa-tp-deck {
+  position: relative;
+  padding-top: var(--motion-space-4);
+}
+.om-sa-tp-slide-back {
+  position: absolute;
+  inset: 0 var(--motion-space-6) var(--motion-space-4) var(--motion-space-6);
+  border-radius: var(--motion-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 34%, var(--motion-border));
+  background: color-mix(in srgb, var(--sa-card-glow-color) 18%, var(--motion-panel));
+}
+.om-sa-tp-slide-front {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-4);
+  padding: var(--motion-space-6);
+  border-radius: var(--motion-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 42%, var(--motion-border));
+  background: color-mix(in srgb, var(--sa-card-glow-color) 10%, var(--motion-panel));
+}
+:where([data-motion-studio][data-theme='paper']) .om-sa-tp-slide-front {
+  border-color: color-mix(in srgb, var(--sa-card-glow-color) 60%, var(--motion-border));
+  background: var(--motion-panel);
+}
+.om-sa-tp-slide-cols {
+  display: grid;
+  grid-template-columns: 1fr 0.9fr;
+  gap: var(--motion-space-4);
+  align-items: center;
+}
+.om-sa-tp-slide-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.om-sa-tp-slide-chart {
+  height: 14px;
+  border-radius: var(--motion-radius-xs);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sa-card-glow-color) 65%, transparent),
+    color-mix(in srgb, var(--sa-card-glow-color) 28%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 45%, transparent);
+}
+.om-sa-tp-more-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--motion-space-4);
+}
+.om-sa-tp-more-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: var(--motion-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--sa-card-glow-color) 32%, var(--motion-border));
+  background: color-mix(in srgb, var(--sa-card-glow-color) 14%, var(--motion-panel));
+  color: var(--motion-muted);
+}
+:where([data-motion-studio][data-theme='paper']) .om-sa-tp-more-chip {
+  border-color: color-mix(in srgb, var(--sa-card-glow-color) 52%, var(--motion-border));
+  background: color-mix(in srgb, var(--motion-panel) 88%, var(--sa-card-glow-color));
+  color: var(--motion-strong);
+}
 .om-sa-home .om-sa-starter-card[data-tone=video] {
   --sa-card-glow-color: var(--motion-creation-home-video-glow);
 }

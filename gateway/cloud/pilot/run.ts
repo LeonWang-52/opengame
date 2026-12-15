@@ -24,14 +24,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AttachmentRef, InputStatus, ModelSelection, PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { AttachmentRef, Command, ControlledInputReceipt, InputStatus, ModelSelection, PilotClient } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
 import { PILOT_MODEL_AUTH_FAILED_MESSAGE } from '../../../shared/pilot-errors.ts';
 import { SUPER_AGENT_TURN_TIMEOUT_MS, isPaidGenerationPolicy, type PilotMediaPolicy, type SuperAgentChat, type SuperAgentPilotFailure, type SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import { projectMountPath } from '../../../shared/agent-projects.ts';
 import type { AttachmentTarget, PilotHandover } from './attachments.ts';
-import type { PilotSendInputOptions } from './client.ts';
+import { clampPilotApprovalTimeoutMs, type PilotControlledInputOptions, type PilotSendInputOptions } from './client.ts';
 import {
   createPilotEventTranslator,
   pilotMessageId,
@@ -87,7 +87,8 @@ const HISTORY_PAGES = 50;
 export type PilotInputState = InputStatus;
 
 /** The Pilot SDK client calls this module uses. */
-export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
+export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>
+  & Partial<Pick<PilotClient, 'sendControlledInput' | 'getTurnApprovals' | 'decideApproval'>>;
 
 /**
  * Issues each Pilot turn's OpenGame MCP tokens and revokes them when the turn ends (OPEND-6188). The cloud
@@ -150,6 +151,8 @@ export type PilotTurnDeps = {
   record?(): Promise<void>;
   /** Aborted when the user stops the turn or the conversation closes. */
   signal: AbortSignal;
+  /** Independent approval reconciliation for this accepted input, stopped before the input is cleared. */
+  watchApprovals?: (record: SuperAgentPilotInput, client: PilotInputClient) => { close(terminal?: boolean): Promise<void> } | undefined;
   /** Receives the turn's progress as conversation run events; without it progress is not shown. */
   onEvent?: PilotEventSink;
   /** A steer may discover that the detached turn already finished before the cancel arrived. */
@@ -202,6 +205,8 @@ export type PilotTurnInput = {
   text: string;
   mediaPolicy?: PilotMediaPolicy;
   failFastOnApproval?: boolean;
+  approvalTimeoutMs?: number;
+  approvalUiEnabled?: true;
 };
 
 type PilotTurnFailure = {
@@ -291,8 +296,11 @@ function failedTurn(error: string, code?: string | null): PilotTurnFailure {
       return { state: 'failed', error, terminalCode: 'INTERRUPTED' };
     case 'network':
       return { state: 'failed', error, terminalCode: 'NETWORK_ERROR' };
+    case 'insufficient_balance':
     case 'quota_exceeded':
-      return { state: 'failed', error, pilotFailure: { code, canContinue: false, guidance: 'top_up' } };
+      return { state: 'failed', error: PILOT_MESSAGES.quotaExceeded, pilotFailure: { code: 'quota_exceeded', canContinue: false, guidance: 'top_up' } };
+    case 'rate_limited':
+      return { state: 'failed', error: PILOT_MESSAGES.rateLimited };
     case 'model_not_entitled':
       return { state: 'failed', error, pilotFailure: { code, canContinue: false, guidance: 'upgrade' } };
     default:
@@ -363,6 +371,7 @@ export function pilotFailureMessage(reason: string | null | undefined, retryable
       return PILOT_MESSAGES.modelNotEntitled;
     case 'auth_failed':
       return PILOT_MESSAGES.authFailed;
+    case 'insufficient_balance':
     case 'quota_exceeded':
       return PILOT_MESSAGES.quotaExceeded;
     case 'turn_limit':
@@ -752,6 +761,8 @@ async function followToEnd(input: {
   const log: Log = deps.log ?? (() => {});
   let final: FinalInput;
   let cursorAdvanced = false;
+  const approvals = deps.watchApprovals?.(record, client);
+  let terminal = false;
   try {
     ({ final } = await followPilotTurn({
       client,
@@ -784,6 +795,7 @@ async function followToEnd(input: {
       log,
     }));
     checkStopped();
+    terminal = true;
   } catch (error) {
     if (!deps.signal.aborted && errorCode(error) === 'not_found') {
       if (record.stopRequested) await deps.onCancelled?.();
@@ -810,6 +822,8 @@ async function followToEnd(input: {
     }
     log('Could not read the Pilot input state', { chatId: chat.id, requestId: record.requestId, code: errorCode(error) });
     return { state: 'unreachable' };
+  } finally {
+    await approvals?.close(terminal);
   }
   const cursor = await endCursor(client, chat, record, final.finalCursor, deps.signal);
   if (final.state === 'cancelled' && record.stopRequested) await deps.onCancelled?.();
@@ -895,7 +909,15 @@ export async function runPilotTurn(
       return { state: 'cancelled' };
     }
     checkStopped();
-    return runPilotTurn(turn, { ...input, mediaPolicy: policy }, deps, {
+    const nextFailFast = record.failFastOnApproval ?? input.failFastOnApproval;
+    const nextTimeout = record.approvalTimeoutMs ?? input.approvalTimeoutMs;
+    return runPilotTurn(turn, {
+      ...input,
+      mediaPolicy: policy,
+      approvalUiEnabled: record.approvalUiEnabled ?? input.approvalUiEnabled,
+      ...(nextFailFast !== undefined ? { failFastOnApproval: nextFailFast } : {}),
+      ...(nextTimeout !== undefined ? { approvalTimeoutMs: nextTimeout } : {}),
+    }, deps, {
       requestId: next,
       // An absent first input never delivered the previous conversation to the new session.
       ...(settled.kind === 'absent' && record.needsSessionSummary ? { summarySessionId: record.sessionId } : {}),
@@ -904,7 +926,7 @@ export async function runPilotTurn(
 
   /** One send attempt; a deadline overrun counts as an uncertain result. */
   const attempt = async (
-    command: ReturnType<PilotInputClient['sendInput']>,
+    command: ReturnType<PilotInputClient['sendInput']> | Command<ControlledInputReceipt>,
   ): Promise<SendResult> => {
     checkStopped();
     const deadline = AbortSignal.timeout(deadlineMs);
@@ -950,6 +972,7 @@ export async function runPilotTurn(
     requestId: string,
     attachments: readonly AttachmentRef[],
     mediaPolicy: PilotMediaPolicy,
+    control: { approvalUiEnabled?: true; failFastOnApproval?: boolean; approvalTimeoutMs?: number },
   ): Promise<SendResult> => {
     const { sessionId } = session;
     // Stop may have been requested while the turn got here (OPEND-6671); nothing has reached Pilot yet.
@@ -965,8 +988,7 @@ export async function runPilotTurn(
     let restrictedByTransport: PilotMediaPolicy | undefined;
     let stoppedByTransport = false;
     let attempted = false;
-    const options: PilotSendInputOptions = {
-      mediaPolicy,
+    const sharedOptions = {
       ...(modelSwitch ? { model: modelSwitch } : {}),
       beforeSendAttempt: async () => {
         if (stopping()) {
@@ -984,7 +1006,26 @@ export async function runPilotTurn(
     };
     const withApplied = (res: SendResult): SendResult =>
       res.kind === 'accepted' && modelSwitch ? { kind: 'accepted', appliedModel: modelSwitch } : res;
-    const command = client.sendInput(sessionId, text, requestId, options);
+    const useControlled = Boolean(
+      control.approvalUiEnabled
+      && mediaPolicy.mode === 'ask'
+      && typeof client.sendControlledInput === 'function',
+    );
+    const command: ReturnType<PilotInputClient['sendInput']> | Command<ControlledInputReceipt> = useControlled
+      ? client.sendControlledInput!(sessionId, text, requestId, {
+        ...sharedOptions,
+        mediaPolicy: {
+          version: 1,
+          mode: 'ask',
+          failFastOnApproval: Boolean(control.failFastOnApproval),
+          approvalTimeoutMs: clampPilotApprovalTimeoutMs(control.approvalTimeoutMs),
+          turnDeadlineAt: new Date(Date.now() + pilotTurnLimitMs()).toISOString(),
+        },
+      } satisfies PilotControlledInputOptions)
+      : client.sendInput(sessionId, text, requestId, {
+        ...sharedOptions,
+        mediaPolicy,
+      } satisfies PilotSendInputOptions);
     const guardedAttempt = async (): Promise<SendResult> => {
       const policy = await stricterPolicy(mediaPolicy);
       // Once a send may have reached Pilot, a Stop must retain the record until settlement.
@@ -1243,11 +1284,20 @@ export async function runPilotTurn(
     checkStopped();
 
     // Step 3: record the send ID and where the turn's events start, then send.
+    const approvalUiEnabled = (sameInput ? earlier.approvalUiEnabled : input.approvalUiEnabled) && mediaPolicy.mode === 'ask'
+      ? (true as const)
+      : undefined;
+    const failFastOnApproval = sameInput ? earlier.failFastOnApproval : input.failFastOnApproval;
+    const approvalTimeoutMs = sameInput ? earlier.approvalTimeoutMs : input.approvalTimeoutMs;
     const record: SuperAgentPilotInput = {
       requestId, sessionId: session.sessionId, startedAt: Date.now(), mediaPolicy,
+      ...(approvalUiEnabled ? { approvalUiEnabled } : {}),
+      ...(failFastOnApproval !== undefined ? { failFastOnApproval } : {}),
+      ...(approvalTimeoutMs !== undefined ? { approvalTimeoutMs } : {}),
       ...(requestId !== originalRequestId ? { originalRequestId } : {}),
       ...(summarySessionId === session.sessionId ? { needsSessionSummary: true } : {}),
     };
+    const control = { approvalUiEnabled, failFastOnApproval, approvalTimeoutMs };
     chat.remote = {
       ...chat.remote,
       activeInput: record,
@@ -1255,7 +1305,7 @@ export async function runPilotTurn(
     };
     await recordBeforeSend();
 
-    let result = await deliver(client, session, built.text, requestId, built.attachments, mediaPolicy);
+    let result = await deliver(client, session, built.text, requestId, built.attachments, mediaPolicy, control);
     if (result.kind === 'policy-tightened') return await replaceAndRetry(client, record, result.policy);
     if (result.kind === 'session-missing') {
       const policy = await stricterPolicy(mediaPolicy);
@@ -1277,10 +1327,10 @@ export async function runPilotTurn(
         built = await buildInput(session);
       } catch (error) {
         checkStopped();
-        return fail(handOverErrorMessage(error), true);
+        return fail(handOverErrorMessage(error), true, errorCode(error));
       }
       checkStopped();
-      result = await deliver(client, session, built.text, requestId, built.attachments, mediaPolicy);
+      result = await deliver(client, session, built.text, requestId, built.attachments, mediaPolicy, control);
       if (result.kind === 'policy-tightened') return await replaceAndRetry(client, record, result.policy);
       if (result.kind === 'session-missing') return fail(PILOT_MESSAGES.sessionLost, true);
     }

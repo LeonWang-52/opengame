@@ -42,7 +42,7 @@
 }
 
 .card:hover {
-  background: color-mix(in srgb, var(--motion-text) 6%, var(--motion-panel));
+  background: light-dark(color-mix(in srgb, var(--motion-text) 6%, var(--motion-panel)), var(--motion-hover));
 }
 
 .card[data-campaign="year-end"]:hover {
@@ -253,7 +253,7 @@
 }
 
 .toggleBtn:hover {
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 8%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 
@@ -388,7 +388,7 @@
 
 .ctaSecondary:hover {
   border-color: var(--motion-border);
-  background: color-mix(in srgb, var(--motion-text) 11%, transparent);
+  background: light-dark(color-mix(in srgb, var(--motion-text) 11%, transparent), var(--motion-hover));
   color: var(--motion-strong);
 }
 

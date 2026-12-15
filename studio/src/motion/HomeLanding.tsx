@@ -240,11 +240,39 @@ export function HomeLanding({ showCampaignHero, heroRenderedExternally = false, 
   useEffect(() => {
     if (typeof IntersectionObserver !== 'function' || typeof window.matchMedia !== 'function') return;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setAllowPreviewPlayback(!document.hidden && !motion.matches);
-    update();
+    let settled = false;
+    let idleId: number | undefined;
+    let timerId: number | undefined;
+    const update = () => setAllowPreviewPlayback(settled && !document.hidden && !motion.matches);
+    const arm = () => {
+      settled = true;
+      update();
+    };
+    // Defer the ~2.5 MB ambient model-card preview videos until after window load + idle so
+    // crisp WebP posters paint immediately and MP4 streams never contend with above-the-fold LCP.
+    const scheduleArm = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(arm, { timeout: 2500 });
+      } else {
+        timerId = window.setTimeout(arm, 1200);
+      }
+    };
+    const onLoad = () => scheduleArm();
+    if (document.readyState === 'complete') {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(arm, { timeout: 2500 });
+      } else {
+        arm();
+      }
+    } else {
+      window.addEventListener('load', onLoad, { once: true });
+    }
     document.addEventListener('visibilitychange', update);
     motion.addEventListener('change', update);
     return () => {
+      window.removeEventListener('load', onLoad);
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+      if (timerId !== undefined) window.clearTimeout(timerId);
       document.removeEventListener('visibilitychange', update);
       motion.removeEventListener('change', update);
     };

@@ -548,3 +548,58 @@ it.each(['/studios/game', '/agent?mode=game'])('round-trips News with overlays a
   url.searchParams.set('game', 'game-123');
   expect(readWorkspacePage(url.search, '', url.pathname).gameNews).toBeUndefined();
 });
+
+it('round-trips ?tab=community and ?hub= on image/video generators, keeps them across model changes, and drops mismatched modalities', () => {
+  const imageHref = workspacePageHref('http://localhost/explore', {
+    studio: mediaEditorDestination('text-to-image'),
+    studioTab: 'community',
+    communityHub: 'nano-banana-3',
+  });
+  expect(imageHref).toBe('/create/text-to-image?tab=community&hub=nano-banana-3');
+  expect(readWorkspacePage('?tab=community&hub=nano-banana-3', '', '/create/text-to-image')).toMatchObject({
+    studioTab: 'community',
+    communityHub: 'nano-banana-3',
+    studio: { scene: { id: 'text-to-image' } },
+  });
+
+  // Selecting a model inside the same scene preserves Community tab and hub selection.
+  const withPinnedModel = workspacePageHref('http://localhost/create/text-to-image?tab=community&hub=nano-banana-3', {
+    studio: mediaEditorDestination('text-to-image', 'atlascloud:google/nano-banana-2/text-to-image'),
+  });
+  expect(withPinnedModel).toBe('/create/text-to-image?model=atlascloud%3Agoogle%2Fnano-banana-2%2Ftext-to-image&tab=community&hub=nano-banana-3');
+
+  // Switching Community model hub updates ?hub= in place while keeping the pinned tab.
+  expect(
+    workspacePageHref('http://localhost/create/text-to-image?tab=community&hub=nano-banana-3', {
+      studioTab: 'community',
+      communityHub: 'gpt-image-2-6',
+    }),
+  ).toBe('/create/text-to-image?tab=community&hub=gpt-image-2-6');
+
+  // Video generator ignores an image-only hub parameter cleanly.
+  expect(readWorkspacePage('?tab=community&hub=nano-banana-3', '', '/create/text-to-video')).toMatchObject({
+    studioTab: 'community',
+  });
+  expect(readWorkspacePage('?tab=community&hub=nano-banana-3', '', '/create/text-to-video').communityHub).toBeUndefined();
+
+  // Video hub round-trips cleanly and clears on leaving to Explore.
+  const videoHref = workspacePageHref('http://localhost/explore', {
+    studio: mediaEditorDestination('text-to-video'),
+    studioTab: 'community',
+    communityHub: 'happywan',
+  });
+  expect(videoHref).toBe('/create/text-to-video?tab=community&hub=happywan');
+  const geminiVideoHref = workspacePageHref('http://localhost/explore', {
+    studio: mediaEditorDestination('text-to-video'),
+    studioTab: 'community',
+    communityHub: 'gemini-4',
+  });
+  expect(geminiVideoHref).toBe('/create/text-to-video?tab=community&hub=gemini-4');
+  expect(readWorkspacePage('?tab=community&hub=gemini-4', '', '/create/text-to-image').communityHub).toBeUndefined();
+  expect(workspacePageHref(`http://localhost${videoHref}`, { explore: true })).toBe('/explore');
+  expect(
+    workspacePageHref(`http://localhost${videoHref}`, {
+      studio: mediaEditorDestination('image-edit'),
+    }),
+  ).toBe('/create/image-edit');
+});

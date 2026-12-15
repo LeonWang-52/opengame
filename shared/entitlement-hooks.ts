@@ -12,6 +12,7 @@ export const ENTITLEMENT_HOOK_IDS = [
   'bf_banner',
   'bf_hero',
   'bf_hub',
+  'model_hub_bf_pill',
   'settings_subscription',
   'studio_free_gate',
   'model_picker_upgrade',

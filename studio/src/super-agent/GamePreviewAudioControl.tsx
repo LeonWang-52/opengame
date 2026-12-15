@@ -1,9 +1,9 @@
 import { IconButton } from 'open-design-ui/icon-button';
+import { RiVolumeDownLine, RiVolumeMuteLine, RiVolumeUpLine } from 'open-design-ui/icons';
 import { Slider } from 'open-design-ui/slider';
 import { useEffect, useState } from 'react';
 import { Popover } from '../components/ui/Popover';
 import { useI18n } from '../i18n/I18n';
-import { RemixIcon } from '../icons/RemixIcons';
 
 export function GamePreviewAudioControl({ muted, volume, onToggleMute, onChangeVolume }: {
   muted: boolean;
@@ -16,7 +16,7 @@ export function GamePreviewAudioControl({ muted, volume, onToggleMute, onChangeV
   const silent = muted || volume <= 0.001;
   const percent = silent ? 0 : Math.round(volume * 100);
   const muteLabel = t(silent ? 'Unmute audio' : 'Mute audio');
-  const audioIcon = silent ? 'volume-mute-line' : volume >= 0.5 ? 'volume-up-line' : 'volume-down-line';
+  const AudioIcon = silent ? RiVolumeMuteLine : volume >= 0.5 ? RiVolumeUpLine : RiVolumeDownLine;
   const changePercent = (next: number) => onChangeVolume(next / 100);
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export function GamePreviewAudioControl({ muted, volume, onToggleMute, onChangeV
           aria-label={muteLabel}
           aria-pressed={silent}
           onClick={onToggleMute}
-          icon={<RemixIcon name={audioIcon} size={15} />}
+          icon={<AudioIcon size={15} />}
         />
       }
     >
@@ -56,7 +56,7 @@ export function GamePreviewAudioControl({ muted, volume, onToggleMute, onChangeV
           aria-label={muteLabel}
           aria-pressed={silent}
           onClick={onToggleMute}
-          icon={<RemixIcon name={audioIcon} size={14} />}
+          icon={<AudioIcon size={14} />}
         />
         <Slider
           label={t('Preview volume')}

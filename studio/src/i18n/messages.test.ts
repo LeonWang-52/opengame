@@ -14,6 +14,7 @@ import authRecoveryUi from './auth-recovery-ui.json';
 import { mcpFaq } from '../motion/mcpCapabilities';
 import { cloudMcpCapabilities, cloudMcpFaq } from '../motion/mcpCloudGuide';
 import { creativeStudios } from '../../../shared/studio-catalog';
+import { designScenarios } from '../../../shared/design-project';
 import { errorNoticeMessage } from '../components/ui/errorNoticeMessage';
 import { historyEntryLabel } from './historyMessages';
 
@@ -107,7 +108,7 @@ describe('editor language resources', () => {
     const allowedIdentical: Record<string, Set<string>> = {
       '*': new Set(['OpenDesign API Key', 'OpenAds']),
       de: new Set(['Studios', 'Transparent', 'Details', 'Workflows', 'Inpaint']),
-      fr: new Set(['Studios', 'Transparent', 'Documentation']),
+      fr: new Set(['Studios', 'Transparent', 'Documentation', 'FAQ']),
       es: new Set(['Popular', 'Roles']),
       'pt-BR': new Set(['Popular', 'Zoom 100%']),
     };
@@ -356,6 +357,19 @@ it('localizes the game, design and workflow browsing entry points', () => {
       const translated = (entries as Record<string, string>)[label];
       expect(translated?.trim(), `${locale}: ${label}`).toBeTruthy();
       expect(translate(locale, label), `${locale}: ${label}`).toBe(translated);
+    }
+  }
+});
+
+it('localizes all Design Studio quick-example prompts in every supported locale', () => {
+  const examples = designScenarios.flatMap(scenario => scenario.examples);
+  expect(examples.length).toBeGreaterThanOrEqual(14);
+  for (const { locale } of languages) {
+    if (locale === 'en') continue;
+    for (const example of examples) {
+      const translated = translate(locale, example);
+      expect(translated.trim(), `${locale}: ${example}`).not.toBe('');
+      expect(translated, `${locale}: ${example}`).not.toBe(example);
     }
   }
 });

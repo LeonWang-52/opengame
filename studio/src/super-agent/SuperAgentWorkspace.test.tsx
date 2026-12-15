@@ -17,7 +17,12 @@ import { queueSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { clampSuperAgentViewerWidth, stackedArtifactViewerHeight, SuperAgentWorkspace } from './SuperAgentWorkspace';
 import { ExecutionTimeline, formatElapsedDuration, SuperAgentLiveProgressDock } from './ExecutionTimeline';
 import { SimpleMarkdown } from './SimpleMarkdown';
-import { DEFAULT_MODE_COMPOSER_OPTIONS, getModeComposerPlaceholder } from './ModeComposerControls';
+import {
+  buildDesignHiddenDirective,
+  DEFAULT_MODE_COMPOSER_OPTIONS,
+  formatModePromptPrefix,
+  getModeComposerPlaceholder,
+} from './ModeComposerControls';
 import { SUPER_AGENT_MODES } from './ModeResourceShowcase';
 import { ConversationStream } from './ConversationStream';
 import { ArtifactBrowserPane } from './ArtifactBrowserPane';
@@ -856,6 +861,9 @@ it('renders Super Agent empty home, opens Resource Picker, and applies selected 
   expect([...container.querySelectorAll('.om-sa-starter-card strong')].map(node => node.textContent)).toEqual([
     'Anyone can build games that earn.', 'Design Studio', 'Make a video', 'Create slides', 'Explore more',
   ]);
+  expect([...container.querySelectorAll('[data-tile-preview]')].map(node => node.getAttribute('data-tile-preview'))).toEqual([
+    'design', 'video', 'slides', 'more',
+  ]);
 
   // No standalone Resources entry button in the stream header
   const standaloneResBtn = [...document.querySelectorAll('.om-sa-stream-head button')].find(
@@ -1085,7 +1093,9 @@ it('shows Chinese image controls and keeps the design draft while docking the co
   const group = container.querySelector('.om-sa-mode-composer-group')!;
   const slot = group.querySelector<HTMLElement>('.om-sa-dock-slot')!;
   expect(slot.contains(composer)).toBe(true);
-  expect(slot.nextElementSibling?.classList.contains('om-sa-mode-ideas')).toBe(true);
+  const exampleRow = slot.nextElementSibling!;
+  expect(exampleRow.querySelectorAll('.om-sa-prompt-starter-card')).toHaveLength(3);
+  expect(exampleRow.lastElementChild?.textContent).toBe('随机灵感');
   expect(group.nextElementSibling?.querySelector('h3')?.textContent).toBe('探索模板');
   const scroll = container.querySelector<HTMLElement>('.om-sa-messages')!;
   Object.defineProperty(scroll, 'clientHeight', { value: 600 });
@@ -1118,7 +1128,7 @@ it('shows Chinese image controls and keeps the design draft while docking the co
   expect(slot.dataset.position).toBe('inline');
 
   const qualityTrigger = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-pill')].find(
-    btn => btn.textContent?.includes('1×'),
+    btn => btn.getAttribute('aria-label')?.startsWith('参数设置'),
   )!;
   await act(async () => qualityTrigger.click());
 
@@ -1162,14 +1172,14 @@ it('shows the localized Game Studio capsule with Game selected and preserves the
   // Dedicated studios (Design / Game) hide the redundant cross-studio mode switcher pill.
   expect(container.querySelector('[role="combobox"][aria-label="创作模式"]')).toBeNull();
 
-  // Lightweight Agent modes retain the creation mode switcher (excluding top-bar studios) and preserve drafts.
+  // Lightweight Agent modes retain the creation mode switcher and preserve drafts.
   await act(async () => {
     root.render(
       <I18nProvider initialLocale="zh-CN">
         <SuperAgentWorkspace
           active
           chatId={null}
-          requestedMode="motion"
+          requestedMode="research"
           onChangeRequestedMode={onChangeRequestedMode}
           onChatIdChange={vi.fn()}
           onOpenDesignProject={vi.fn()}
@@ -1184,13 +1194,13 @@ it('shows the localized Game Studio capsule with Game selected and preserves the
   });
   await flush();
   const modeSelect = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="创作模式"]')!;
-  expect(modeSelect.textContent).toBe('动态视频');
+  expect(modeSelect.textContent).toBe('深度研究');
   await act(async () => modeSelect.click());
   const modes = [...document.querySelectorAll<HTMLElement>('.om-sa-creation-mode-menu [role="option"]')];
   expect(modes.map(option => option.textContent)).toEqual([
     '深度研究', '数据可视化', '编程任务', '动态视频', '音频与音效', '电影镜头',
   ]);
-  expect(modes.find(option => option.textContent === '动态视频')?.getAttribute('aria-selected')).toBe('true');
+  expect(modes.find(option => option.textContent === '深度研究')?.getAttribute('aria-selected')).toBe('true');
   const audio = modes.find(option => option.textContent === '音频与音效')!;
   await act(async () => audio.click());
   expect(onChangeRequestedMode).toHaveBeenCalledWith('audio');
@@ -1231,6 +1241,66 @@ it('replaces only the previous Motion template prompt below the user draft witho
     expect(container.querySelector('.om-sa-attachment-chip')).toBeNull();
     expect(container.querySelector('.om-sa-showcase-card[aria-pressed]')).toBeNull();
   }
+});
+
+it('limits Motion attachments to uploads, workspace assets and projects, and brand kits', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname === `${SUPER_AGENT_API}/resources`) {
+      const kind = url.searchParams.get('kind');
+      const items = kind === 'motion-project'
+        ? [{ id: 'film', kind: 'motion-project', title: 'Product teaser' }]
+        : sampleResources.items.filter(item => item.kind === kind);
+      return Response.json({ ...sampleResources, items });
+    }
+    return originalFetch(input, init);
+  };
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace active chatId={null} requestedMode="motion" onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+  const plus = container.querySelector<HTMLButtonElement>('[data-mention-trigger="plus"]')!;
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.om-sa-mention-row')];
+  const labels = () => rows().map(row => row.querySelector('strong')?.textContent);
+  const hover = async (row: HTMLButtonElement) => {
+    await act(async () => {
+      row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      row.dispatchEvent(new MouseEvent('mouseenter'));
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
+  };
+  await act(async () => plus.click());
+  const actions = ['Upload files…', 'Attach folder…', 'Select from workspace', 'Brand Kits'];
+  expect(labels()).toEqual(actions);
+  expect(document.querySelector('.om-sa-mention-search')).toBeNull();
+  for (const [index, selector] of ['input[type="file"]:not([webkitdirectory])', 'input[webkitdirectory]'].entries()) {
+    const picker = container.querySelector<HTMLInputElement>(`.om-sa-composer ${selector}`)!;
+    const openPicker = vi.spyOn(picker, 'click').mockImplementation(() => {});
+    await act(async () => rows()[index].click());
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(rows()).toHaveLength(0);
+    await act(async () => plus.click());
+  }
+  await hover(rows()[2]);
+  await vi.waitFor(() => expect(labels()).toEqual([...actions, 'Hero Backdrop', 'Product teaser']));
+  await act(async () => rows()[3].click());
+  await vi.waitFor(() => expect(labels()).toEqual([...actions, 'Vercel']));
+  const search = document.querySelector<HTMLInputElement>('.om-sa-mention-menu[data-flyout] input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Ver');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(rows()[3].getAttribute('aria-selected')).toBe('true');
+  await vi.waitFor(() => expect(labels()).toEqual([...actions, 'Vercel']));
+  await act(async () => rows()[4].click());
+  expect(getComposerEditor().querySelector('.om-sa-inline-mention')?.textContent).toContain('Vercel');
 });
 
 it.each(['motion', 'media'] as const)('keeps the %s dropdown limited to video models and supports editable templates', async requestedMode => {
@@ -1288,7 +1358,7 @@ it.each(['motion', 'media'] as const)('keeps the %s dropdown limited to video mo
     expect(parameters()).toContain('30fps');
     await act(async () => engineTrigger().click());
     await flush();
-    const aiVideoPill = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(
+    const aiVideoPill = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Generation method"] button')].find(
       b => b.textContent?.includes('AI Video'),
     )!;
     expect(aiVideoPill).toBeTruthy();
@@ -1312,7 +1382,11 @@ it.each(['motion', 'media'] as const)('keeps the %s dropdown limited to video mo
   expect(label()).toBe('Alternate Video');
   expect(bar.textContent).toContain('5s');
 
-  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Attach workspace resources"]')!.click());
+  if (requestedMode === 'motion') {
+    await typeInComposer(getComposerEditor(), 'Use @');
+  } else {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Attach workspace resources"]')!.click());
+  }
   await vi.waitFor(async () => {
     await flush();
     expect([...document.querySelectorAll('.om-sa-mention-row')].some(r => r.textContent?.includes('Editable timeline'))).toBe(true);
@@ -1359,6 +1433,8 @@ it('displays active conversation, tool steps, approvals, and multi-tab Artifact 
   }, { timeout: 5000 });
 
   const viewer = document.querySelector('.om-sa-viewer')!;
+  const workspace = container.querySelector('.om-super-agent')!;
+  expect(workspace.getAttribute('data-stage-viewer')).toBe('true');
   const iframe = viewer.querySelector('iframe');
   expect(iframe?.getAttribute('src')).toContain('/motion-api/design/raw/dproj-1/index.html');
 
@@ -1378,6 +1454,30 @@ it('displays active conversation, tool steps, approvals, and multi-tab Artifact 
   await act(async () => imgTab.click());
   await flush();
   expect(viewer.querySelector('.om-sa-image-checkerboard img')?.getAttribute('src')).toContain('/motion-api/assets/asset-img-1');
+  expect(workspace.getAttribute('data-stage-viewer')).toBe('true');
+
+  // Reopening on the image starts a balanced split, even with a design tab available.
+  await act(async () => viewerToggle.click());
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  await act(async () => viewerToggle.click());
+  await flush();
+  expect(workspace.hasAttribute('data-stage-viewer')).toBe(false);
+  const designTab = [...container.querySelectorAll<HTMLElement>('.om-sa-viewer [role="tab"]')]
+    .find(tab => tab.textContent?.includes('Neon Arcade'))!;
+  await act(async () => designTab.click());
+  await flush();
+  expect(workspace.hasAttribute('data-stage-viewer')).toBe(false);
+
+  const separator = container.querySelector<HTMLElement>('.om-sa-resizer')!;
+  await act(async () => {
+    separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  });
+  const pane = container.querySelector<HTMLElement>('.om-sa-viewer-slot')!;
+  const resizedWidth = pane.style.width;
+  expect(resizedWidth).toMatch(/px$/);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-tab-btn')!.click());
+  expect(workspace.hasAttribute('data-stage-viewer')).toBe(false);
+  expect(pane.style.width).toBe(resizedWidth);
 
   // Approve pending action
   const approveBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Approve') as HTMLButtonElement;
@@ -2317,6 +2417,7 @@ it('enters pure Coding mode from Explore more and renders sidebar/header intent 
     'Document',
     'Generate image',
     'Build a website',
+    'Cinema Video',
     'Create audio',
     'Coding',
   ]);
@@ -4024,18 +4125,15 @@ it('keeps multiplayer games playable in the standalone catalog and sends the gam
     const adTab = [...filters.querySelectorAll<HTMLButtonElement>('button')]
       .find(tab => tab.textContent?.startsWith('Playable ad'))!;
     const selectedShortcuts = () => container.querySelectorAll('.om-sa-game-genre-card[aria-pressed="true"]');
-    // The money-making game option is picked in the hero switch, not the composer toolbar.
+    expect(container.querySelector('.om-sa-game-stage [role="radiogroup"]')).toBeNull();
     expect(topBar.querySelector('[role="switch"]')).toBeNull();
-    const [adSwitch, aaaSwitch] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
     const orientationTrigger = topBar.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
     const orientationRatio = () => orientationTrigger.querySelector('[data-ratio]')?.getAttribute('data-ratio');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     await act(async () => adTab.click());
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
     expect(orientationRatio()).toBe('9:16');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
 
     await act(async () => genrePicker.click());
     const genreChoices = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-art-option')];
@@ -4101,74 +4199,20 @@ it('keeps multiplayer games playable in the standalone catalog and sends the gam
     await chooseLayout('Landscape');
     expect(orientationRatio()).toBe('16:9');
     expect(orientationTrigger.textContent).toBe('Landscape');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     await act(async () => orientationTrigger.click());
     await flush();
     const resetLayout = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(button => button.textContent === 'Reset')!;
     await act(async () => resetLayout.click());
     await flush();
     expect(orientationRatio()).toBe('9:16');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-
-    // Viral games still allow both layouts and an unspecified layout.
-    await act(async () => aaaSwitch.click());
-    await flush();
-    expect(orientationTrigger.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
-    expect(orientationRatio()).toBe('16:9');
-    expect(orientationTrigger.textContent).toBe('Landscape');
-    await act(async () => orientationTrigger.click());
-    await flush();
-    const portraitOption = [...document.querySelectorAll('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait')) as HTMLButtonElement;
-    expect(portraitOption).toBeTruthy();
-    expect(portraitOption.textContent).toContain('9:16');
-    await act(async () => portraitOption.click());
-    await flush();
-    expect(orientationRatio()).toBe('9:16');
-    expect(orientationTrigger.textContent).toBe('Portrait');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
-
-    // Select Landscape -> also highlighted as active; clicking Any screen layout clears back to unselected neutral state.
-    await chooseLayout('Landscape');
-    expect(orientationRatio()).toBe('16:9');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
-
-    await act(async () => orientationTrigger.click());
-    await flush();
-    const clearLayoutBtn = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(b => b.textContent?.includes('Any screen layout'))!;
-    expect(clearLayoutBtn).toBeTruthy();
-    await act(async () => clearLayoutBtn.click());
-    await flush();
-    expect(orientationRatio()).toBe('16:9');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
-
-    // The hero switch turns the money-making game option on and off.
-    await act(async () => adSwitch.click());
-    await flush();
-    expect(orientationRatio()).toBe('9:16');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    // Switching the hero mode leaves the template list on the tab the user picked.
-    expect(adTab.getAttribute('aria-selected')).toBe('true');
-    await act(async () => aaaSwitch.click());
-    await flush();
-    expect(orientationRatio()).toBe('16:9');
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
 
     await typeInComposer(composer, 'Pixel shooter in space', { clear: true });
     await act(async () => shooterBadge.click());
     expect(composer.textContent).toBe('Pixel shooter in space');
-    // OPEND-6656: explicitly selecting Landscape in Viral mode must stay Landscape (16:9)
-    // in both UI and submitted turn parameters after switching to Money-making mode.
+    await act(async () => adTab.click());
     await chooseLayout('Landscape');
     expect(orientationRatio()).toBe('16:9');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    await act(async () => adSwitch.click());
-    await flush();
-    await act(async () => adTab.click());
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    expect(orientationRatio()).toBe('16:9');
     expect(orientationTrigger.textContent).toBe('Landscape');
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(composer.textContent).toBe('Pixel shooter in space');
@@ -4209,7 +4253,7 @@ it('keeps multiplayer games playable in the standalone catalog and sends the gam
     expect(turnBody?.hiddenInstructions).toContain('Layout: Landscape (16:9)');
     expect(turnBody?.hiddenInstructions).not.toContain('Portrait (9:16)');
     expect(turnBody?.hiddenInstructions).toContain('opendesign_present');
-    expect(turnBody?.hiddenInstructions).toContain('Game type: Ad-revenue game (user selection)');
+    expect(turnBody?.hiddenInstructions).toContain('Game type: Ad-revenue game (UI default, non-binding)');
     expect(turnBody?.contextTags).toContainEqual(expect.objectContaining({
       optionKey: 'gameOrientation', label: '16:9', source: 'explicit',
     }));
@@ -5461,18 +5505,6 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
   expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
 
-  // The hero switch moves to the AAA headline and display cards, then back
-  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
-  await act(async () => epicKey.click());
-  await flush();
-  expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
-  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
-  await act(async () => moneyKey.click());
-  await flush();
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Random play from the primary navigation opens the right-hand viewer directly on a game from the feed pool without creating a chat,
@@ -6480,7 +6512,6 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     await flush();
 
     // Pick Art style = Pixel art and Screen layout = Portrait in composer before clicking Remix
-    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-mode-option:last-child')!.click());
     const topBar = container.querySelector('.om-sa-composer-top-bar')!;
     const styleTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Art style'))!;
     await act(async () => styleTrigger.click());
@@ -6490,6 +6521,12 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     await flush();
 
     const layoutTrigger = topBar.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+    await act(async () => layoutTrigger.click());
+    await flush();
+    // The default is already portrait. Pick landscape first to set an explicit portrait override.
+    const landscapeOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Landscape'))!;
+    await act(async () => landscapeOption.click());
+    await flush();
     await act(async () => layoutTrigger.click());
     await flush();
     const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
@@ -7523,16 +7560,20 @@ it('keeps one Design Studio template selected and uses only the latest pick on S
     await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove')!.click());
     expect(selected()).toHaveLength(0);
     await pick('Soft');
-    const mention = async (title: string) => {
+    const mention = async (category: string, title: string) => {
       await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Attach workspace resources"]')!.click());
       await flush();
-      const row = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-mention-row')]
+      const entry = [...document.querySelectorAll<HTMLButtonElement>('[data-source="design-attachments"] [role="option"]')]
+        .find(button => button.textContent === category)!;
+      await act(async () => entry.click());
+      await flush();
+      const row = [...document.querySelectorAll<HTMLButtonElement>('[data-composer-submenu] [role="option"]')]
         .find(button => button.textContent?.includes(title))!;
       await act(async () => row.click());
       await flush();
     };
-    await mention('Product Hero Poster');
-    await mention('Fintech Interactive Landing');
+    await mention('From asset library', 'Product Hero Poster');
+    await mention('Templates', 'Fintech Interactive Landing');
     expect(selected()).toHaveLength(1);
     expect(selected()[0].textContent).toContain('Fintech Interactive Landing');
     expect(draft.textContent).toContain('Fintech Interactive Landing');
@@ -7552,6 +7593,15 @@ it('keeps one Design Studio template selected and uses only the latest pick on S
     create.mockRestore();
   }
 });
+
+function expectDesignLandingModule(label: string) {
+  const selected = container.querySelectorAll('.om-sa-design-deck-card[aria-pressed="true"]');
+  expect(selected).toHaveLength(1);
+  expect(selected[0].textContent?.trim()).toBe(label);
+  expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')).toBeNull();
+  expect(container.querySelector('.om-sa-showcase-bar input[aria-label="Filter templates…"]')).toBeTruthy();
+  expect(container.querySelector('.om-sa-showcase-bar .om-sa-showcase-more')).toBeNull();
+}
 
 it('enters Design Studio from starter card with all 8 modules, floating option pills, synchronized showcase tabs, and search filtering', async () => {
   setupDesignStudioMocks({ assetLoadFailures: 1 });
@@ -7585,36 +7635,49 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
       b => b.textContent?.includes('Design Studio'),
     ) as HTMLButtonElement;
     expect(designCard).toBeTruthy();
+    const homePicker = container.querySelector<HTMLButtonElement>('.om-sa-composer-tools .om-sa-model-trigger')!;
+    await act(async () => homePicker.click());
+    const model = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-model-row-main')].find(row => row.textContent?.includes('GPT-5'))!;
+    await act(async () => model.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-model-thinking-option')!.click());
+    expect(homePicker.querySelector('.om-sa-model-trigger-sub')?.textContent).toBe('Codex');
+    expect(homePicker.hasAttribute('data-compact')).toBe(false);
     await act(async () => designCard.click());
     await flushMore();
 
-    // All 9 Design Studio modules appear in the hero switcher with Image design first & active by default
+    // Prototype leads the module row without changing the default selection.
     expect(container.textContent).toContain('Design anything, from visuals to live HTML');
     const moduleLabels = [...container.querySelectorAll('.om-sa-design-module-card')].map(el => el.textContent?.trim());
     expect(moduleLabels).toEqual([
+      'Prototype',
       'Image design',
       'Mobile App',
       'Slide deck',
       'Website clone',
       'Live artifact',
-      'Prototype',
       'Document',
       'Poster',
       'WebGL',
     ]);
 
     // Default active module is Image design with integrated in-composer controls
-    const activeDeckCard = container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]');
-    expect(activeDeckCard?.textContent?.trim()).toBe('Image design');
-    const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
+    expectDesignLandingModule('Image design');
+    const agentPicker = container.querySelector<HTMLButtonElement>('.om-sa-composer-send .om-sa-model-trigger')!;
+    expect(agentPicker.title).toBe('Codex · GPT-5');
+    expect(agentPicker.hasAttribute('data-compact')).toBe(true);
+    expect(agentPicker.querySelector('.om-sa-status-dot[data-ready]')).toBeTruthy();
+    expect(agentPicker.getAttribute('aria-label')).toContain('GPT-5');
+    expect(agentPicker.textContent).toBe('GPT-5');
+    expect(container.querySelector('.om-sa-composer-tools .om-sa-model-trigger')).toBeNull();
     const footerControls = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
-    expect(innerHead).toBeTruthy();
     expect(footerControls).toBeTruthy();
-    expect(innerHead.textContent).toContain('Image design');
     expect(footerControls.textContent).toContain('Text to image');
     expect(footerControls.textContent).toContain('GPT Image 1.5');
-    expect(footerControls.textContent).toContain('Options');
-    expect(container.querySelector('.om-sa-mode-ideas[data-design-strip]')?.textContent).toContain('Try:');
+    expect(footerControls.textContent).not.toContain('Options');
+    const examples = container.querySelector('.om-sa-prompt-starters')!;
+    expect(examples.querySelectorAll('.om-sa-prompt-starter-thumb')).toHaveLength(3);
+    expect(examples.lastElementChild?.textContent).toBe('Random inspiration');
+    expect(container.querySelector('.om-sa-composer .om-sa-inspire-btn')).toBeNull();
     expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 
     const draft = getComposerEditor();
@@ -7663,30 +7726,34 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
     await act(async () => brandTab.click());
     expect(imageGrid.textContent).toContain('Vercel');
 
-    // Switching to Prototype switches top bar to HTML Design pills & filters to Prototype templates (?thumb=1)
+    // Prototype updates the footer controls and filters the template gallery.
     const protoCard = [...container.querySelectorAll('.om-sa-design-module-card')].find(
       el => el.textContent?.trim() === 'Prototype',
     ) as HTMLButtonElement;
     await act(async () => protoCard.click());
     await flushMore();
 
-    expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('Prototype');
+    expectDesignLandingModule('Prototype');
+    expect(container.querySelector('.om-sa-composer-send .om-sa-model-trigger')).toBe(agentPicker);
+    expect(container.querySelectorAll('.om-sa-composer .om-sa-model-trigger')).toHaveLength(1);
+    expect(container.querySelector('.om-sa-prompt-starters')?.textContent).toContain('Interactive SaaS dashboard');
+    expect(container.querySelector('.om-sa-prompt-starters')?.textContent).not.toContain('Cinematic product hero');
     const htmlFooter = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
-    expect(htmlFooter.textContent).toContain('Responsive');
+    expect(htmlFooter.textContent).not.toContain('Responsive');
     expect(htmlFooter.textContent).toContain('Style & Theme');
-    expect(htmlFooter.textContent).toContain('Options');
+    expect(htmlFooter.textContent).not.toContain('Options');
     expect(container.textContent).toContain('Fintech Interactive Landing');
     expect(container.textContent).not.toContain('3D Shader Stage');
     expect(container.querySelector('.om-sa-showcase-iframe-wrap .om-design-card-thumb iframe')?.getAttribute('src')).toContain('?thumb=1');
 
-    // Switching to WebGL via the module strip updates top bar, placeholder, quick ideas, and showcase cards
+    // WebGL updates the footer, placeholder, quick ideas, and showcase cards.
     const webglCard = [...container.querySelectorAll('.om-sa-design-module-card')].find(
       el => el.textContent?.trim() === 'WebGL',
     ) as HTMLButtonElement;
     await act(async () => webglCard.click());
     await flushMore();
 
-    expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('WebGL');
+    expectDesignLandingModule('WebGL');
     expect(container.querySelector('.om-sa-composer .om-sa-design-footer-controls')?.textContent).toContain('Particle field · Pointer');
     expect(getComposerEditor(container).getAttribute('data-placeholder')).toContain('WebGL');
     expect(container.textContent).toContain('Reactive particle hero');
@@ -7715,7 +7782,17 @@ it('enters Design Studio from starter card with all 8 modules, floating option p
   }
 });
 
-it('switches HTML Design modules via floating pill dropdown and updates contextual viewport/slides/doc/URL pills', async () => {
+function expectDesignParameterChoices(panel: Element) {
+  expect(panel.classList.contains('om-parameter-popover')).toBe(true);
+  const choices = panel.querySelectorAll('.om-sa-popover-pills');
+  expect(choices.length).toBeGreaterThan(0);
+  for (const group of choices) {
+    expect(group.classList.contains('om-parameter-choices')).toBe(true);
+    expect(group.querySelector('button[aria-pressed]')).not.toBeNull();
+  }
+}
+
+it('switches Design modules from the deck and updates the footer without a duplicate module picker', async () => {
   setupDesignStudioMocks();
   const flushMore = async () => {
     await flush();
@@ -7743,48 +7820,198 @@ it('switches HTML Design modules via floating pill dropdown and updates contextu
   });
   await flushMore();
 
-  const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
   const footerControls = () => container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
-  const pickModule = async (currentPillText: string, nextModuleLabel: string) => {
-    const trigger = [...innerHead.querySelectorAll('button')].find(b => b.textContent?.includes(currentPillText)) as HTMLButtonElement;
-    expect(trigger).toBeTruthy();
-    await act(async () => trigger.click());
-    await flush();
-    const row = [...document.querySelectorAll('.om-sa-game-choice-row')].find(
-      b => b.querySelector('strong')?.textContent === nextModuleLabel,
-    ) as HTMLButtonElement;
-    expect(row).toBeTruthy();
-    await act(async () => row.click());
+  const pickModule = async (label: string) => {
+    const card = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-design-deck-card')]
+      .find(button => button.textContent?.trim() === label);
+    expect(card).toBeTruthy();
+    await act(async () => card!.click());
     await flushMore();
+    expectDesignLandingModule(label);
+    expect(footerControls().textContent).not.toContain('Options');
+    expect(footerControls().textContent).not.toContain('Reference URL');
   };
+  expectDesignLandingModule('Prototype');
 
-  // Mobile App -> automatically selects Mobile viewport
-  await pickModule('Prototype', 'Mobile App');
-  expect(innerHead.textContent).toContain('Mobile App');
-  expect(footerControls().textContent).toContain('Mobile');
+  const footerLabels = () => [...footerControls().querySelectorAll('button')].map(button => button.textContent);
+  expect(footerLabels()).toEqual(['Style & Theme']);
+  const attach = container.querySelector<HTMLButtonElement>('[data-mention-trigger="plus"]')!;
+  await act(async () => attach.click());
+  await flushMore();
+  const actions = () => [...document.querySelectorAll<HTMLButtonElement>('[data-source="design-attachments"] [role="option"]')];
+  expect(actions().slice(0, 3).map(el => el.textContent)).toEqual(['Local upload', 'From asset library', 'Brand Kit']);
+  await act(async () => actions()[1].click());
+  await flushMore();
+  const asset = document.querySelector<HTMLButtonElement>('[data-composer-submenu][data-source="asset"] [role="option"]')!;
+  expect(asset.textContent).toContain('Product Hero Poster');
+  await act(async () => asset.click());
+  await flushMore();
+  expect(container.querySelector('.om-sa-inline-mention[data-kind="asset"]')?.textContent).toContain('Product Hero Poster');
 
-  // Slide deck -> swaps Viewport pill for Slides · 8-12 pill
-  await pickModule('Mobile App', 'Slide deck');
-  expect(innerHead.textContent).toContain('Slide deck');
+  await act(async () => attach.click());
+  await flushMore();
+  await act(async () => actions()[2].click());
+  await flushMore();
+  const kit = document.querySelector<HTMLButtonElement>('[data-composer-submenu][data-source="brand-kit"] [role="option"]')!;
+  expect(kit.textContent).toContain('Vercel');
+  await act(async () => kit.click());
+  await flushMore();
+  expect(container.querySelector('.om-sa-inline-mention[data-kind="brand-kit"]')?.textContent).toBe('Vercel');
+
+  await pickModule('Mobile App');
+  expect(footerLabels()).toEqual(['Style & Theme']);
+
+  // Slide deck has its own slide count and density controls.
+  await pickModule('Slide deck');
+  expect(container.querySelector('.om-sa-composer-send .om-sa-model-trigger')).toBeTruthy();
+  expect(container.querySelector('.om-sa-prompt-starters')?.textContent).toContain('Investor pitch deck');
   expect(footerControls().textContent).toContain('Slides');
   expect(footerControls().textContent).not.toContain('Responsive');
 
-  // Document -> shows A4 Portrait format pill
-  await pickModule('Slide deck', 'Document');
-  expect(innerHead.textContent).toContain('Document');
-  expect(footerControls().textContent).toContain('A4 Portrait');
+  const slidesButton = footerControls().querySelector<HTMLButtonElement>('button')!;
+  await act(async () => slidesButton.click());
+  await flushMore();
+  const slides = document.querySelector<HTMLElement>('.om-sa-mode-popover[aria-label="Slides"]')!;
+  expectDesignParameterChoices(slides);
+  const counts = slides.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Slide count"] button');
+  const densities = slides.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Density"] button');
+  const notes = slides.querySelector<HTMLElement>('[role="switch"][aria-label="Speaker notes"]')!;
+  expect(counts).toHaveLength(4);
+  expect(counts[1].getAttribute('aria-pressed')).toBe('true');
+  expect(densities).toHaveLength(3);
+  expect(notes.getAttribute('aria-checked')).toBe('true');
+  await act(async () => counts[2].click());
+  await act(async () => densities[1].click());
+  await act(async () => notes.closest('label')!.click());
+  expect(slidesButton.textContent).toContain('12-16');
+  expect(densities[1].getAttribute('aria-pressed')).toBe('true');
+  expect(notes.getAttribute('aria-checked')).toBe('false');
+  await act(async () => slidesButton.click());
 
-  // Website clone -> promotes Reference URL pill immediately beside module options + Faithful clone
-  await pickModule('Document', 'Website clone');
-  expect(innerHead.textContent).toContain('Website clone');
-  const pillLabels = [...footerControls().querySelectorAll('.om-sa-composer-top-pill')].map(el => el.textContent?.trim());
-  expect(pillLabels[0]).toContain('Reference URL');
-  expect(pillLabels[1]).toContain('Faithful clone');
+  // Document -> shows A4 Portrait format pill
+  await pickModule('Document');
+  expect(footerControls().textContent).toContain('A4 Portrait');
+  const documentButton = footerControls().querySelector<HTMLButtonElement>('button')!;
+  await act(async () => documentButton.click());
+  await flushMore();
+  const paper = document.querySelector<HTMLElement>('.om-sa-mode-popover[aria-label="Document"]')!;
+  expectDesignParameterChoices(paper);
+  expect(paper.querySelector('[role="switch"]')).toBeNull();
+  const formats = paper.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Page format"] button');
+  expect(formats).toHaveLength(3);
+  await act(async () => formats[2].click());
+  await act(async () => paper.querySelectorAll<HTMLButtonElement>('[aria-label="Density"] button')[2].click());
+  expect(documentButton.textContent).toContain('Visual Report · Detailed');
+  await act(async () => documentButton.click());
+
+  await pickModule('Website clone');
+  expect(footerLabels()).toEqual(['Clone settings', 'Style & Theme']);
 
   // Live artifact -> shows KPI Dashboard pill
-  await pickModule('Website clone', 'Live artifact');
-  expect(innerHead.textContent).toContain('Live artifact');
+  await pickModule('Live artifact');
   expect(footerControls().textContent).toContain('KPI Dashboard');
+  expect(footerControls().textContent).toContain('Responsive');
+  const dashboardButton = footerControls().querySelector<HTMLButtonElement>('button')!;
+  await act(async () => dashboardButton.click());
+  await flushMore();
+  const dashboard = document.querySelector<HTMLElement>('.om-sa-style-settings[aria-label="Viewport & layout"]')!;
+  expectDesignParameterChoices(dashboard);
+  const views = dashboard.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Data layout"] button');
+  const viewports = dashboard.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Viewport"] button');
+  expect(views).toHaveLength(3);
+  expect(viewports).toHaveLength(4);
+  await act(async () => views[1].click());
+  await act(async () => viewports[1].click());
+  expect(views[1].getAttribute('aria-pressed')).toBe('true');
+  expect(viewports[1].getAttribute('aria-pressed')).toBe('true');
+  expect(dashboardButton.textContent).toContain('Charts & Filters · Desktop');
+  await act(async () => dashboardButton.click());
+
+  await pickModule('WebGL');
+  const webglButton = footerControls().querySelector<HTMLButtonElement>('button')!;
+  expect(webglButton.hasAttribute('data-active')).toBe(false);
+  await act(async () => webglButton.click());
+  await flushMore();
+  expect(webglButton.hasAttribute('data-active')).toBe(true);
+  const webgl = document.querySelector<HTMLElement>('.om-sa-mode-popover[aria-label="Viewport & layout"]')!;
+  expectDesignParameterChoices(webgl);
+  const choices = (name: string) => webgl.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${name}"] button`);
+  expect(['3D scene', 'Interaction', 'Viewport'].map(name => choices(name).length)).toEqual([4, 3, 4]);
+  await act(async () => choices('3D scene')[3].click());
+  await act(async () => choices('Interaction')[1].click());
+  await act(async () => choices('Viewport')[2].click());
+  expect(webglButton.textContent).toContain('Interactive hero · Orbit');
+  expect(choices('Viewport')[2].getAttribute('aria-pressed')).toBe('true');
+  await act(async () => webglButton.click());
+  expect(webglButton.hasAttribute('data-active')).toBe(true);
+  await pickModule('Prototype');
+  expect(footerLabels()).toEqual(['Style & Theme']);
+});
+
+it.each([
+  ['prototype', 'Prototype'],
+  ['mobile-app', 'Mobile App'],
+] as const)('groups motion with style and theme in %s and leaves interaction scope to the brief', async (scenario, label) => {
+  const { turnBodies } = setupDesignStudioMocks();
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          requestedMode="design"
+          requestedDesignModule={scenario}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+  await flush();
+  expectDesignLandingModule(label);
+  const styleButton = container.querySelector<HTMLButtonElement>('.om-sa-design-footer-controls button')!;
+  expect(styleButton.textContent).toBe('Style & Theme');
+  await act(async () => styleButton.click());
+  await flush();
+  const panel = document.querySelector('.om-sa-mode-popover[aria-label="Style & Theme"]')!;
+  expectDesignParameterChoices(panel);
+  expect([...panel.querySelectorAll('.om-sa-popover-label')].map(item => item.textContent)).toEqual([
+    'Visual style', 'Theme', 'Motion',
+  ]);
+  const selectedStyles = () => [...panel.querySelectorAll('.om-sa-popover-pill[data-active][aria-pressed="true"]')]
+    .map(button => button.textContent);
+  expect(selectedStyles()).toEqual(['Auto', 'Auto', 'Subtle']);
+  for (const label of ['Editorial', 'Light & Dark', 'Expressive']) {
+    const choice = [...panel.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')]
+      .find(button => button.textContent === label)!;
+    await act(async () => choice.click());
+  }
+  expect(selectedStyles()).toEqual(['Editorial', 'Light & Dark', 'Expressive']);
+  await act(async () => styleButton.click());
+
+  await typeInComposer(getComposerEditor(container), 'Design a fitness tracker');
+  await flush();
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+  await flush();
+  await flush();
+  const instructions = turnBodies[0]?.hiddenInstructions;
+  expect(instructions).toContain('scenario="' + scenario + '"');
+  if (scenario === 'mobile-app') {
+    expect(instructions).toContain('Viewport: Mobile');
+  } else {
+    expect(instructions).not.toMatch(/viewport[:=]/i);
+  }
+  expect(instructions).toContain('Style: Editorial');
+  expect(instructions).toContain('Theme: Light & Dark');
+  expect(instructions).toContain('Motion: Expressive');
+  expect(instructions).toContain('motion=Expressive');
+  expect(instructions).not.toMatch(/scope[:=]|interactive app/i);
 });
 
 it('configures rich Image design scene/style/lighting/background options and sends clean visible prompts with hiddenInstructions', async () => {
@@ -7815,14 +8042,12 @@ it('configures rich Image design scene/style/lighting/background options and sen
   await flushMore();
 
   // Default Design Studio entry opens on Image design with integrated composer controls
-  const innerHead = container.querySelector('.om-sa-composer .om-sa-design-inner-head')!;
   const footerControls = container.querySelector('.om-sa-composer .om-sa-design-footer-controls')!;
-  expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe('Image design');
-  expect(innerHead.textContent).toContain('Image design');
+  expectDesignLandingModule('Image design');
   expect(footerControls.textContent).toContain('Text to image');
   expect(footerControls.textContent).toContain('GPT Image 1.5');
-  expect(footerControls.textContent).toContain('Standard · 1×');
-  expect(footerControls.textContent).toContain('Options');
+  expect(footerControls.textContent).toContain('Standard · x1');
+  expect(footerControls.textContent).not.toContain('Options');
   expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 
   // Pick Image scene -> Relight
@@ -7832,23 +8057,39 @@ it('configures rich Image design scene/style/lighting/background options and sen
   const relightOption = [...document.querySelectorAll('.om-sa-game-choice-row')].find(
     b => b.querySelector('strong')?.textContent === 'Relight',
   ) as HTMLButtonElement;
+  expect(relightOption.closest('.om-parameter-popover [role="listbox"]')).not.toBeNull();
   await act(async () => relightOption.click());
   await flushMore();
   expect(footerControls.textContent).toContain('Relight');
 
-  // Pick Style & Mood inside Options -> Editorial + Neon + Transparent
-  const optionsTrigger = [...footerControls.querySelectorAll('button')].find(b => b.textContent?.includes('Options')) as HTMLButtonElement;
-  await act(async () => optionsTrigger.click());
+  const [, , moodTrigger] = footerControls.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-pill');
+  expect(moodTrigger.textContent).toBe('Style & Mood');
+  await act(async () => moodTrigger.click());
   await flush();
-  expect(document.body.textContent).toContain('Reference');
-  expect(document.body.textContent).toContain('Brand Kit');
+  const mood = document.querySelector('.om-sa-style-settings[aria-label="Style & Mood"]')!;
+  expectDesignParameterChoices(mood);
+  const selected = () => [...mood.querySelectorAll('[aria-pressed="true"]')].map(el => el.textContent);
+  expect([...mood.querySelectorAll('[role="group"]')].map(el => el.getAttribute('aria-label'))).toEqual([
+    'Visual style', 'Lighting', 'Background',
+  ]);
+  expect(selected()).toEqual(['Auto', 'Auto', 'Auto']);
   for (const label of ['Editorial', 'Neon', 'Transparent']) {
-    const pill = [...document.querySelectorAll('.om-sa-popover-pill')].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
-    expect(pill).toBeTruthy();
+    const pill = [...mood.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === label)!;
     await act(async () => pill.click());
     await flush();
   }
-  expect(footerControls.querySelector('.om-sa-design-option-dot')).toBeTruthy();
+  expect(selected()).toEqual(['Editorial', 'Neon', 'Transparent']);
+  expect(moodTrigger.textContent).toBe('Editorial · Neon');
+  await act(async () => moodTrigger.click());
+  await flush();
+  expect(document.querySelector('.om-sa-style-settings')).toBeNull();
+  const attach = container.querySelector<HTMLButtonElement>('[data-mention-trigger="plus"]')!;
+  await act(async () => attach.click());
+  await flush();
+  const actions = document.querySelectorAll('.om-sa-mention-menu[data-source="design-attachments"] [role="option"] strong');
+  expect([...actions].map(el => el.textContent).slice(0, 3)).toEqual(['Local upload', 'From asset library', 'Brand Kit']);
+  await act(async () => attach.click());
+  await flush();
 
   await typeInComposer(getComposerEditor(container), 'Neon product hero artwork');
   await flush();
@@ -7868,7 +8109,22 @@ it('configures rich Image design scene/style/lighting/background options and sen
   expect(container.querySelector('.om-sa-user-bubble')?.textContent).toBe('Neon product hero artwork');
 });
 
-it('submits HTML Design Website clone with Reference URL, attached template, and hidden design instructions', async () => {
+it.each(['mobile-app', 'deck', 'live-artifact', 'prototype', 'document', 'webgl'] as const)(
+  'keeps the saved Website clone URL out of %s instructions',
+  designScenario => {
+    const mode = SUPER_AGENT_MODES.find(item => item.id === 'design')!;
+    const options = {
+      ...DEFAULT_MODE_COMPOSER_OPTIONS,
+      designFormat: 'html' as const,
+      designScenario,
+      webReferenceUrl: 'https://example.org/clone-only',
+    };
+    expect(formatModePromptPrefix(mode, options, [])).not.toContain(options.webReferenceUrl);
+    expect(buildDesignHiddenDirective(options)).not.toContain(options.webReferenceUrl);
+  },
+);
+
+async function renderWebsiteClone() {
   const { createdChats, turnBodies } = setupDesignStudioMocks();
   const flushMore = async () => {
     await flush();
@@ -7896,21 +8152,119 @@ it('submits HTML Design Website clone with Reference URL, attached template, and
   });
   await flushMore();
 
-  const refUrlTrigger = [...container.querySelectorAll('.om-sa-composer-top-pill')].find(
-    b => b.textContent?.includes('Reference URL'),
-  ) as HTMLButtonElement;
-  expect(refUrlTrigger).toBeTruthy();
-  await act(async () => refUrlTrigger.click());
+  const cloneButton = container.querySelector<HTMLButtonElement>('.om-sa-design-footer-controls button')!;
+  expect(cloneButton.textContent).toBe('Clone settings');
+  await act(async () => cloneButton.click());
   await flush();
-  const urlInput = document.querySelector<HTMLInputElement>('.om-sa-mode-url-input')!;
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-    setter.call(urlInput, 'https://example.org/pricing');
-    urlInput.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  const applyBtn = [...document.querySelectorAll('.om-sa-popover-pill')].find(b => b.textContent?.trim() === 'Apply') as HTMLButtonElement;
-  await act(async () => applyBtn.click());
+  const panel = () => document.querySelector<HTMLElement>('.om-sa-style-settings[aria-label="Clone settings"]')!;
+  expectDesignParameterChoices(panel());
+  const urlInput = () => panel().querySelector<HTMLInputElement>('input[aria-label="Reference website URL"]')!;
+  const setUrl = async (value: string) => {
+    await act(async () => {
+      const input = urlInput();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const urlButton = () => panel().querySelector<HTMLButtonElement>('.om-sa-mode-url-row button');
+  const send = () => container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  return { createdChats, turnBodies, flushMore, cloneButton, panel, urlInput, setUrl, urlButton, send };
+}
+
+it('enables sending as the Website clone URL changes without requiring Apply or a prompt', async () => {
+  const { turnBodies, flushMore, cloneButton, panel, urlInput, setUrl, urlButton, send } = await renderWebsiteClone();
+  expect(urlButton()).toBeNull();
+  expect(send().disabled).toBe(true);
+  await setUrl('example.com/store');
+  expect(urlButton()?.textContent).toBe('Clear');
+  expect(send().disabled).toBe(false);
+  await setUrl('not a website');
+  expect(urlInput().getAttribute('aria-invalid')).toBe('true');
+  expect(send().disabled).toBe(true);
+  expect(cloneButton.textContent).toBe('Clone settings');
+  const reference = 'https://example.org/store?view=grid#sale';
+  await setUrl(reference);
+  expect(urlInput().hasAttribute('aria-invalid')).toBe(false);
+  expect(send().disabled).toBe(false);
+  expect(getComposerEditor(container).getAttribute('data-placeholder')).toContain('(optional)');
+  await act(async () => cloneButton.click());
+
+  const switchModule = async (label: string) => {
+    const card = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-design-deck-card')]
+      .find(button => button.textContent?.trim() === label)!;
+    await act(async () => card.click());
+    await flushMore();
+  };
+  await switchModule('Prototype');
+  expect(send().disabled).toBe(true);
+  await switchModule('Website clone');
+  expect(send().disabled).toBe(false);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-design-footer-controls button')!.click());
   await flush();
+  expect(urlInput().value).toBe(reference);
+  const groups = panel().querySelectorAll('[role="group"]');
+  await act(async () => groups[0].querySelectorAll<HTMLButtonElement>('button')[1].click());
+  await act(async () => groups[1].querySelectorAll<HTMLButtonElement>('button')[2].click());
+  expect(turnBodies).toHaveLength(0);
+  await act(async () => send().click());
+  await flushMore();
+  expect(turnBodies).toHaveLength(1);
+  expect(turnBodies[0]?.text).toBe(reference);
+  expect(turnBodies[0]?.hiddenInstructions).toContain('scenario="web-clone"');
+  expect(turnBodies[0]?.hiddenInstructions).not.toContain('example.com/store');
+  expect(turnBodies[0]?.hiddenInstructions).toContain(reference);
+  expect(turnBodies[0]?.hiddenInstructions).toContain('Rebuild: Brand remix');
+  expect(turnBodies[0]?.hiddenInstructions).toContain('Viewport: Tablet');
+  expect(container.querySelector('.om-sa-user-bubble')?.textContent).toBe(reference);
+});
+
+it('still sends a Website clone prompt after clearing the reference URL', async () => {
+  const { turnBodies, flushMore, cloneButton, setUrl, urlButton, send } = await renderWebsiteClone();
+  await setUrl('example.com/store');
+  expect(send().disabled).toBe(false);
+  await setUrl('');
+  expect(send().disabled).toBe(true);
+  await setUrl('example.com/store');
+  await act(async () => urlButton()!.click());
+  expect(send().disabled).toBe(true);
+  expect(urlButton()).toBeNull();
+  await act(async () => cloneButton.click());
+  const prompt = 'Rebuild a product page with a two-column layout';
+  await typeInComposer(getComposerEditor(container), prompt);
+  await flush();
+  await act(async () => send().click());
+  await flushMore();
+  expect(turnBodies[0]?.text).toBe(prompt);
+  expect(turnBodies[0]?.hiddenInstructions).not.toContain('example.com/store');
+});
+
+it('submits HTML Design Website clone with Reference URL, attached template, and hidden design instructions', async () => {
+  const { createdChats, turnBodies, flushMore, cloneButton, panel, urlInput, setUrl, send } = await renderWebsiteClone();
+  const choiceGroups = () => [...panel().querySelectorAll('[role="group"]')];
+  const selected = () => choiceGroups().map(group => group.querySelector('[aria-pressed="true"]')?.textContent);
+  expect(panel().querySelector('.om-sa-model-menu-foot')).toBeNull();
+  expect([...panel().querySelectorAll('.om-sa-popover-label')].map(el => el.textContent)).toEqual([
+    'Reference website URL', 'Rebuild mode', 'Viewport',
+  ]);
+  expect(choiceGroups().map(group => group.querySelectorAll('button').length)).toEqual([3, 4]);
+  expect(selected()).toEqual(['Faithful clone', 'Responsive']);
+
+  await setUrl('example.com/store');
+  expect(cloneButton.textContent).toBe('example.com · Clone settings');
+  const reference = 'https://example.org/pricing?plan=pro';
+  await setUrl(reference);
+  expect(cloneButton.textContent).toBe('example.org · Clone settings');
+  expect(send().disabled).toBe(false);
+  await act(async () => choiceGroups()[0].querySelectorAll<HTMLButtonElement>('button')[1].click());
+  await act(async () => choiceGroups()[1].querySelectorAll<HTMLButtonElement>('button')[2].click());
+  expect(selected()).toEqual(['Brand remix', 'Tablet']);
+  await act(async () => cloneButton.click());
+  await flush();
+  await act(async () => cloneButton.click());
+  await flush();
+  expect(urlInput().value).toBe(reference);
+  expect(selected()).toEqual(['Brand remix', 'Tablet']);
+  await act(async () => cloneButton.click());
 
   // Pick Style & Theme -> Bento + Dark
   const styleThemeBtn = [...container.querySelectorAll('.om-sa-composer-top-pill')].find(
@@ -7947,7 +8301,9 @@ it('submits HTML Design Website clone with Reference URL, attached template, and
   expect(turnBodies[0]?.hiddenInstructions).toContain('scenario="web-clone"');
   expect(turnBodies[0]?.hiddenInstructions).toContain('Style: Bento');
   expect(turnBodies[0]?.hiddenInstructions).toContain('Theme: Dark');
-  expect(turnBodies[0]?.hiddenInstructions).toContain('https://example.org/pricing');
+  expect(turnBodies[0]?.hiddenInstructions).toContain(reference);
+  expect(turnBodies[0]?.hiddenInstructions).toContain('Rebuild: Brand remix');
+  expect(turnBodies[0]?.hiddenInstructions).toContain('Viewport: Tablet');
   expect(turnBodies[0]?.hiddenInstructions).toContain('opendesign_project_write');
   expect(container.querySelector('.om-sa-user-bubble')?.textContent).toBe('Rebuild pricing comparison section');
 });
@@ -7986,7 +8342,7 @@ it('preserves legacy website/deck/image requested modes, Explore more shortcuts,
       );
     });
     await flushMore();
-    expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe(item.expectedCard);
+    expectDesignLandingModule(item.expectedCard);
   }
 
   // Queued handoff from Design Studio (WebGL template) opens Design Studio WebGL with attachment
@@ -8014,7 +8370,7 @@ it('preserves legacy website/deck/image requested modes, Explore more shortcuts,
   });
   await flushMore();
 
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('WebGL');
+  expectDesignLandingModule('WebGL');
   expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('3D Shader Stage');
   expect(getComposerEditor(container).textContent).toContain('Customize 3D Shader Stage');
 });
@@ -8057,8 +8413,7 @@ it('opens Design Studio Image design from Explore more -> Generate image', async
   await act(async () => imageStarter.click());
   await flushMore();
 
-  expect(container.querySelector('.om-sa-design-deck .om-sa-design-module-card[data-active]')?.textContent?.trim()).toBe('Image design');
-  expect(container.querySelector('.om-sa-composer .om-sa-design-inner-head')?.textContent).toContain('Image design');
+  expectDesignLandingModule('Image design');
   expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All image scenes');
 });
 
@@ -8407,20 +8762,65 @@ it('drives Image SSOT model switching, collapsible advanced parameters, paramete
   const topBar = container.querySelector('.om-sa-design-footer-controls') ?? container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBar.textContent).toContain('Nano Banana 2');
 
-  // Switch model to FLUX Schnell and verify SSOT primary pill adapts to FLUX output count
+  // Switch models and edit their settings without reopening the panel.
+  const controls = topBar.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-pill');
+  expect(controls).toHaveLength(3);
+  const moodTrigger = controls[2];
+  expect(moodTrigger.textContent).toBe('Style & Mood');
+  await act(async () => moodTrigger.click());
+  await flush();
+  const warm = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-style-settings button')]
+    .find(button => button.textContent === 'Warm')!;
+  await act(async () => warm.click());
+  await flush();
+  const agentTitle = container.querySelector('.om-sa-composer-send .om-sa-model-trigger')?.getAttribute('title');
   const modelTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Nano Banana 2')) as HTMLButtonElement;
   await act(async () => modelTrigger.click());
   await flush();
+  const settings = document.querySelector('.om-sa-creation-settings[aria-label="Parameter settings"]')!;
+  expectDesignParameterChoices(settings);
+  expect(settings.querySelector('[role="listbox"] [aria-selected="true"]')).not.toBeNull();
+  const choiceGroup = (label: string) => settings.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`)!;
+  const activeChoices = (label: string) => [...choiceGroup(label).querySelectorAll('[aria-pressed="true"]')]
+    .map(button => button.textContent);
+  for (const name of ['Aspect ratio', 'Resolution', 'Output format', 'Thinking level']) {
+    expect(choiceGroup(name).firstElementChild?.textContent).toBe('Smart');
+    expect(activeChoices(name)).toEqual(['Smart']);
+    expect(choiceGroup(name).textContent).not.toContain('default');
+  }
+  expect(settings.querySelector('.om-sa-param-field-head .om-sa-popover-label + .om-sa-popover-label')).toBeNull();
+  const chooseSetting = async (label: string, group: Element = settings) => {
+    const option = [...group.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(
+      button => button.textContent?.trim().toLowerCase() === label.toLowerCase(),
+    )!;
+    await act(async () => option.click());
+    await flush();
+  };
+  await chooseSetting('16:9');
+  await chooseSetting('2K');
+  expect(modelTrigger.textContent).toContain('16:9 · 2K');
+  await chooseSetting('Smart', choiceGroup('Aspect ratio'));
+  expect(activeChoices('Aspect ratio')).toEqual(['Smart']);
+  expect(activeChoices('Resolution')).toEqual(['2K']);
+  expect(modelTrigger.textContent).not.toContain('16:9');
+  await chooseSetting('16:9');
+  await chooseSetting('Smart', choiceGroup('Resolution'));
+  expect(activeChoices('Aspect ratio')).toEqual(['16:9']);
+  expect(activeChoices('Resolution')).toEqual(['Smart']);
+  expect(modelTrigger.textContent).not.toContain('2K');
   const fluxRow = [...document.querySelectorAll('.om-sa-mode-model-row')].find(el => el.textContent?.includes('FLUX Schnell')) as HTMLButtonElement;
   expect(fluxRow).toBeTruthy();
   await act(async () => fluxRow.click());
   await flushMore();
 
   // Check the FLUX Schnell count bounds, then set PNG and Seed in Advanced parameters.
-  const paramTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('1×')) as HTMLButtonElement;
-  expect(paramTrigger).toBeTruthy();
-  await act(async () => paramTrigger.click());
-  await flush();
+  expect(document.querySelector('.om-sa-creation-settings')).toBe(settings);
+  expect(settings.textContent).not.toContain('Resolution');
+  expect(settings.textContent).not.toContain('Smart');
+  expect(activeChoices('Output format')).toEqual(['jpeg']);
+  expect(modelTrigger.textContent).toContain('FLUX Schnell · 16:9 · x1');
+  expect(moodTrigger.textContent).toBe('Warm');
+  expect(settings.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain('FLUX Schnell');
 
   const outputCount = document.querySelector<HTMLInputElement>('input[type="number"][aria-label="Output count"]');
   expect(outputCount?.min).toBe('1');
@@ -8449,17 +8849,22 @@ it('drives Image SSOT model switching, collapsible advanced parameters, paramete
   });
   await flush();
 
-  // Close Parameters popover & switch back to Nano Banana 2 -> output_format='png' & seed=123 migrate via SSOT standardKey!
-  await act(async () => paramTrigger.click());
-  await flush();
-  const fluxTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('FLUX Schnell')) as HTMLButtonElement;
-  await act(async () => fluxTrigger.click());
-  await flush();
+  // Keep compatible overrides and drop FLUX-only fields.
   const nanoRow = [...document.querySelectorAll('.om-sa-mode-model-row')].find(el => el.textContent?.includes('Nano Banana 2')) as HTMLButtonElement;
   await act(async () => nanoRow.click());
   await flushMore();
 
+  expect(document.querySelector('.om-sa-creation-settings')).toBe(settings);
+  expect(settings.textContent).toContain('Resolution');
+  expect(settings.querySelector('input[aria-label="Output count"]')).toBeNull();
+  expect(modelTrigger.textContent).toContain('16:9');
   expect(topBar.querySelector('.om-sa-param-badge')?.textContent).toBe('+2');
+  expect(activeChoices('Output format')).toEqual(['png']);
+  await chooseSetting('Smart', choiceGroup('Aspect ratio'));
+  expect(activeChoices('Aspect ratio')).toEqual(['Smart']);
+  expect(container.querySelector('.om-sa-composer-send .om-sa-model-trigger')?.getAttribute('title')).toBe(agentTitle);
+  await act(async () => modelTrigger.click());
+  await flush();
 
   await typeInComposer(getComposerEditor(container), 'Studio lighting watch render');
   await flush();
@@ -8467,6 +8872,8 @@ it('drives Image SSOT model switching, collapsible advanced parameters, paramete
   await flushMore();
 
   expect(turnBodies[0]?.hiddenInstructions).toContain('model="atlascloud:google/nano-banana-2/text-to-image"');
+  expect(turnBodies[0]?.hiddenInstructions).toContain('Lighting: Warm');
+  expect(turnBodies[0]?.hiddenInstructions).not.toMatch(/"aspect_ratio"|"resolution"|"smart"/i);
   expect(turnBodies[0]?.hiddenInstructions).toContain('"output_format":"png"');
   expect(turnBodies[0]?.hiddenInstructions).toContain('"seed":123');
 });
@@ -8500,27 +8907,25 @@ it('drives AI Video SSOT engine switch, choice constraints, advanced parameters,
 
   const topBar = container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBar.textContent).toContain('AI Video');
-  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
 
-  // Switch Engine -> Motion graphics and back -> AI Video
+  // Switch the generation method to Motion graphics and back to AI Video.
   const engineTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('AI Video')) as HTMLButtonElement;
   await act(async () => engineTrigger.click());
   await flush();
-  const motionChoice = [...document.querySelectorAll('.om-sa-popover-pill')].find(b => b.textContent?.includes('Motion graphics')) as HTMLButtonElement;
+  const motionChoice = [...document.querySelectorAll('[aria-label="Generation method"] button')].find(b => b.textContent?.includes('Motion graphics')) as HTMLButtonElement;
   await act(async () => motionChoice.click());
   await flushMore();
   expect(topBar.textContent).toContain('Motion graphics');
-  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Motion Video');
+  expect(container.querySelector('.om-sa-mode-hero .om-breadcrumb')).toBeNull();
 
   const motionEngineTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Motion graphics')) as HTMLButtonElement;
   await act(async () => motionEngineTrigger.click());
   await flush();
-  const aiVideoChoice = [...document.querySelectorAll('.om-sa-popover-pill')].find(b => b.textContent?.includes('AI Video')) as HTMLButtonElement;
+  const aiVideoChoice = [...document.querySelectorAll('[aria-label="Generation method"] button')].find(b => b.textContent?.includes('AI Video')) as HTMLButtonElement;
   await act(async () => aiVideoChoice.click());
   await flushMore();
 
   expect(topBar.textContent).toContain('Seedance 2.0');
-  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
   expect(topBar.textContent).toContain('First frame');
 
   // Open Seedance Parameters popover: select 4k resolution (enforces ratio='16:9') + Advanced Bitrate='high'
@@ -9611,6 +10016,159 @@ it('keeps folder paths of a dropped folder, uploads the rest when one file fails
   expect(document.body.textContent).toContain('1 files were not uploaded: levels/huge.bin (Uploaded file exceeds 50 MB limit)');
 });
 
+it('lists omitted filenames when selecting more than 30 files (OPEND-6388)', async () => {
+  clearSuperAgentCache();
+  const uploadAttempts: string[] = [];
+
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url.startsWith('/cloud-api/settings/agents')) {
+      return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
+    }
+    if (url.startsWith(`${SUPER_AGENT_API}/resources`)) return json(sampleResources);
+    if (url === `${SUPER_AGENT_API}/chats`) return json({ conversations: [] });
+    if (url === `${SUPER_AGENT_API}/uploads` && init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      const path = decodeURIComponent(headers.get('X-File-Path') || headers.get('X-File-Name') || '');
+      uploadAttempts.push(path);
+      return json({
+        attachment: { id: `up-${uploadAttempts.length}`, kind: 'file', title: path, subtitle: 'Uploaded file', rootKey: 'upload', filePath: path },
+      });
+    }
+    return json({});
+  }) as any;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])')!;
+  const thirtyOneFiles = Array.from({ length: 31 }, (_, i) =>
+    new File(['{}'], `file-${String(i + 1).padStart(2, '0')}.json`, { type: 'application/json' }),
+  );
+  await act(async () => {
+    Object.defineProperty(fileInput, 'files', { value: thirtyOneFiles, configurable: true });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+  });
+  await flush();
+
+  expect(uploadAttempts.length).toBe(30);
+  expect(document.body.textContent).toContain('A message can carry 30 files; 1 more were not added: file-31.json');
+  const skippedRows = [...container.querySelectorAll('.om-sa-upload-status-item[data-status="skipped"]')];
+  expect(skippedRows.length).toBe(1);
+  expect(skippedRows[0].textContent).toContain('file-31.json');
+  expect(container.querySelectorAll('.om-sa-upload-status-item[data-status="uploaded"]').length).toBe(30);
+});
+
+it('shows all failed items without truncating to 3 and retries failed uploads in place (OPEND-6388)', async () => {
+  clearSuperAgentCache();
+  let shouldFailBatch = true;
+  const uploadAttempts: string[] = [];
+
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url.startsWith('/cloud-api/settings/agents')) {
+      return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
+    }
+    if (url.startsWith(`${SUPER_AGENT_API}/resources`)) return json(sampleResources);
+    if (url === `${SUPER_AGENT_API}/chats`) return json({ conversations: [] });
+    if (url === `${SUPER_AGENT_API}/uploads` && init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      const path = decodeURIComponent(headers.get('X-File-Path') || headers.get('X-File-Name') || '');
+      uploadAttempts.push(path);
+      if (shouldFailBatch && path.startsWith('fail-')) {
+        return json({ error: `Network error for ${path}` }, 500);
+      }
+      return json({
+        attachment: { id: `up-${uploadAttempts.length}`, kind: 'file', title: path, subtitle: 'Uploaded file', rootKey: 'upload', filePath: path },
+      });
+    }
+    return json({});
+  }) as any;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])')!;
+  const mixedFiles = [
+    new File(['{}'], 'ok-1.json', { type: 'application/json' }),
+    new File(['{}'], 'fail-1.json', { type: 'application/json' }),
+    new File(['{}'], 'fail-2.json', { type: 'application/json' }),
+    new File(['{}'], 'fail-3.json', { type: 'application/json' }),
+    new File(['{}'], 'fail-4.json', { type: 'application/json' }),
+    new File(['{}'], 'fail-5.json', { type: 'application/json' }),
+    new File(['{}'], 'ok-2.json', { type: 'application/json' }),
+  ];
+  await act(async () => {
+    Object.defineProperty(fileInput, 'files', { value: mixedFiles, configurable: true });
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+  });
+  await flush();
+
+  expect(document.body.textContent).toContain('5 files were not uploaded:');
+  for (let i = 1; i <= 5; i += 1) {
+    expect(document.body.textContent).toContain(`fail-${i}.json`);
+  }
+  expect(document.body.textContent).not.toContain(', and more');
+  const statusItems = [...container.querySelectorAll('.om-sa-upload-status-item')];
+  expect(statusItems.length).toBe(7);
+  expect(container.querySelectorAll('.om-sa-upload-status-item[data-status="failed"]').length).toBe(5);
+  expect(container.querySelectorAll('.om-sa-upload-status-item[data-status="uploaded"]').length).toBe(2);
+
+  // Clicking "Retry failed" re-uploads ONLY the 5 failed files, attaches them, and clears the status panel once recovered.
+  shouldFailBatch = false;
+  uploadAttempts.length = 0;
+  const retryAllBtn = container.querySelector<HTMLButtonElement>('.om-sa-upload-status-retry')!;
+  expect(retryAllBtn).toBeTruthy();
+  await act(async () => {
+    retryAllBtn.click();
+    await flush();
+  });
+  await flush();
+
+  expect(uploadAttempts).toEqual(['fail-1.json', 'fail-2.json', 'fail-3.json', 'fail-4.json', 'fail-5.json']);
+  expect(container.querySelector('.om-sa-upload-status')).toBeNull();
+  const finalInlineTitles = [...container.querySelectorAll('.om-sa-composer .om-sa-inline-mention')].map(el => el.textContent?.trim());
+  expect(finalInlineTitles).toEqual(['ok-1.json', 'ok-2.json', 'fail-1.json', 'fail-2.json', 'fail-3.json', 'fail-4.json', 'fail-5.json']);
+});
+
 it('renders clickable inline mention chips in UserMessageBubble, previews workspace files in draft mode without creating a chat, and switches referenced conversations', async () => {
   clearSuperAgentCache();
   const REF_CHAT_ID = '88888888-8888-4888-8888-888888888888';
@@ -10151,6 +10709,17 @@ it('keeps Motion graphics inside video creation and separates its templates from
   await act(async () => moreBtn.click());
   await flush();
 
+  // Cinema Video uses the mode control to return to the creation home.
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-starter-card-more')!.click());
+  const cinemaStarter = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-more-item')]
+    .find(option => option.textContent?.trim() === 'Cinema Video')!;
+  await act(async () => cinemaStarter.click());
+  await flushMore();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('media');
+  expect(container.querySelector('.om-sa-mode-breadcrumb')).toBeNull();
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Clear mode"]')!.click());
+  await flushMore();
+
   // Motion graphics remains available through the engine picker in video mode.
   expect(container.querySelector('.om-sa-starter-grid')?.textContent).not.toContain('Motion graphics');
   await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
@@ -10159,13 +10728,19 @@ it('keeps Motion graphics inside video creation and separates its templates from
   await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-bar button')]
     .find(el => el.textContent?.includes('AI Video'))!).click());
   await flush();
-  await act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')]
-    .find(el => el.textContent?.includes('Motion graphics'))!).click());
+  const methodChoices = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Generation method"] button')];
+  expect(methodChoices).toHaveLength(2);
+  expect(methodChoices[0].textContent).toContain('Generate a video clip from your prompt.');
+  expect(methodChoices[0].getAttribute('aria-pressed')).toBe('true');
+  const motionChoice = methodChoices.find(el => el.textContent?.includes('Motion graphics'))!;
+  expect(motionChoice.textContent).toContain('Create an editable animation. Adjust text and timing later.');
+  await act(async () => motionChoice.click());
   await flushMore();
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Motion graphics');
+  expect(container.querySelector('.om-sa-active-mode-pill')).toBeNull();
   expect(container.textContent).toContain('Direct an editable Motion film');
-  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Motion Video');
+  expect(container.querySelector('.om-sa-mode-breadcrumb')).toBeNull();
   const motionTabsText = container.querySelector('.om-sa-showcase-tabs')?.textContent ?? '';
   expect(motionTabsText).toContain('TOP 100 brands');
   expect(motionTabsText).not.toContain('AI Video & Seedance');
@@ -10177,7 +10752,7 @@ it('keeps Motion graphics inside video creation and separates its templates from
   ) as HTMLButtonElement;
   await act(async () => engineTrigger.click());
   await flush();
-  const aiVideoChoice = [...document.querySelectorAll('.om-sa-popover-pill')].find(
+  const aiVideoChoice = [...document.querySelectorAll('[aria-label="Generation method"] button')].find(
     b => b.textContent?.includes('AI Video'),
   ) as HTMLButtonElement;
   expect(aiVideoChoice).toBeTruthy();
@@ -10193,21 +10768,8 @@ it('keeps Motion graphics inside video creation and separates its templates from
   expect(videoTabsText).not.toContain('TOP 100 brands');
   expect(videoTabsText).not.toContain('Motion graphics');
 
-  // 4) The breadcrumb follows the active engine; clearing the active mode still returns home
-  expect(container.querySelector('.om-sa-mode-breadcrumb [aria-current="page"]')?.textContent).toBe('Cinema Video');
-  const clearModeBtn = container.querySelector('button[aria-label="Clear mode"]') as HTMLButtonElement;
-  await act(async () => clearModeBtn.click());
-  await flush();
-  const videoStarter = [...container.querySelectorAll('.om-sa-starter-card')].find(
-    el => el.textContent?.includes('Make a video'),
-  ) as HTMLButtonElement;
-  expect(videoStarter).toBeTruthy();
-  await act(async () => videoStarter.click());
-  await flushMore();
-
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('AI Video');
-  expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).toContain('All video');
-  expect(container.querySelector('.om-sa-showcase-tabs')?.textContent).not.toContain('TOP 100 brands');
+  expect(container.querySelector('.om-sa-mode-breadcrumb')).toBeNull();
+  expect(container.querySelector('.om-sa-active-mode-pill')).toBeNull();
 
   const assetTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tab')].find(
     tab => tab.textContent?.startsWith('Workspace Assets'),
@@ -10383,7 +10945,7 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   });
   expect(document.querySelector('.om-sa-viewer iframe')).toBe(iframe);
 
-  // Incoming om:sa-motion-selection updates the toolbar attach chip label
+  // The embedded editor owns Attach to chat, even when a clip is selected.
   await act(async () => {
     window.dispatchEvent(new MessageEvent('message', {
       origin: window.location.origin,
@@ -10411,14 +10973,8 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   });
   await flush();
 
-  const motionAttachBtn = document.querySelector('.om-sa-motion-attach-btn') as HTMLButtonElement;
-  expect(motionAttachBtn).toBeTruthy();
-  expect(motionAttachBtn.getAttribute('data-has-selection')).toBe('true');
-  expect(motionAttachBtn.textContent).toContain('Title Card · 1.5s');
-
-  // Clicking toolbar attach button sends attach-selection command into iframe
-  await act(async () => motionAttachBtn.click());
-  expect(postedToIframe.some((m: any) => m?.command === 'attach-selection')).toBe(true);
+  expect(document.querySelector('.om-sa-viewer button[aria-label="Attach selection"]')).toBeNull();
+  expect(document.querySelector('.om-sa-viewer-toolbar')?.textContent).not.toContain('Title Card · 1.5s');
 
   // Receiving om:sa-motion-attach adds the selection chip into the composer
   await act(async () => {
@@ -10516,7 +11072,7 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   await act(async () => slidesCard.click());
   await flushMore();
 
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Slide deck');
+  expectDesignLandingModule('Slide deck');
   expect(container.querySelector('.om-sa-showcase-tabs [data-active="true"]')?.textContent).toContain('Slide deck');
   expect(container.textContent).toContain('Series A Pitch Deck');
 
@@ -10553,7 +11109,7 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   await act(async () => docItem.click());
   await flushMore();
 
-  expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Document');
+  expectDesignLandingModule('Document');
   expect(container.querySelector('.om-sa-composer')?.textContent).toContain('A4 Portrait');
   expect(container.querySelector('.om-sa-showcase-tabs [data-active="true"]')?.textContent).toContain('Document');
   expect(container.textContent).toContain('Executive Finance Report');

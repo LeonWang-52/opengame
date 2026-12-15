@@ -230,4 +230,15 @@ describe('Pilot generalized System Prompt (L1 + Cloud L2)', () => {
     assert.match(gameFlowV2, /never run paid image generation solely for the cover/i);
     assert.match(gameFlowV2, /BCP-47 locale objects.*zh-CN.*never include a `"default"` string key/i);
   });
+
+  it('includes pre-flight media checks for reference_images, filename, model, seedream-5.0, and elevenlabs-music-v2 (OPEND-7004)', () => {
+    const l2 = buildCloudHostEnvironment();
+    assert.ok(PILOT_INSTRUCTIONS_VERSION >= 29);
+    assert.match(l2, /Pre-flight media checks/i);
+    assert.match(l2, /<opendesign_turn_attachments>/);
+    assert.match(l2, /\/workspace\/refs\/_attachments/);
+    assert.match(l2, /never `"unknown"`/i);
+    assert.match(l2, /seedream-5\.0/i);
+    assert.match(l2, /elevenlabs-music-v2/i);
+  });
 });

@@ -1,6 +1,6 @@
 export const MODEL_HUB_LATEST_MODELS = {
   'nano-banana-3': 'Nano Banana 3',
-  'happywan': 'Happywan',
+  'happywan': 'HappyWan',
   'seedance-2-5': 'Seedance 2.5',
   'gpt-image-2-6': 'GPT Image 2.0',
   'gemini-4': 'Gemini 4 Neon',

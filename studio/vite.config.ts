@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { build as esbuild } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { resolveDesignSystemFile } from '../packages/design-system/index.js';
+import { isDisplayableCommunityItem, type CommunityFeedItem } from '../shared/game-community-feed.ts';
 import { resolveNodeProductId } from '../shared/product-identity.ts';
 import {
   createSentryVitePlugins,
@@ -22,6 +24,11 @@ const skillPreviewUrls = Object.fromEntries(
 const modelHubPreviewUrls = Object.fromEntries(
   previewAssets.filter(([name]) => name.startsWith('hub-')).map(([name, { lock }]) => [name, lock.url]),
 );
+const bundledCommunityItemIds = (
+  JSON.parse(readFileSync(local('../shared/game-community-feed.json'), 'utf8')) as CommunityFeedItem[]
+)
+  .filter(isDisplayableCommunityItem)
+  .map(item => item.id);
 
 function openmotionBootLoadingPlugin() {
   let bootCss = '';
@@ -90,6 +97,88 @@ function openmotionPreloadMainPlugin() {
   return {
     name: 'openmotion-preload-main',
     apply: 'build' as const,
+    generateBundle(
+      this: { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => void },
+      _options: unknown,
+      bundle: Record<string, BundleEntry>,
+    ) {
+      const entries = Object.values(bundle);
+      const findChunk = (chunkName: string, suffix: string) =>
+        entries.find(
+          entry =>
+            entry.type === 'chunk'
+            && (entry.facadeModuleId?.replace(/\\/g, '/').endsWith(suffix) || entry.name === chunkName),
+        );
+      const findAsset = (prefix: string, ext: string) =>
+        entries.find(
+          entry =>
+            entry.type === 'asset'
+            && entry.fileName.startsWith(`editor-assets/${prefix}-`)
+            && entry.fileName.endsWith(ext),
+        )?.fileName;
+
+      const mainChunk = findChunk('main', '/studio/src/main.tsx');
+      const mainPreloadedJs = new Set<string>([
+        ...(mainChunk ? [mainChunk.fileName, ...(mainChunk.imports ?? [])] : []),
+      ]);
+      const mainPreloadedCss = new Set<string>([
+        ...(mainChunk?.viteMetadata?.importedCss ?? []),
+        ...((mainChunk?.imports ?? []).flatMap(file => [...(bundle[file]?.viteMetadata?.importedCss ?? [])])),
+      ]);
+
+      const buildRouteSpec = (
+        chunkSpecs: Array<[string, string]>,
+        imageAssets: Array<string | undefined>,
+      ) => {
+        const modules = new Set<string>();
+        const styles = new Set<string>();
+        for (const [chunkName, suffix] of chunkSpecs) {
+          const chunk = findChunk(chunkName, suffix);
+          if (!chunk) continue;
+          if (!mainPreloadedJs.has(chunk.fileName)) modules.add(`/${chunk.fileName}`);
+          for (const cssFile of chunk.viteMetadata?.importedCss ?? []) {
+            if (!mainPreloadedCss.has(cssFile)) styles.add(`/${cssFile}`);
+          }
+        }
+        const images = imageAssets.filter((file): file is string => Boolean(file)).map(file => `/${file}`);
+        return {
+          images: [...new Set(images)].sort(),
+          modules: [...modules].sort(),
+          styles: [...styles].sort(),
+        };
+      };
+
+      const manifest = {
+        explore: buildRouteSpec(
+          [
+            ['ExploreStudios', '/studio/src/motion/ExploreStudios.tsx'],
+            ['HomeTopNav', '/studio/src/motion/HomeTopNav.tsx'],
+            ['HomeLanding', '/studio/src/motion/HomeLanding.tsx'],
+          ],
+          [findAsset('yearend-arcade-pov-violet', '.webp')],
+        ),
+        design: buildRouteSpec(
+          [
+            ['DesignScenePage', '/studio/src/design/scenes/DesignScenePage.tsx'],
+            ['HomeTopNav', '/studio/src/motion/HomeTopNav.tsx'],
+          ],
+          [findAsset('studio-glass-sculpture', '.avif')],
+        ),
+        game: buildRouteSpec(
+          [
+            ['SuperAgentWorkspace', '/studio/src/super-agent/SuperAgentWorkspace.tsx'],
+            ['HomeTopNav', '/studio/src/motion/HomeTopNav.tsx'],
+          ],
+          [],
+        ),
+      };
+
+      this.emitFile({
+        type: 'asset',
+        fileName: 'route-preloads.json',
+        source: `${JSON.stringify(manifest, null, 2)}\n`,
+      });
+    },
     transformIndexHtml: {
       order: 'post' as const,
       handler(html: string, ctx: { bundle?: Record<string, BundleEntry> }) {
@@ -198,11 +287,11 @@ export default defineConfig({
     __STUDIO_VERSION__: JSON.stringify('0.9.7'),
     __STUDIO_PREVIEW_URLS__: JSON.stringify(skillPreviewUrls),
     __MODEL_HUB_PREVIEW_URLS__: JSON.stringify(modelHubPreviewUrls),
+    __GAME_COMMUNITY_ITEM_IDS__: JSON.stringify(bundledCommunityItemIds),
     __OM_BUILD_PRODUCT__: JSON.stringify(resolveNodeProductId()),
     ...(!process.env.VITEST ? { 'import.meta.env.VITE_HYPERFRAMES_NO_TELEMETRY': JSON.stringify('1') } : {}),
   },
   resolve: { alias: [
-    { find: 'open-design-ui', replacement: local('../packages/open-design-ui') },
     { find: /^@openmotion\/observability\/(.+)$/, replacement: local('../packages/observability/$1.ts') },
     { find: '@openmotion/observability', replacement: local('../packages/observability/index.ts') },
     { find: 'canvas', replacement: local('./src/shims/canvasBrowserStub.js') },

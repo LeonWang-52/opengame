@@ -1,5 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
+import type { MotionPresetOptions } from './ModeComposerControls';
 
 export type MotionSceneId = 'launch' | 'explainer' | 'logo' | 'promo' | 'typography' | 'social';
 
@@ -7,16 +8,17 @@ export interface MotionSceneItem {
   id: MotionSceneId;
   label: string;
   prompt: string;
+  motionOptions?: MotionPresetOptions;
 }
 
 /** Common motion jobs carried directly into `/agent?mode=motion` so picking a scene prefills in-place. */
 export const MOTION_SCENES: readonly MotionSceneItem[] = [
-  { id: 'launch', label: 'Product launch', prompt: 'A 15-second launch video for my product' },
-  { id: 'explainer', label: 'Explainer', prompt: 'Turn these 3 product features into a 20-second explainer' },
+  { id: 'launch', label: 'Product launch', prompt: 'A 15-second launch video for my product', motionOptions: { motionDuration: '15s' } },
+  { id: 'explainer', label: 'Explainer', prompt: 'Turn these 3 product features into a 20-second explainer', motionOptions: { motionDuration: '20s' } },
   { id: 'logo', label: 'Logo animation', prompt: 'Animate my logo with a liquid-glass reveal' },
   { id: 'promo', label: 'Sale promo', prompt: 'A countdown video for our seasonal sale' },
   { id: 'typography', label: 'Kinetic type', prompt: 'Kinetic typography for my podcast quote' },
-  { id: 'social', label: 'Vertical short', prompt: 'A 9:16 vertical short announcing our new feature' },
+  { id: 'social', label: 'Vertical short', prompt: 'A 9:16 vertical short announcing our new feature', motionOptions: { motionAspect: '9:16' } },
 ];
 
 const SCENE_INK_SOFT = 'color-mix(in srgb, var(--motion-strong) 34%, transparent)';

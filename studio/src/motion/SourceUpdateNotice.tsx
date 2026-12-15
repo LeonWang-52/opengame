@@ -108,9 +108,11 @@ function copyTextFallback(text: string): boolean {
 
 export function SourceUpdateNotice({
   anchor,
+  hidden,
   onNotify,
 }: {
   anchor?: HTMLElement | null;
+  hidden?: boolean;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
 }) {
   const { t } = useI18n();
@@ -324,7 +326,7 @@ export function SourceUpdateNotice({
     onNotify?.(t('Copied update command: {command}', { command: SOURCE_UPDATE_COMMAND }), 'info');
   }, [onNotify, t]);
 
-  if (desktopApp || !hasPendingSourceUpdate(status)) return null;
+  if (hidden || desktopApp || !hasPendingSourceUpdate(status)) return null;
 
   const updateToken = status.restartRequired
     ? `restart:${status.currentCommit || 'applied'}`

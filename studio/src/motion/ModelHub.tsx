@@ -1,3 +1,4 @@
+import { aspectRatioLabel } from './showcaseAspectRatio';
 import { NB3_LITE_MODEL, signupGrantState } from '../../../shared/signup-grant';
 import '../../../packages/design-system/studio/discovery.css';
 import './sceneDiscovery.css';
@@ -83,16 +84,6 @@ function packMasonryColumns(items: HubShowcaseCase[], columnCount: number): HubS
     heights[target] += 1 / Math.max(0.5, item.aspectRatio || 16 / 9) + 0.06;
   }
   return columns;
-}
-
-function aspectRatioLabel(ratio: number): string {
-  if (ratio <= 0.62) return '9:16';
-  if (ratio <= 0.85) return '3:4';
-  if (ratio <= 1.12) return '1:1';
-  if (ratio <= 1.29) return '5:4';
-  if (ratio <= 1.42) return '4:3';
-  if (ratio <= 1.6) return '3:2';
-  return '16:9';
 }
 
 function ShowcaseHoverVideo({ src, poster }: { src: string; poster: string }) {

@@ -19,11 +19,34 @@ export const subscribeStudioSaves = (listener: () => void) => {
   return () => { listeners.delete(listener); };
 };
 export const getStudioSaveSnapshot = (projectId: string | null) => projects.get(projectId ?? '')?.snapshot ?? EMPTY;
+// Persist only a resume pointer. The workspace catalog supplies the title and
+// determines whether the project still exists and is available to this user.
+const LAST_SAVE_KEY = 'openmotion.last-studio-save.v1';
+type LastSave = { projectId: string; savedAt: number };
+let memorySave: LastSave | undefined;
+function readLastSave(): LastSave | undefined {
+  try {
+    const value: LastSave | null = JSON.parse(localStorage.getItem(LAST_SAVE_KEY) ?? 'null');
+    if (typeof value?.projectId === 'string' && Number.isFinite(value.savedAt) && value.savedAt >= (memorySave?.savedAt ?? 0)) {
+      return value;
+    }
+  } catch { /* Storage may be unavailable. */ }
+  return memorySave;
+}
+export function getLastSavedStudioProjectId() {
+  return readLastSave()?.projectId ?? null;
+}
+
 function update(projectId: string, change: (state: { snapshot: StudioSaveSnapshot; failures: Set<string> }) => void) {
   const state = projects.get(projectId) ?? { snapshot: EMPTY, failures: new Set<string>() };
   const before = state.snapshot;
   change(state);
   projects.set(projectId, state);
+  const { savedAt } = state.snapshot;
+  if (savedAt && savedAt !== before.savedAt && savedAt >= (readLastSave()?.savedAt ?? 0)) {
+    memorySave = { projectId, savedAt };
+    try { localStorage.setItem(LAST_SAVE_KEY, JSON.stringify(memorySave)); } catch { /* Keep the in-memory pointer. */ }
+  }
   if (before !== state.snapshot) for (const listener of listeners) listener();
 }
 export function observeStudioSavedAt(projectId: string, savedAt: number) {

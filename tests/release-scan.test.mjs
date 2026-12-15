@@ -8,7 +8,12 @@ import { candidateFixture } from './release-fixture.mjs';
 import { runFile, sha256, writeJSON } from '../scripts/runtime-assets.mjs';
 
 test('privacy rules reject internal URLs, employee paths and private files without printing their values', () => {
-  for (const name of ['.env', 'nested/.env.production', '.npmrc', 'outputs/log.json', 'research/info.md', 'server.key']) assert(privacyFindings(name, '').length);
+  for (const name of ['.env', 'nested/.env.production', '.npmrc', 'nested/.npmrc', 'outputs/log.json', 'research/info.md', 'server.key']) assert(privacyFindings(name, '').length);
+  const approvedRootNpmrc = '@powerformer-internal:registry=https://' + 'npm.' + 'powerformer.net/\n';
+  assert.deepEqual(privacyFindings('.npmrc', approvedRootNpmrc, 'source'), []);
+  assert(privacyFindings('.npmrc', approvedRootNpmrc + '//npm.example/:_authToken=secret\n', 'source').length);
+  assert(privacyFindings('nested/.npmrc', approvedRootNpmrc, 'source').length);
+  assert(privacyFindings('.npmrc', approvedRootNpmrc, 'package').length);
   assert.equal(privacyFindings('.env.example', 'DUMMY=example').length, 0);
   assert(privacyFindings('.env.example', '', 'package').length);
   const url = 'https://' + 'workspace.' + 'feishu.cn/wiki/private';

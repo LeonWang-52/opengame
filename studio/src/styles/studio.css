@@ -1,12 +1,13 @@
 @import "tailwindcss" source(none);
 @import "../../../packages/design-system/tailwind.css";
+@import "open-design-ui/tokens.css";
 @import "./shellPrimitives.css";
 
 /* Explicit sources: Studio TypeScript, shared controls and the shell HTML. Automatic
  * detection would walk up to the repo root and scan `data/projects`, gitignored user content. */
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.test.{ts,tsx}";
-@source "../../../packages/open-design-ui/*.tsx";
+@source "../../../node_modules/open-design-ui/dist/chunks/*.js";
 @source "../../index.html";
 
 /* Tailwind v4 preflight no longer gives enabled buttons a pointer cursor. */

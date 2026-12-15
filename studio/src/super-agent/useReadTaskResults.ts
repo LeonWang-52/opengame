@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { summarizeSuperAgentChat, type SuperAgentChat, type SuperAgentChatSummary } from '../../../shared/super-agent';
 
-const STORAGE_PREFIX = 'motion.super-agent.read-result.';
+import { READ_TASK_RESULT_PREFIX as STORAGE_PREFIX } from '../motion/privateAccountStorage';
+import { getPrivateStorageEpoch, getPrivateSwrIdentity, isCurrentPrivateStorageEpoch, subscribePrivateStorageInvalidation } from '../motion/swrCache';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
 type ResultVersion = Pick<SuperAgentChatSummary, 'state' | 'messageCount' | 'lastTurnId' | 'updatedAt'>;
 
@@ -41,8 +43,21 @@ function restoreReadResults(): Map<string, ResultVersion> {
 export function useReadTaskResults(viewedChat: SuperAgentChat | null): (item: SuperAgentChatSummary) => boolean {
   const [readResults, setReadResults] = useState(restoreReadResults);
   const [visible, setVisible] = useState(() => !document.hidden);
+  const currentChat = useRef(viewedChat?.id);
+  currentChat.current = viewedChat?.id;
+  const blockedChat = useRef<string | undefined>(undefined);
+  const resultsRef = useRef(readResults);
+  resultsRef.current = readResults;
+  const epoch = getPrivateStorageEpoch();
+  if (blockedChat.current !== currentChat.current) blockedChat.current = undefined;
 
   useEffect(() => {
+    const unsubscribe = subscribePrivateStorageInvalidation(() => {
+      // Until the owner-dependent view supplies a different chat, it may still
+      // contain the old account's result (including in another open tab).
+      blockedChat.current = currentChat.current;
+      setReadResults(new Map());
+    });
     const updateVisibility = () => setVisible(!document.hidden);
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea !== localStorage) return;
@@ -52,7 +67,10 @@ export function useReadTaskResults(viewedChat: SuperAgentChat | null): (item: Su
       }
       if (!event.key.startsWith(STORAGE_PREFIX)) return;
       const id = event.key.slice(STORAGE_PREFIX.length);
-      const result = parseResult(event.newValue);
+      if (!isCurrentPrivateStorageEpoch(getPrivateStorageEpoch())) return;
+      // A queued storage event may describe a value already removed by sign-out.
+      let result: ResultVersion | undefined;
+      try { result = parseResult(localStorage.getItem(event.key)); } catch { return; }
       setReadResults(previous => {
         const known = previous.get(id);
         if (result && known && known.updatedAt > result.updatedAt) return previous;
@@ -65,6 +83,7 @@ export function useReadTaskResults(viewedChat: SuperAgentChat | null): (item: Su
     document.addEventListener('visibilitychange', updateVisibility);
     window.addEventListener('storage', onStorage);
     return () => {
+      unsubscribe();
       document.removeEventListener('visibilitychange', updateVisibility);
       window.removeEventListener('storage', onStorage);
     };
@@ -77,9 +96,10 @@ export function useReadTaskResults(viewedChat: SuperAgentChat | null): (item: Su
   }, [visible, viewedChat]);
 
   useEffect(() => {
-    if (!viewedResult) return;
+    if (!viewedResult || blockedChat.current === viewedResult.id || !isCurrentPrivateStorageEpoch(epoch)) return;
+    if (getCachedCloudDisklessMode() && !getPrivateSwrIdentity()) return;
     const { id, state, messageCount, lastTurnId, updatedAt } = viewedResult;
-    const known = readResults.get(id);
+    const known = resultsRef.current.get(id);
     if (sameResult(known, viewedResult) || (known && known.updatedAt > updatedAt)) return;
 
     let version: ResultVersion = { state, messageCount, lastTurnId, updatedAt };
@@ -93,9 +113,9 @@ export function useReadTaskResults(viewedChat: SuperAgentChat | null): (item: Su
       }
     } catch { /* Keep the read marker for this session. */ }
     setReadResults(previous => new Map(previous).set(id, version));
-  }, [readResults, viewedResult]);
+  }, [epoch, viewedResult]);
 
   return item => hasResult(item) && (
-    (viewedResult?.id === item.id && sameResult(viewedResult, item)) || sameResult(readResults.get(item.id), item)
+    (blockedChat.current !== item.id && viewedResult?.id === item.id && sameResult(viewedResult, item)) || sameResult(readResults.get(item.id), item)
   );
 }

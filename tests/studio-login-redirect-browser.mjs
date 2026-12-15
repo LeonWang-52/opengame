@@ -132,7 +132,7 @@ async function assertLoading(cdp, selector, phase) {
   await assertNotBlank(cdp, phase);
 }
 
-test('Home and Game Studio use one full-page sign-in round trip and restore the draft without sending', { timeout: 120_000 }, async () => {
+test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns both tabs to the guest landing', { timeout: 120_000 }, async () => {
   const html = await readFile(new URL('index.html', build), 'utf8');
   const browser = await chromium.launch({ executablePath: process.env.HYPERFRAMES_BROWSER_PATH || (process.platform === 'darwin'
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome'), headless: true });
@@ -159,7 +159,7 @@ test('Home and Game Studio use one full-page sign-in round trip and restore the 
           };
           const json = (value, status = 200) => send(JSON.stringify(value), 'application/json', status);
           const redirect = location => { res.writeHead(302, { location }); res.end(); };
-          if (pathname === '/explore' || pathname === '/studios/game' || pathname === '/') {
+          if (pathname === '/explore' || pathname === '/studios/game' || pathname === '/settings/account' || pathname === '/') {
             return send(html.replace('</head>',
               '<script>window.__OM_SOURCE_PRODUCT__="opengame"</script><meta name="openmotion-runtime" content="cloud-diskless"><meta name="openmotion-auth" content="' + (signedIn ? 'session' : 'guest') + '" data-one-tap="0"><meta name="cloud-features" content="gameStudio"></head>'), 'text/html');
           }
@@ -187,6 +187,10 @@ test('Home and Game Studio use one full-page sign-in round trip and restore the 
           if (pathname === '/auth/callback') {
             signedIn = true;
             return redirect(origin + returnTo);
+          }
+          if (pathname === '/auth/logout' && req.method === 'POST') {
+            signedIn = false;
+            return json({ ok: true });
           }
           if (pathname === '/auth/session') return json({ authenticated: signedIn });
           if (pathname.includes('/template-catalog')) return json({ items: [], total: 0, next: null, catalogVersion: 'test' });
@@ -265,6 +269,28 @@ test('Home and Game Studio use one full-page sign-in round trip and restore the 
         assert.equal(fullNavigations, 2, 'one committed document in each direction');
         assert.ok(mainNavigations <= 3, 'no additional navigation except initial router history bookkeeping');
         assert.equal(writes.length, 0, 'authentication is not permission to send a generation');
+        if (home) {
+          await page.goto(origin + '/settings/account');
+          const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+          await signOut.waitFor();
+          const otherTab = await context.newPage();
+          await otherTab.goto(origin + '/settings/account');
+          await otherTab.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+          await page.evaluate(() => {
+            localStorage.setItem('motion.super-agent.read-result.fixture-chat', '{}');
+            localStorage.setItem('om:multipart:v1:fixture-project:asset', '{}');
+          });
+          const loggedOut = Promise.all([page, otherTab].map(tab => tab.waitForURL(origin + '/', { waitUntil: 'commit' })));
+          const logoutResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/auth/logout');
+          await signOut.click();
+          assert.equal((await logoutResponse).status(), 200);
+          await loggedOut;
+          assert.equal(await page.evaluate(() => localStorage.getItem('motion.super-agent.read-result.fixture-chat')), null);
+          assert.equal(await page.evaluate(() => localStorage.getItem('om:multipart:v1:fixture-project:asset')), null);
+          assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hf-studio-ui-preferences')).theme), theme);
+          assert.equal(await otherTab.evaluate(() => localStorage.getItem('motion.super-agent.read-result.fixture-chat')), null);
+          await otherTab.close();
+        }
       } finally {
         loginResponse.resolve();
         returnAssets.resolve();

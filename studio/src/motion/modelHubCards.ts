@@ -34,8 +34,8 @@ export const modelHubCards: readonly ModelHubCardMeta[] = [
   {
     id: 'happywan',
     kind: 'showcase',
-    title: 'Happywan',
-    latestModel: 'Happywan',
+    title: 'HappyWan',
+    latestModel: 'HappyWan',
     vendor: 'Alibaba',
     poster: happywanHeroPoster,
   },

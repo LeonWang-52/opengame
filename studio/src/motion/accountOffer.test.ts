@@ -100,3 +100,25 @@ it('uses the bound handoff for hosted model-catalog upgrades and preserves local
     setHostedSubscriptionAccount(null);
   }
 });
+
+it('binds hosted credit recharge handoff to the signed-in account and active workspace (OPEND-6830)', () => {
+  const account = {
+    state: 'signed-in' as const,
+    authMode: 'oidc' as const,
+    appUserId: 'usr_recharge',
+    activeWorkspace: { externalWorkspaceId: 'ws_qa_6304' },
+  };
+  const recharge = new URL(
+    buildCloudSubscriptionUrl(
+      { hookId: 'balance_gate_topup', entryId: '11111111-2222-4333-8444-555555555555' },
+      account,
+      { requireAuth: true, billing: 'recharge' },
+    ),
+  );
+  expect(recharge.pathname).toBe('/auth/upgrade-handoff');
+  expect(recharge.searchParams.get('targetPath')).toBe('/dashboard');
+  expect(recharge.searchParams.get('billing')).toBe('recharge');
+  expect(recharge.searchParams.get('requireAuth')).toBe('1');
+  expect(recharge.searchParams.get('expectedAppUserId')).toBe('usr_recharge');
+  expect(recharge.searchParams.get('expectedExternalWorkspaceId')).toBe('ws_qa_6304');
+});

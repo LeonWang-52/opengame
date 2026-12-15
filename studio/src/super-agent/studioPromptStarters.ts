@@ -1,4 +1,5 @@
 import type { SuperAgentDesignModuleId } from '../../../shared/super-agent';
+import type { MotionPresetOptions } from './ModeComposerControls';
 import gameRacingArt from '../motion/game/art/genre-home-racing.webp';
 import gameShooterArt from '../motion/game/art/genre-home-shooter.webp';
 import gameCasualArt from '../motion/game/art/genre-home-casual.webp';
@@ -36,6 +37,7 @@ export interface StudioPromptStarter {
   hint: string;
   prompt: string;
   coverUrl: string;
+  motionOptions?: MotionPresetOptions;
   /** Optional built-in playable game template id attached for instant project remixing. */
   gameTemplateId?: string;
   /** Optional built-in Motion Studio template id attached for instant project scaffolding. */
@@ -47,6 +49,7 @@ export interface StudioPromptStarter {
 interface LocalizedFeaturedCard {
   id: string;
   coverUrl: string;
+  motionOptions?: MotionPresetOptions;
   gameTemplateId?: string;
   motionTemplateId?: string;
   designTemplate?: { id: string; scenario: SuperAgentDesignModuleId };
@@ -191,6 +194,7 @@ const FEATURED_CARDS: Record<PromptStarterStudio, readonly LocalizedFeaturedCard
   motion: [
     {
       id: 'motion-featured-launch',
+      motionOptions: { motionDuration: '15s' },
       coverUrl: seedanceHeroArt,
       en: {
         label: 'Launch film',
@@ -205,6 +209,7 @@ const FEATURED_CARDS: Record<PromptStarterStudio, readonly LocalizedFeaturedCard
     },
     {
       id: 'motion-featured-3d-planet',
+      motionOptions: { motionDuration: '8s' },
       coverUrl: magi2PlanetArt,
       en: {
         label: '3D intro',
@@ -219,6 +224,7 @@ const FEATURED_CARDS: Record<PromptStarterStudio, readonly LocalizedFeaturedCard
     },
     {
       id: 'motion-featured-reel',
+      motionOptions: { motionAspect: '9:16', motionDuration: '12s' },
       coverUrl: saVideoArt,
       en: {
         label: 'Social promo',
@@ -233,6 +239,7 @@ const FEATURED_CARDS: Record<PromptStarterStudio, readonly LocalizedFeaturedCard
     },
     {
       id: 'motion-featured-metrics',
+      motionOptions: { motionDuration: '12s' },
       coverUrl: bfHeroArt,
       en: {
         label: 'Data story',
@@ -837,6 +844,7 @@ export function getStudioPromptStarters(
     coverUrl: item.coverUrl,
     ...(item.gameTemplateId ? { gameTemplateId: item.gameTemplateId } : {}),
     ...(item.motionTemplateId ? { motionTemplateId: item.motionTemplateId } : {}),
+    ...(item.motionOptions ? { motionOptions: item.motionOptions } : {}),
     ...(item.designTemplate ? { designTemplate: item.designTemplate } : {}),
     label: isZh ? item.zh.label : item.en.label,
     hint: isZh ? item.zh.hint : item.en.hint,

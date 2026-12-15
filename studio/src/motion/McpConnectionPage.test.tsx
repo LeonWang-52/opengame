@@ -173,8 +173,10 @@ it.each(['zh-CN', 'en', 'ja'] as const)('links the FAQ and footer to the README 
   await mount(locale);
   const readme = locale === 'zh-CN' ? chineseReadme : englishReadme;
   const channel = 'Discord';
-  for (const selector of ['.om-mcp-contact', '.om-mcp-footer-intro']) {
-    const link = Array.from(document.querySelectorAll<HTMLAnchorElement>(`${selector} a`)).find(item => item.textContent?.includes(channel));
+  for (const selector of ['.om-mcp-contact', 'footer.om-capability-index']) {
+    const link = Array.from(document.querySelectorAll<HTMLAnchorElement>(`${selector} a`)).find(
+      item => item.textContent?.includes(channel) || item.getAttribute('aria-label') === channel,
+    );
     expect(link).toBeDefined();
     expect(readme).toContain(`href="${link!.href}"`);
     expect(link!.target).toBe('_blank');
@@ -285,7 +287,7 @@ it('preserves cloud connection, manual download and project-file guidance on the
     await act(async () => card.querySelector('button')!.click());
     expect(copy.mock.calls[0][0]).toContain('openmotion_get_project({"projectId":"project","file":{"path":"index.html","mode":"sync"');
     await act(async () => tab('Costs & local permissions').click());
-    await act(async () => button('Model gateway').click());
+    await act(async () => button('Model settings').click());
     expect(openProviders).toHaveBeenCalledOnce();
     await act(async () => tab('More troubleshooting Q&A').click());
     expect(document.querySelector('.om-mcp-dev-faq-list')?.textContent).not.toMatch(/open.source/i);

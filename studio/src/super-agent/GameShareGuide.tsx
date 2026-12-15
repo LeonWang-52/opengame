@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import type { GameCard } from '../../../shared/game-contract';
 import { sanitizeV2EntityId } from '../../../tracking/v2/contract.ts';
 import { useI18n } from '../i18n/I18n';
+import { getPrivateStorageEpoch, isCurrentPrivateStorageEpoch, subscribePrivateStorageInvalidation } from '../motion/swrCache';
 import { RemixIcon } from '../icons/RemixIcons';
 import guideHandUrl from '../motion/game/art/guide-hand.webp';
 import { reportGameClick } from '../motion/game/gameTracking';
@@ -23,6 +24,7 @@ const MAX_REMEMBERED = 200;
 export const SHARE_GUIDE_ROTATE_MS = 4000;
 
 let memorySeen: string[] | null = null;
+subscribePrivateStorageInvalidation(() => { memorySeen = null; });
 const forwardedShareClicks = new WeakSet<HTMLButtonElement>();
 
 /** Opens the share control from a remix action that already reported its click. */
@@ -119,7 +121,9 @@ export function GameShareGuide({ gameId, eligible, children }: {
   useEffect(() => {
     if (!eligible || !gameId || shownRef.current === gameId) return;
     const target = targetRef.current;
+    const storageEpoch = getPrivateStorageEpoch();
     const tryShow = () => {
+      if (!isCurrentPrivateStorageEpoch(storageEpoch)) return false;
       const rect = target?.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0 || document.visibilityState === 'hidden') return false;
       shownRef.current = gameId;

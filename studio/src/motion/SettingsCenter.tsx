@@ -91,7 +91,7 @@ function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openPr
   return (
     <div className="om-settings-page">
       <h1 className="om-title">{t('Default models')}</h1>
-      <p className="om-muted">{t('Choose the workspace default model for each media capability on the OpenDesign Model Gateway.')}</p>
+      <p className="om-muted">{t('Choose the workspace default model for each media capability.')}</p>
       {signedOut ? <ModelSettingsSignInGuide openAccount={openSignIn} /> : directory.error ? <SettingsError retry={directory.refresh} /> : !directory.data ? <SettingsLoading /> : (
         <>
           {!hasModels && (
@@ -133,7 +133,7 @@ function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openPr
                     );
                     openProviders();
                   }}>
-                    {t('Model gateway')}
+                    {t('Model settings')}
                   </Button>
                 )}
               </div>
@@ -168,7 +168,7 @@ function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openPr
 function DefaultModels({ openProviders }: { openProviders?: () => void }) {
   const { t, locale } = useI18n(), directory = useProviderDirectory();
   const modelProvidersEnabled = useCloudFeatureEnabled('modelProviders');
-  return <div className="om-settings-page"><h1 className="om-title">{t('Default Agent & models')}</h1><p className="om-muted">{t(modelProvidersEnabled ? 'Choose a provider and model for each capability. Account models and BYOK work together.' : 'Choose the workspace default model for each media capability on the OpenDesign Model Gateway.')}</p><DefaultAgentCard />
+  return <div className="om-settings-page"><h1 className="om-title">{t('Default Agent & models')}</h1><p className="om-muted">{t(modelProvidersEnabled ? 'Choose a provider and model for each capability. Account models and BYOK work together.' : 'Choose the workspace default model for each media capability.')}</p><DefaultAgentCard />
     {directory.error ? <SettingsError retry={directory.refresh} /> : !directory.data ? <SettingsLoading /> : <div className="om-card">{modelKinds.map(kind => {
       const model = directory.data?.models.find(model => model.id === directory.data?.defaults[kind]);
       const provider = directory.data?.providers.find(provider => provider.id === model?.provider);

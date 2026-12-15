@@ -608,6 +608,7 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
     new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
   const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+  const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
   try {
     const page = await open({
       state: 'signed-in',
@@ -615,6 +616,9 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
       plan: 'plus',
     }, 'en', 'account');
     hooks.request.mockClear();
+    localStorage.setItem('motion.super-agent.read-result.chat-a', '{}');
+    localStorage.setItem('motion.super-agent.read-result.chat-b', '{}');
+    localStorage.setItem('motion.studio.locale', 'en');
 
     await act(async () => {
       button(page, 'Sign out')!.click();
@@ -629,6 +633,10 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
     expect(hooks.request).not.toHaveBeenCalledWith('settings/account/logout', expect.anything(), expect.anything());
     expect(document.body.textContent).not.toContain('Action not completed');
     expect(document.body.textContent).not.toContain('Could not sign out');
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/');
+    expect(localStorage.getItem('motion.super-agent.read-result.chat-a')).toBeNull();
+    expect(localStorage.getItem('motion.super-agent.read-result.chat-b')).toBeNull();
+    expect(localStorage.getItem('motion.studio.locale')).toBe('en');
     expect(page.textContent).toContain('Sign in now');
     expect(vi.mocked(notifyProvidersChanged)).toHaveBeenCalled();
     await act(async () => button(page, 'Sign in now')!.click());
@@ -637,6 +645,7 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
     expect(login.searchParams.get('prompt')).toBe('login');
 
     // Failed /auth/logout surfaces the localized sign-out error instead of silently succeeding.
+    replace.mockClear();
     resetAccountSummaryCacheForTest();
     act(() => root?.unmount()); document.body.innerHTML = '';
     fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'failed' }), { status: 500 }));
@@ -645,14 +654,20 @@ it('signs out via /auth/logout in cloud mode on /settings/account without callin
       user: { name: 'Ada', email: 'ada@example.test' },
       plan: 'plus',
     }, 'zh-CN', 'account');
+    localStorage.setItem('motion.super-agent.read-result.retry-chat', '{}');
     await act(async () => {
       button(retryPage, '退出登录')!.click();
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(replace).not.toHaveBeenCalled();
+    expect(localStorage.getItem('motion.super-agent.read-result.retry-chat')).toBe('{}');
     expect(document.body.textContent).toContain('无法退出登录');
     expect(retryPage.textContent).toContain('退出登录');
   } finally {
+    replace.mockRestore();
+    localStorage.removeItem('motion.super-agent.read-result.retry-chat');
+    localStorage.removeItem('motion.studio.locale');
     assign.mockRestore();
     fetchSpy.mockRestore();
     resetOdSilentSignInAfterSignIn();

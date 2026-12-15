@@ -24,16 +24,84 @@ const EXTRA_STARTERS: {
   { key: 'document', id: 'design', designModule: 'document', tone: 'image', icon: 'file-text-line', title: 'Document' },
   { key: 'image', id: 'design', designModule: 'image', tone: 'image', icon: 'image-line', title: 'Generate image' },
   { key: 'website', id: 'design', designModule: 'prototype', tone: 'image', icon: 'layout-line', title: 'Build a website' },
+  { key: 'media', id: 'media', tone: 'video', icon: 'clapperboard-line', title: 'Cinema Video' },
   { key: 'audio', id: 'audio', tone: 'audio', icon: 'music-2-line', title: 'Create audio' },
   { key: 'coding', id: 'coding', tone: 'coding', icon: 'code-s-slash-line', title: 'Coding' },
 ];
 
-function TileContent({ icon, title, description }: { icon: string; title: string; description: string }) {
+type TilePreviewKind = 'design' | 'video' | 'slides' | 'more';
+
+function TilePreview({ kind }: { kind: TilePreviewKind }) {
+  if (kind === 'design') {
+    return (
+      <span className="om-sa-tile-preview" data-tile-preview="design" aria-hidden="true">
+        <span className="om-sa-tp-frame">
+          <span className="om-sa-tp-chrome"><i /><i /><i /></span>
+          <span className="om-sa-tp-design-body">
+            <span className="om-sa-tp-design-canvas" />
+            <span className="om-sa-tp-design-aside">
+              <span className="om-sa-tp-bar" />
+              <span className="om-sa-tp-bar is-short" />
+              <span className="om-sa-tp-swatches"><i /><i /><i /></span>
+            </span>
+          </span>
+        </span>
+      </span>
+    );
+  }
+  if (kind === 'video') {
+    return (
+      <span className="om-sa-tile-preview" data-tile-preview="video" aria-hidden="true">
+        <span className="om-sa-tp-video-stage">
+          <span className="om-sa-tp-play"><RemixIcon name="play-fill" size={11} /></span>
+        </span>
+        <span className="om-sa-tp-timeline">
+          <span className="om-sa-tp-track"><span className="om-sa-tp-clip" /></span>
+          <span className="om-sa-tp-playhead" />
+        </span>
+      </span>
+    );
+  }
+  if (kind === 'slides') {
+    return (
+      <span className="om-sa-tile-preview" data-tile-preview="slides" aria-hidden="true">
+        <span className="om-sa-tp-deck">
+          <span className="om-sa-tp-slide-back" />
+          <span className="om-sa-tp-slide-front">
+            <span className="om-sa-tp-bar is-title" />
+            <span className="om-sa-tp-slide-cols">
+              <span className="om-sa-tp-slide-lines"><span className="om-sa-tp-bar" /><span className="om-sa-tp-bar is-short" /></span>
+              <span className="om-sa-tp-slide-chart" />
+            </span>
+          </span>
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="om-sa-tile-preview" data-tile-preview="more" aria-hidden="true">
+      <span className="om-sa-tp-more-grid">
+        <span className="om-sa-tp-more-chip"><RemixIcon name="book-open-line" size={12} /></span>
+        <span className="om-sa-tp-more-chip"><RemixIcon name="bar-chart-box-line" size={12} /></span>
+        <span className="om-sa-tp-more-chip"><RemixIcon name="music-2-line" size={12} /></span>
+        <span className="om-sa-tp-more-chip"><RemixIcon name="code-s-slash-line" size={12} /></span>
+      </span>
+    </span>
+  );
+}
+
+function TileContent({ icon, title, description, preview }: {
+  icon: string;
+  title: string;
+  description: string;
+  preview: TilePreviewKind;
+}) {
   return <CardSurface>
     <span className="om-sa-tile-top" aria-hidden="true">
-      <RemixIcon name={icon} size={20} className="om-sa-tile-icon" />
+      <RemixIcon name={icon} size={18} className="om-sa-tile-icon" />
       <RemixIcon name="arrow-right-up-line" size={14} />
     </span>
+    <TilePreview kind={preview} />
     <span className="om-sa-tile-copy"><strong>{title}</strong><small>{description}</small></span>
   </CardSurface>;
 }
@@ -195,13 +263,13 @@ export function CreationHome({ active, onEnterMode }: {
           </CardSurface>
         </Button>
         <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="image" onClick={() => enterMode('design', 'design', undefined, undefined, 2)}>
-          <TileContent icon="palette-line" title={t('Design Studio')} description={t('Design interfaces and assets')} />
+          <TileContent icon="palette-line" preview="design" title={t('Design Studio')} description={t('Design interfaces and assets')} />
         </Button>
         <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="video" onClick={() => enterMode('video', 'motion', undefined, { motionEngine: 'video-model' }, 3)}>
-          <TileContent icon="clapperboard-line" title={t('Make a video')} description={t('Turn ideas into films')} />
+          <TileContent icon="clapperboard-line" preview="video" title={t('Make a video')} description={t('Turn ideas into films')} />
         </Button>
         <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="slides" onClick={() => enterMode('slides', 'design', 'deck', undefined, 4)}>
-          <TileContent icon="slideshow-line" title={t('Create slides')} description={t('Present your ideas clearly')} />
+          <TileContent icon="slideshow-line" preview="slides" title={t('Create slides')} description={t('Present your ideas clearly')} />
         </Button>
         <Popover
           open={moreStartersOpen}
@@ -223,7 +291,7 @@ export function CreationHome({ active, onEnterMode }: {
               className="om-sa-starter-card om-sa-starter-card-more"
               data-active={moreStartersOpen || undefined}
             >
-              <TileContent icon="apps-2-line" title={t('Explore more')} description={t('Discover more creative tools')} />
+              <TileContent icon="apps-2-line" preview="more" title={t('Explore more')} description={t('Discover more creative tools')} />
             </Button>
           }
         >

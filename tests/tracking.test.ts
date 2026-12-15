@@ -1,3 +1,4 @@
+import { TurnTiming } from '../gateway/super-agent-timing.ts';
 import { classifyRenderFailure } from '../shared/render-failure.ts';
 import test from 'node:test';
 import { legacyToolName } from '../shared/public-names.mjs';
@@ -1069,6 +1070,38 @@ test('super_agent_turn_feedback keeps reason tags aligned with shared contract a
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, reason_tags: 'not valid spaces' }), false);
 });
 
+test('ordinary identifiers containing 402 preserve the underlying failure', () => {
+  assert.equal(superAgentErrorAttribution('HTTP 403 for tenant 402: API key rejected').error_detail, 'auth_rejected');
+  assert.equal(superAgentErrorAttribution('turn 402 timed out').error_detail, 'turn_timeout');
+  assert.equal(superAgentErrorAttribution('HTTP 429 for tenant 402').error_detail, 'rate_limited');
+});
+
+test('super_agent_turn_result separates exhausted balances from request throttling', () => {
+  for (const failure of [
+    Object.assign(new Error('Rate limit'), { code: 'quota_exceeded' }),
+    Object.assign(new Error('Too many requests'), { code: 'insufficient_balance' }),
+    Object.assign(new Error('Rate limit'), { code: 'payment_required' }),
+    Object.assign(new Error('Rate limit'), { status: 402 }),
+    'HTTP 402',
+    'API Error: 402',
+    'status code 402',
+    'quota_exceeded',
+    'insufficient_balance',
+    'API Error: 429 {"type":"insufficient_quota"}',
+    'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
+  ]) {
+    assert.equal(superAgentError(failure), 'TURN_FAILED');
+    assert.deepEqual(superAgentErrorAttribution(failure), {
+      error_code: 'TURN_FAILED', error_domain: 'user_env', error_detail: 'quota_exhausted',
+    });
+  }
+  for (const failure of ['HTTP 429 Too Many Requests', Object.assign(new Error('Slow down'), { status: 429 })]) {
+    assert.deepEqual(superAgentErrorAttribution(failure), {
+      error_code: 'RATE_LIMITED', error_domain: 'external_upstream', error_detail: 'rate_limited',
+    });
+  }
+});
+
 test('super_agent_turn_result classifies granular failure codes and rejects arbitrary error strings', () => {
   assert.equal(superAgentError('Agent conversation stopped'), 'ABORTED');
   assert.equal(superAgentError('interrupted by restart'), 'INTERRUPTED');
@@ -1094,7 +1127,6 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentError('The operation was aborted due to timeout'), 'ABORTED');
   assert.equal(superAgentError('HTTP 403: Account or API key is out of credit'), 'AUTH_ERROR');
   assert.equal(superAgentError('Credit balance is too low'), 'TURN_FAILED');
-  assert.equal(superAgentError('API Error: 429 {"type":"insufficient_quota"}'), 'RATE_LIMITED');
   assert.equal(superAgentErrorAttribution('No API key found for the selected model').error_detail, 'auth_rejected');
   assert.equal(superAgentErrorAttribution('workspace routing discovery timed out').error_detail, 'turn_timeout');
   assert.equal(superAgentErrorAttribution('spawn ENAMETOOLONG').error_code, 'SPAWN_FAILED');
@@ -2163,6 +2195,7 @@ test('OpenDesign Tracking v2 — DesignProjects Gate 1 (verify + delivery) and P
     const chat = await conversations.create({});
     chat.runtimeId = PILOT_RUNTIME_ID;
     const activeMedia = {
+      timing: new TurnTiming(),
       stage: 'turn',
       runtimeId: PILOT_RUNTIME_ID,
       writes: Promise.resolve(),

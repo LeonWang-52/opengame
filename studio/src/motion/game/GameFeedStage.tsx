@@ -1,3 +1,4 @@
+import { getPrivateStorageEpoch, getPrivateSwrIdentity, isCurrentPrivateStorageEpoch } from '../swrCache';
 import {
   useCallback,
   useEffect,
@@ -20,6 +21,7 @@ import { Popover } from '../../components/ui/Popover';
 import { StudioToastViewport } from '../../components/StudioToastViewport';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useToast } from '../../hooks/useToast';
+import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useCloudDisklessMode } from '../../utils/cloudRuntime';
@@ -38,7 +40,7 @@ import {
   formatFeedLikeCount,
   type FeedTransitionDirection,
 } from './gameFeedEngine';
-import { OPENGAME_GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
+import { OPENDESIGN_GITHUB_REPOSITORY, peekRepositoryStars, readRepositoryStars, STARS_REFRESH_MS } from '../githubRepository';
 import { useAccountSummary } from '../AccountSettings';
 import { startAccountLogin } from '../accountLogin';
 import { getMotionSignedIn } from '../trackingContext';
@@ -347,7 +349,7 @@ export function GameFeedStage({
     readSessionBool(NUDGE_DISMISSED_SESSION_KEY),
   );
   const [activeNudgeId, setActiveNudgeId] = useState<string | null>(null);
-  const [githubStars, setGithubStars] = useState<number | null>(null);
+  const [githubStars, setGithubStars] = useState<number | null>(peekRepositoryStars);
   const initialGameIdRef = useRef<string>(game.id);
   const [highIntentReached, setHighIntentReached] = useState(false);
   const [activeBackgroundLoading, setActiveBackgroundLoading] = useState(false);
@@ -503,6 +505,7 @@ export function GameFeedStage({
     let cancelled = false;
     const targetGameId = game.id;
     const epochAtStart = accountEpochRef.current;
+    const storageEpoch = getPrivateStorageEpoch();
     const scopeAtStart = getGameReactionUserScope();
     const seqAtStart = reactionOpSeqByGameRef.current.get(targetGameId) ?? 0;
     const cardSyncSeqAtStart = cardSyncSeqByGameRef.current.get(targetGameId) ?? 0;
@@ -525,6 +528,7 @@ export function GameFeedStage({
         // a sibling surface started a reaction request, or an authoritative parent card re-seed landed.
         if (
           cancelled ||
+          !isCurrentPrivateStorageEpoch(storageEpoch) ||
           accountEpochRef.current !== epochAtStart ||
           currentGameIdRef.current !== targetGameId ||
           (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== seqAtStart ||
@@ -560,16 +564,14 @@ export function GameFeedStage({
     };
   }, [accountEpoch, game.id, isCloudMode]);
 
-  // Read cached or live GitHub stars for the system nudge carousel.
-  useEffect(() => {
-    let cancelled = false;
-    void readRepositoryStars().then(value => {
-      if (!cancelled && value !== null) setGithubStars(value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Keep the nudge carousel's GitHub stars live: pause polling in background tabs via shared visibility polling.
+  useVisibilityPolling(
+    async (signal) => {
+      const value = await readRepositoryStars();
+      if (!signal.aborted && value !== null) setGithubStars(value);
+    },
+    { intervalMs: STARS_REFRESH_MS },
+  );
 
   const readyForNudge = !useWarmFramePool || activeLoaded;
 
@@ -751,6 +753,7 @@ export function GameFeedStage({
       const previous = reaction;
       const scopeAtStart = getGameReactionUserScope();
       const epochAtStart = accountEpochRef.current;
+      const storageEpoch = getPrivateStorageEpoch();
 
       const next: GameReactionValue = previous === target ? null : target;
       const desiredApiValue = reactionToApiValue(next);
@@ -767,6 +770,7 @@ export function GameFeedStage({
             // and bound the new signed-in identity scope. Capture epoch/scope/opSeq/token BEFORE
             // awaiting the write so a concurrent switch, sibling click, or slower hydration cannot collide.
             const resumeEpoch = accountEpochRef.current;
+            const resumeStorageEpoch = getPrivateStorageEpoch();
             const resumeScope = getGameReactionUserScope();
             const resumeSeq = (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) + 1;
             reactionOpSeqByGameRef.current.set(targetGameId, resumeSeq);
@@ -776,7 +780,7 @@ export function GameFeedStage({
               const updated = await gameApi.react(targetGameId, desiredApiValue, gameSnapshot.source, {
                 suppressAuthRecovery: true,
               });
-              if (!mountedRef.current || accountEpochRef.current !== resumeEpoch) {
+              if (!mountedRef.current || !isCurrentPrivateStorageEpoch(resumeStorageEpoch) || accountEpochRef.current !== resumeEpoch) {
                 return;
               }
               const superseded =
@@ -827,6 +831,7 @@ export function GameFeedStage({
               }
               if (
                 !mountedRef.current ||
+                !isCurrentPrivateStorageEpoch(resumeStorageEpoch) ||
                 accountEpochRef.current !== resumeEpoch ||
                 (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== resumeSeq ||
                 (resumeReactionToken !== undefined &&
@@ -876,7 +881,7 @@ export function GameFeedStage({
             suppressAuthRecovery: canUseSignInModal,
           })
           .then(updated => {
-            if (accountEpochRef.current !== epochAtStart) {
+            if (!isCurrentPrivateStorageEpoch(storageEpoch) || accountEpochRef.current !== epochAtStart) {
               return;
             }
             const superseded =
@@ -916,7 +921,14 @@ export function GameFeedStage({
               /* Offline/local mode keeps best-effort localStorage persistence. */
               return;
             }
+            const status = error && typeof error === 'object' && 'status' in error
+              ? Number((error as { status?: unknown }).status) : 0;
+            const currentStorage = isCurrentPrivateStorageEpoch(storageEpoch);
+            // A 401 can itself retire the local scope. Still offer sign-in for
+            // that click, but never restore its former account's reaction.
+            const expiredHere = status === 401 && getPrivateSwrIdentity() === null;
             if (
+              (!currentStorage && !expiredHere) ||
               accountEpochRef.current !== epochAtStart ||
               (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq ||
               (reactionToken !== undefined &&
@@ -925,11 +937,11 @@ export function GameFeedStage({
               /* A newer click (on either surface) or account switch already superseded this failed mutation. */
               return;
             }
-            const rollback =
+            const rollback = !currentStorage ? null :
               trustCardViewerState && latestGameRef.current.id === targetGameId
                 ? apiValueToReaction(latestGameRef.current.reaction)
                 : previous;
-            if (scopeAtStart) {
+            if (currentStorage && scopeAtStart) {
               writeStoredGameReaction(targetGameId, rollback, undefined, scopeAtStart);
             }
             if (reactionToken !== undefined) {
@@ -942,10 +954,6 @@ export function GameFeedStage({
               setReaction(rollback);
               setLikeBurst(null);
             }
-            const status =
-              error && typeof error === 'object' && 'status' in error
-                ? Number((error as { status?: unknown }).status)
-                : 0;
             if (status === 401) {
               if (canUseSignInModal) {
                 markHostedAccountSignedOut();
@@ -1158,7 +1166,7 @@ export function GameFeedStage({
       label: t('Star us on GitHub'),
       badge: githubStarsLabel,
       tone: 'github',
-      href: OPENGAME_GITHUB_REPOSITORY,
+      href: OPENDESIGN_GITHUB_REPOSITORY,
     });
     if (extraNudges?.length) {
       list.push(...extraNudges);

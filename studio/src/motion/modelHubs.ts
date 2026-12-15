@@ -97,7 +97,7 @@ export const modelHubs: ModelHub[] = [
   },
   {
     ...modelHubCardById['happywan'],
-    modelName: 'Happywan',
+    modelName: 'HappyWan',
     latestModel: MODEL_HUB_LATEST_MODELS['happywan'],
     eyebrow: 'New model',
 

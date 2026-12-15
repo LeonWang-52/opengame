@@ -49,6 +49,7 @@ const TURN_RESULTS = {
   INTERRUPTED: ['lost', 'interrupted'],
   ABORTED: ['failed', 'aborted'],
   AUTH_ERROR: ['failed', 'auth_error'],
+  INSUFFICIENT_BALANCE: ['failed', 'insufficient_balance'],
   RATE_LIMITED: ['failed', 'rate_limited'],
   RUNTIME_UNAVAILABLE: ['failed', 'runtime_unavailable'],
   SPAWN_FAILED: ['failed', 'spawn_failed'],

@@ -533,7 +533,7 @@ export function GameStudioTopbar({
           <Tooltip label={t('Close viewer')}>
             <IconButton
               variant="ghost"
-              className="motion-icon-button om-sa-game-close-viewer"
+              className="motion-icon-button om-sa-close-viewer"
               aria-label={t('Close viewer')}
               onClick={onClosePane}
               icon={<RemixIcon name="close-line" size={16} />}

@@ -2,7 +2,7 @@
 // "your game is ready" notice survives route changes, reloads and closed tabs.
 import { useSyncExternalStore } from 'react';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
-import { getPrivateSwrIdentity } from '../motion/swrCache';
+import { getPrivateStorageEpoch, getPrivateSwrIdentity, isCurrentPrivateStorageEpoch, subscribePrivateStorageInvalidation } from '../motion/swrCache';
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import type { GameBuildWaitPhase } from './GameBuildWait';
 
@@ -35,6 +35,13 @@ let cachedRecord: BuildWaitRecord | null = null;
 /** Used instead of localStorage once a write to it failed (private mode, full quota). */
 let memoryOnly = false;
 let memoryKey: string | null = null;
+subscribePrivateStorageInvalidation(() => {
+  cachedRaw = undefined;
+  cachedRecord = null;
+  memoryOnly = false;
+  memoryKey = null;
+  for (const listener of listeners) listener();
+});
 
 function parse(raw: string | null): BuildWaitRecord | null {
   if (!raw) return null;
@@ -87,7 +94,7 @@ export function readBuildWait(): BuildWaitRecord | null {
 }
 
 export function writeBuildWait(next: BuildWaitRecord | null): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !isCurrentPrivateStorageEpoch(getPrivateStorageEpoch())) return;
   const key = storageKey();
   if (!key) return;
   try {

@@ -139,8 +139,12 @@ it('prefills the current composer from hosted News and Free assets, leaving both
   const harness = renderStream();
   await openShowcaseTab('news');
   const editor = container!.querySelector<HTMLElement>('.om-sa-composer [contenteditable="true"]')!;
-  const create = [...container!.querySelectorAll<HTMLButtonElement>('[data-community-item] button')].find(button => button.textContent?.includes('Make one like this'))!;
-  await act(async () => create.click());
+  let create: HTMLButtonElement | undefined;
+  await vi.waitFor(() => {
+    create = [...container!.querySelectorAll<HTMLButtonElement>(`[data-community-item="${post.id}"] button`)].find(button => button.textContent?.includes('Make one like this'));
+    expect(create).toBeDefined();
+  });
+  await act(async () => create!.click());
   expect(editor.textContent).toContain(post.sourceUrl);
   expect(harness.sends).toEqual([]);
 
@@ -156,7 +160,14 @@ it('uses the composer model picker on the Game Studio landing and keeps a way to
   renderStream([], true);
   await flush();
   expect(container!.querySelector('.om-sa-stream-head')).toBeNull();
-  expect(container!.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
+  const picker = container!.querySelector<HTMLButtonElement>('.om-sa-composer-send .om-sa-model-trigger[data-compact]')!;
+  expect(picker.querySelector('.om-sa-status-dot')).toBeTruthy();
+  expect(picker.getAttribute('aria-label')).toContain('GPT-5');
+  const actions = container!.querySelectorAll('.om-sa-composer-send button');
+  expect(actions[0]).toBe(picker);
+  expect(actions[1].classList.contains('om-sa-settings-trigger')).toBe(true);
+  expect(container!.querySelector('.om-sa-composer-tools .om-sa-model-trigger')).toBeNull();
+  expect(container!.querySelector('.om-sa-composer-top-bar')).toBeTruthy();
 
   renderStream();
   await flush();
@@ -284,4 +295,44 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
 
   await act(async () => { harness.releaseSend(); });
   await flush();
+});
+
+it('places random inspiration after the Game Studio examples and fills the draft without sending', async () => {
+  const harness = renderStream();
+  await flush();
+  const row = container!.querySelector('.om-sa-prompt-starters')!;
+  const inspiration = row.querySelector<HTMLButtonElement>('.om-sa-inspire-btn')!;
+  expect(row.lastElementChild).toBe(inspiration);
+  expect(inspiration.previousElementSibling?.classList.contains('om-sa-prompt-starter-card')).toBe(true);
+  expect(container!.querySelectorAll('.om-sa-inspire-btn')).toHaveLength(1);
+  expect(container!.querySelector('.om-sa-composer-tools .om-sa-inspire-btn')).toBeNull();
+  const editor = container!.querySelector('.om-sa-composer-editor')!;
+  await act(async () => inspiration.click());
+  const first = editor.textContent;
+  expect(first?.trim()).toBeTruthy();
+  await act(async () => inspiration.click());
+  expect(editor.textContent?.trim()).toBeTruthy();
+  expect(editor.textContent).not.toBe(first);
+  expect(harness.sends).toHaveLength(0);
+});
+
+it('places random inspiration after Motion cards and replaces the selected suggestion without sending', async () => {
+  const harness = renderStream([], false, 'motion');
+  await flush();
+  expect(container!.querySelector('.om-sa-composer-send .om-sa-model-trigger[data-compact]')).toBeTruthy();
+  expect(container!.querySelector('.om-sa-composer-tools .om-sa-model-trigger')).toBeNull();
+  const row = container!.querySelector('.om-sa-prompt-starters')!;
+  const cards = row.querySelectorAll<HTMLButtonElement>('.om-sa-prompt-starter-card');
+  expect(cards).toHaveLength(4);
+  expect(row.lastElementChild?.textContent).toBe('Random inspiration');
+  expect(container!.querySelectorAll('.om-sa-inspire-btn')).toHaveLength(1);
+  await act(async () => cards[1]!.click());
+  const editor = container!.querySelector('.om-sa-composer-editor')!;
+  const prompt = editor.textContent;
+  expect(prompt).toContain('3D orbital brand intro');
+  await act(async () => row.querySelector<HTMLButtonElement>('.om-sa-inspire-btn')!.click());
+  expect(editor.textContent).not.toContain(prompt);
+  expect(editor.textContent?.trim()).toBeTruthy();
+  expect(row.querySelector('[data-active="true"]')).toBeNull();
+  expect(harness.sends).toHaveLength(0);
 });

@@ -1,6 +1,8 @@
 import { DesignDeployPopover } from './DesignDeployPopover';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
+import { createPortal } from 'react-dom';
+import { Popover as ToolPopover } from '../components/ui/Popover';
 import { Button } from 'open-design-ui/button';
 import type { BrowserConsoleEntry } from '../../../shared/browser';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
@@ -314,6 +316,8 @@ export interface DesignProjectEditorProps {
   onBack: () => void;
   onOpenMcp?: () => void;
   embedded?: boolean;
+  /** The artifact viewer provides both slots in its existing browser toolbar. */
+  toolbar?: { panel: HTMLElement | null; actions: HTMLElement | null; compact: boolean };
   chatId?: string | null;
   artifactId?: string;
   externalRevision?: string;
@@ -350,6 +354,7 @@ export function DesignProjectEditor({
   onBack,
   onOpenMcp,
   embedded = false,
+  toolbar,
   chatId = null,
   artifactId,
   externalRevision,
@@ -431,7 +436,12 @@ export function DesignProjectEditor({
   const [openInOpen, setOpenInOpen] = useState(false);
   const [deviceOpen, setDeviceOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [annotationMenuOpen, setAnnotationMenuOpen] = useState(false);
   const [restoringVersion, setRestoringVersion] = useState(false);
+
+  useEffect(() => {
+    setAnnotationMenuOpen(false);
+  }, [toolbar?.compact, controlledViewMode, projectId]);
 
   // Region / Pen drawing state
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
@@ -1441,9 +1451,220 @@ export function DesignProjectEditor({
   );
 
   const toggleTool = (tool: Exclude<AnnotationTool, 'none'>) => {
+    setAnnotationMenuOpen(false);
     const next = activeTool === tool ? 'none' : tool;
     updateAnnotationTool(next);
   };
+
+  const panelToggle = embedded && (
+    <Tooltip label={t('Files, Comments & Versions')}>
+      <IconButton
+        aria-label={t('Toggle panel')}
+        aria-pressed={sidebarOpen}
+        variant={sidebarOpen ? 'secondary' : 'ghost'}
+        icon={<RemixIcon name="side-bar-line" size={15} />}
+        onClick={() => setSidebarOpen(v => !v)}
+      />
+    </Tooltip>
+  );
+
+  const embeddedTitle = embedded && (
+    <input
+      className="om-design-title-input om-design-title-input-inline"
+      aria-label={t('Project title')}
+      size={Math.max(6, Math.min(26, (titleDraft || project.title).length))}
+      value={titleDraft}
+      onChange={e => setTitleDraft(e.target.value)}
+      onBlur={commitTitle}
+      onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }}
+    />
+  );
+
+  const deckControls = embedded && isDeck && effectiveViewMode === 'preview' && (
+    <div className="om-design-header-group om-design-embedded-deck-ctl">
+      <IconButton aria-label={t('Previous slide')} icon={<RemixIcon name="arrow-left-s-line" size={15} />} onClick={() => sendDeckCommand('prev')} />
+      <span className="om-design-muted" style={{ minWidth: 36, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{activeSlide + 1} / {Math.max(1, slideCount || deckSlides.length)}</span>
+      <IconButton aria-label={t('Next slide')} icon={<RemixIcon name="arrow-right-s-line" size={15} />} onClick={() => sendDeckCommand('next')} />
+      <Button type="button" size="sm" variant={notesOpen ? 'secondary' : 'ghost'} onClick={() => setNotesOpen(v => !v)}>{t('Notes')}</Button>
+      <Tooltip label={t('Present')}>
+        <IconButton aria-label={t('Present')} icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()} />
+      </Tooltip>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
+    </div>
+  );
+
+  const annotationControls = embedded && effectiveViewMode === 'preview' && (
+    <div className={toolbar ? 'om-design-annotation-options' : 'om-design-header-group'} role="group" aria-label={t('Annotation tools')}>
+      {([
+        { tool: 'comment', icon: 'chat-1-line', label: t('Comment'), hint: t('Comment on element') },
+        { tool: 'region', icon: 'shape-2-line', label: t('Region'), hint: t('Mark region') },
+        { tool: 'pen', icon: 'pen-nib-line', label: t('Draw'), hint: t('Draw pen annotation') },
+      ] as const).map(({ tool, icon, label, hint }) => {
+        const props = {
+          'aria-pressed': activeTool === tool,
+          disabled: Boolean(previewVersion),
+          icon: <RemixIcon name={icon} size={15} />,
+          onClick: () => toggleTool(tool),
+        };
+        return toolbar ? (
+          <Button key={tool} type="button" size="sm" variant={activeTool === tool ? 'secondary' : 'ghost'} {...props}>{hint}</Button>
+        ) : (
+          <Tooltip key={tool} label={hint}>
+            <IconButton aria-label={label} variant={activeTool === tool ? 'primary' : 'ghost'} {...props} />
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+
+  const zoomControls = embedded && effectiveViewMode === 'preview' && (
+    <>
+      {frameWidth && frameHeight && (
+        <Tooltip label={t('Rotate orientation')}>
+          <IconButton
+            aria-label={t('Rotate orientation')}
+            variant={rotated ? 'secondary' : 'ghost'}
+            icon={<RemixIcon name="clockwise-line" size={14} />}
+            onClick={() => setRotated(r => !r)}
+          />
+        </Tooltip>
+      )}
+
+      <div className="om-design-header-group om-design-embedded-zoom" style={{ gap: 2 }}>
+        <IconButton aria-label={t('Zoom out')} icon={<RemixIcon name="zoom-out-line" size={14} />}
+          onClick={() => setZoom(z => ZOOM_STEPS[Math.max(0, ZOOM_STEPS.indexOf(z) - 1)] ?? 75)} />
+        <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(100)}>{zoom}%</Button>
+        <IconButton aria-label={t('Zoom in')} icon={<RemixIcon name="zoom-in-line" size={14} />}
+          onClick={() => setZoom(z => ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS.indexOf(z) + 1)] ?? 125)} />
+      </div>
+    </>
+  );
+
+  const commentsButton = (
+    <Button
+      type="button"
+      size="sm"
+      aria-label={t('Comments')}
+      variant={sidebarOpen && sidebarTab === 'comments' ? 'secondary' : 'ghost'}
+      aria-pressed={sidebarOpen && sidebarTab === 'comments'}
+      icon={<RemixIcon name="chat-1-line" size={14} />}
+      onClick={() => {
+        setAnnotationMenuOpen(false);
+        if (sidebarOpen && sidebarTab === 'comments') {
+          setSidebarOpen(false);
+        } else {
+          setSidebarOpen(true);
+          setSidebarTab('comments');
+        }
+      }}
+    >
+      {toolbar ? `${t('Comments')} (${openComments.length})` : openComments.length}
+    </Button>
+  );
+
+  const exportButton = embedded && (
+    <Popover.Root modal={false} open={exportOpen} onOpenChange={setExportOpen}>
+      <Popover.Trigger render={
+        <Button type="button" size="sm" variant="ghost" aria-label={t('Export')} loading={Boolean(exporting)} icon={<RemixIcon name="download-2-line" size={14} />}>
+          <span className="om-design-embedded-hide-narrow">{t('Export')}</span>
+        </Button>
+      } />
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-150">
+          <Popover.Popup initialFocus={false} className="om-design-popover">
+            {exportPopupBody}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+
+  const embeddedToolbar = embedded && (toolbar ? (
+    <>
+      {toolbar.panel && createPortal(panelToggle, toolbar.panel)}
+      {toolbar.actions && createPortal(
+        <>
+          <ToolPopover
+            open={annotationMenuOpen}
+            onOpenChange={setAnnotationMenuOpen}
+            align="end"
+            aria-label={t('Annotation tools')}
+            tooltip={t('Annotation tools')}
+            className="om-design-annotation-menu"
+            trigger={
+              <IconButton
+                aria-label={t('Annotation tools')}
+                variant={activeTool !== 'none' || annotationMenuOpen ? 'secondary' : 'ghost'}
+                icon={<RemixIcon name="chat-1-line" size={15} />}
+              />
+            }
+          >
+            {annotationControls}
+            {commentsButton}
+          </ToolPopover>
+          {deckControls && (
+            <ToolPopover
+              align="end"
+              aria-label={t('Slides')}
+              tooltip={t('Slides')}
+              trigger={<IconButton variant="ghost" aria-label={t('Slides')} icon={<RemixIcon name="slideshow-line" size={15} />} />}
+            >
+              <div className="om-design-tools-popup">{deckControls}</div>
+            </ToolPopover>
+          )}
+          {toolbar.compact && zoomControls ? (
+            <ToolPopover
+              align="end"
+              aria-label={t('Zoom')}
+              tooltip={t('Zoom')}
+              trigger={
+                <Button type="button" size="sm" variant="ghost" className="om-design-tools-trigger" aria-label={t('Zoom')}>
+                  {zoom}%<RemixIcon name="arrow-down-s-line" size={13} />
+                </Button>
+              }
+            >
+              <div className="om-design-tools-popup">{zoomControls}</div>
+            </ToolPopover>
+          ) : zoomControls}
+          {exportButton}
+        </>,
+        toolbar.actions,
+      )}
+    </>
+  ) : (
+    <div className="om-design-toolbar om-design-toolbar-embedded" data-embedded="true">
+      <div className="om-design-header-group">
+        {panelToggle}
+        {embeddedTitle}
+        {htmlFiles.length > 1 && htmlFiles.slice(0, 3).map(file => (
+          <Button key={file.path} type="button" size="sm" variant={activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => setActiveFile(file.path)}>
+            {file.path}
+          </Button>
+        ))}
+        <Popover.Root modal={false} open={versionsOpen} onOpenChange={setVersionsOpen}>
+          <Popover.Trigger render={
+            <Button type="button" size="sm" variant="ghost" icon={<RemixIcon name="history-line" size={14} />}>
+              {project.versionLabel ?? 'v1'}
+            </Button>
+          } />
+          <Popover.Portal>
+            <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-150">
+              <Popover.Popup initialFocus={false} className="om-design-popover" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                {versionsPopupBody}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      </div>
+      {deckControls}
+      <div className="om-design-header-group" style={{ marginLeft: 'auto' }}>
+        {annotationControls}
+        {zoomControls}
+        <Tooltip label={t('Comments')}>{commentsButton}</Tooltip>
+        {exportButton}
+      </div>
+    </div>
+  ));
 
   return (
     <div className="om-design-shell" data-design-editor={project.id} data-embedded={embedded || undefined}>
@@ -1590,153 +1811,7 @@ export function DesignProjectEditor({
         </header>
       )}
 
-      {/* Editor toolbar: streamlined in embedded mode so nothing duplicates ArtifactBrowserPane's outer controls */}
-      {embedded ? (
-        <div className="om-design-toolbar om-design-toolbar-embedded" data-embedded="true">
-          <div className="om-design-header-group">
-            <Tooltip label={t('Files, Comments & Versions')}>
-              <IconButton
-                aria-label={t('Toggle panel')}
-                aria-pressed={sidebarOpen}
-                variant={sidebarOpen ? 'secondary' : 'ghost'}
-                icon={<RemixIcon name="side-bar-line" size={15} />}
-                onClick={() => setSidebarOpen(v => !v)}
-              />
-            </Tooltip>
-            <input
-              className="om-design-title-input om-design-title-input-inline"
-              aria-label={t('Project title')}
-              size={Math.max(6, Math.min(26, (titleDraft || project.title).length))}
-              value={titleDraft}
-              onChange={e => setTitleDraft(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }}
-            />
-            {htmlFiles.length > 1 && htmlFiles.slice(0, 3).map(file => (
-              <Button key={file.path} type="button" size="sm" variant={activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => setActiveFile(file.path)}>
-                {file.path}
-              </Button>
-            ))}
-            <Popover.Root modal={false} open={versionsOpen} onOpenChange={setVersionsOpen}>
-              <Popover.Trigger render={
-                <Button type="button" size="sm" variant="ghost" icon={<RemixIcon name="history-line" size={14} />}>
-                  {project.versionLabel ?? 'v1'}
-                </Button>
-              } />
-              <Popover.Portal>
-                <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-150">
-                  <Popover.Popup initialFocus={false} className="om-design-popover" style={{ maxHeight: 340, overflowY: 'auto' }}>
-                    {versionsPopupBody}
-                  </Popover.Popup>
-                </Popover.Positioner>
-              </Popover.Portal>
-            </Popover.Root>
-          </div>
-
-          {isDeck && effectiveViewMode === 'preview' && (
-            <div className="om-design-header-group om-design-embedded-deck-ctl">
-              <IconButton aria-label={t('Previous slide')} icon={<RemixIcon name="arrow-left-s-line" size={15} />} onClick={() => sendDeckCommand('prev')} />
-              <span className="om-design-muted" style={{ minWidth: 36, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{activeSlide + 1} / {Math.max(1, slideCount || deckSlides.length)}</span>
-              <IconButton aria-label={t('Next slide')} icon={<RemixIcon name="arrow-right-s-line" size={15} />} onClick={() => sendDeckCommand('next')} />
-              <Button type="button" size="sm" variant={notesOpen ? 'secondary' : 'ghost'} onClick={() => setNotesOpen(v => !v)}>{t('Notes')}</Button>
-              <Tooltip label={t('Present')}>
-                <IconButton aria-label={t('Present')} icon={<RemixIcon name="fullscreen-line" size={14} />} onClick={() => iframeRef.current?.requestFullscreen?.()} />
-              </Tooltip>
-              <Button type="button" size="sm" variant="ghost" onClick={() => void openPresenterPopup()}>{t('Presenter view')}</Button>
-            </div>
-          )}
-
-          <div className="om-design-header-group" style={{ marginLeft: 'auto' }}>
-            {effectiveViewMode === 'preview' && (
-              <>
-                <div className="om-design-header-group" role="group" aria-label={t('Annotation tools')} style={{ gap: 2 }}>
-                  <Tooltip label={t('Comment on element')}>
-                    <IconButton
-                      aria-label={t('Comment')}
-                      disabled={Boolean(previewVersion)}
-                      variant={activeTool === 'comment' ? 'primary' : 'ghost'}
-                      icon={<RemixIcon name="chat-1-line" size={15} />}
-                      onClick={() => toggleTool('comment')}
-                    />
-                  </Tooltip>
-                  <Tooltip label={t('Mark region')}>
-                    <IconButton
-                      aria-label={t('Region')}
-                      disabled={Boolean(previewVersion)}
-                      variant={activeTool === 'region' ? 'primary' : 'ghost'}
-                      icon={<RemixIcon name="shape-2-line" size={15} />}
-                      onClick={() => toggleTool('region')}
-                    />
-                  </Tooltip>
-                  <Tooltip label={t('Draw pen annotation')}>
-                    <IconButton
-                      aria-label={t('Draw')}
-                      disabled={Boolean(previewVersion)}
-                      variant={activeTool === 'pen' ? 'primary' : 'ghost'}
-                      icon={<RemixIcon name="pen-nib-line" size={15} />}
-                      onClick={() => toggleTool('pen')}
-                    />
-                  </Tooltip>
-                </div>
-
-                {frameWidth && frameHeight && (
-                  <Tooltip label={t('Rotate orientation')}>
-                    <IconButton
-                      aria-label={t('Rotate orientation')}
-                      variant={rotated ? 'secondary' : 'ghost'}
-                      icon={<RemixIcon name="clockwise-line" size={14} />}
-                      onClick={() => setRotated(r => !r)}
-                    />
-                  </Tooltip>
-                )}
-
-                <div className="om-design-header-group om-design-embedded-zoom" style={{ gap: 2 }}>
-                  <IconButton aria-label={t('Zoom out')} icon={<RemixIcon name="zoom-out-line" size={14} />}
-                    onClick={() => setZoom(z => ZOOM_STEPS[Math.max(0, ZOOM_STEPS.indexOf(z) - 1)] ?? 75)} />
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(100)}>{zoom}%</Button>
-                  <IconButton aria-label={t('Zoom in')} icon={<RemixIcon name="zoom-in-line" size={14} />}
-                    onClick={() => setZoom(z => ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS.indexOf(z) + 1)] ?? 125)} />
-                </div>
-              </>
-            )}
-
-            <Tooltip label={t('Comments')}>
-              <Button
-                type="button"
-                size="sm"
-                variant={sidebarOpen && sidebarTab === 'comments' ? 'secondary' : 'ghost'}
-                aria-pressed={sidebarOpen && sidebarTab === 'comments'}
-                icon={<RemixIcon name="chat-1-line" size={14} />}
-                onClick={() => {
-                  if (sidebarOpen && sidebarTab === 'comments') {
-                    setSidebarOpen(false);
-                  } else {
-                    setSidebarOpen(true);
-                    setSidebarTab('comments');
-                  }
-                }}
-              >
-                {openComments.length}
-              </Button>
-            </Tooltip>
-
-            <Popover.Root modal={false} open={exportOpen} onOpenChange={setExportOpen}>
-              <Popover.Trigger render={
-                <Button type="button" size="sm" variant="ghost" loading={Boolean(exporting)} icon={<RemixIcon name="download-2-line" size={14} />}>
-                  <span className="om-design-embedded-hide-narrow">{t('Export')}</span>
-                </Button>
-              } />
-              <Popover.Portal>
-                <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-150">
-                  <Popover.Popup initialFocus={false} className="om-design-popover">
-                    {exportPopupBody}
-                  </Popover.Popup>
-                </Popover.Positioner>
-              </Popover.Portal>
-            </Popover.Root>
-          </div>
-        </div>
-      ) : (
+      {embedded ? embeddedToolbar : (
         <div className="om-design-toolbar">
           <div className="om-design-header-group">
             <Tooltip label={t('Toggle panel')}>
@@ -1883,6 +1958,12 @@ export function DesignProjectEditor({
       <div className="om-design-body">
         {sidebarOpen && (
           <ResizablePane className="om-design-sidebar" storageKey={embedded ? 'om.design.embedded.sidebar' : 'om.design.sidebar'} initial={embedded ? 236 : 280} min={190} max={380} edge="right" label={t('Resize panel')}>
+            {embedded && toolbar && (
+              <div className="om-design-sidebar-project">
+                {embeddedTitle}
+                <span className="om-design-muted">{project.versionLabel ?? 'v1'}</span>
+              </div>
+            )}
             <div className="om-design-sidebar-tabs" role="tablist">
               <Button type="button" size="sm" variant={sidebarTab === 'files' ? 'secondary' : 'ghost'} onClick={() => setSidebarTab('files')}>{t('Files')}</Button>
               <Button type="button" size="sm" variant={sidebarTab === 'comments' ? 'secondary' : 'ghost'} onClick={() => setSidebarTab('comments')}>

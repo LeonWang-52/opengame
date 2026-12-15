@@ -1,12 +1,13 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { FieldInput, FieldTextarea } from '../components/ui/FormField';
 import type { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { getPrivateStorageEpoch, isCurrentPrivateStorageEpoch, subscribePrivateStorageInvalidation } from '../motion/swrCache';
 import { uploadLibraryAsset } from '../motion/assetClient';
 import { MAX_PRODUCT_IMAGES, readProducts, saveProduct, type StudioProduct, type StudioProductImage } from './productLibrary';
 
@@ -31,6 +32,13 @@ export function StudioProductPicker({ selected, onSelect, toast }: {
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const epoch = getPrivateStorageEpoch();
+  useEffect(() => subscribePrivateStorageInvalidation(() => {
+    setOpen(false);
+    setProducts([]);
+    setDraft(null);
+    setUploading(false);
+  }), []);
 
   const openDialog = () => {
     setProducts(readProducts());
@@ -80,7 +88,7 @@ export function StudioProductPicker({ selected, onSelect, toast }: {
   };
 
   const save = () => {
-    if (!draft) return;
+    if (!draft || !isCurrentPrivateStorageEpoch(epoch)) return;
     if (!draft.images.length) { toast.showToast(t('Add at least one product photo'), 'error', 'feedback'); return; }
     if (!draft.name.trim()) { toast.showToast(t('Fill in {field} first', { field: t('Product name') }), 'error', 'feedback'); return; }
     const product: StudioProduct = {

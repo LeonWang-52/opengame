@@ -561,7 +561,7 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
   ) : controls;
 }
 
-export type ActiveStudioContext = 'game' | 'motion' | 'design' | null;
+export type ActiveStudioContext = 'game' | 'motion' | 'design' | 'ads' | null;
 
 let rememberedStudioContext: ActiveStudioContext = null;
 const studioContextListeners = new Set<() => void>();
@@ -590,16 +590,20 @@ export function resolveActiveStudioContext({
   specialty,
   motionActive,
   designActive,
+  scenarioActive,
   activeChatIntent,
 }: {
   specialty?: { id: string } | null;
   motionActive?: boolean;
   designActive?: boolean;
+  scenarioActive?: ScenarioId | 'hub' | null;
   activeChatIntent?: string | null;
 }): ActiveStudioContext {
   if (specialty?.id === 'game') return 'game';
+  if (specialty?.id === 'ads') return 'ads';
   if (motionActive) return 'motion';
   if (designActive) return 'design';
+  if (scenarioActive) return 'ads';
   if (activeChatIntent === 'game') return 'game';
   if (
     activeChatIntent === 'design'
@@ -649,6 +653,7 @@ export function useEffectiveStudioContext({
     specialty,
     motionActive,
     designActive,
+    scenarioActive,
     activeChatIntent,
   });
   const onExplicitNonStudio =
@@ -656,8 +661,7 @@ export function useEffectiveStudioContext({
     || currentPage === 'mcp'
     || currentPage === 'plugins'
     || Boolean(cinemaActive)
-    || Boolean(scenarioActive)
-    || Boolean(specialty && specialty.id !== 'game')
+    || Boolean(specialty && specialty.id !== 'game' && specialty.id !== 'ads')
     || Boolean(soundTab)
     || Boolean(destination)
     || (currentPage === 'agent' && !activeChatId && !designActive)
@@ -970,10 +974,8 @@ export function AppSidebar({
 
   const mediaStudios = creativeStudios.filter((studio): studio is MediaStudio => studio.surface === 'media');
   const threeDStudio = creativeStudios.find(studio => studio.id === '3d');
-  const isStudioEnabled = (id: string) =>
-    (gamesEnabled || id !== 'game') && (openAdsEnabled || id !== 'ads') && (designEnabled || id !== 'design');
   const orderedStudios = SIDEBAR_STUDIO_ORDER
-    .filter(isStudioEnabled)
+    .filter(id => (gamesEnabled || id !== 'game') && (openAdsEnabled || id !== 'ads') && (designEnabled || id !== 'design'))
     .map(id => creativeStudios.find(studio => studio.id === id))
     .filter((studio): studio is CreativeStudio => Boolean(studio));
 
@@ -1012,35 +1014,23 @@ export function AppSidebar({
   };
 
   const workspacePrimaryStudios = (['game', 'ads', 'motion', 'design'] as const)
-    .filter(isStudioEnabled)
+    .filter(id => (gamesEnabled || id !== 'game') && (openAdsEnabled || id !== 'ads') && (designEnabled || id !== 'design'))
     .map(id => creativeStudios.find(studio => studio.id === id))
     .filter((studio): studio is CreativeStudio => Boolean(studio));
-  const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive && !motionActive && specialty?.id !== 'game';
-  const workspaceTitle = (() => {
-    if (activeStudioContext === 'game') return t('Game Studio');
-    if (activeStudioContext === 'motion') return t('Motion Studio');
-    if (activeStudioContext === 'design') return t('Design Studio');
-    if (cinemaActive) return t('Cinema Studio');
-    if (scenarioActive) return t('Workflows');
-    if (specialty) return t(specialty.title);
-    if (destination?.scene.modality === 'image') return t('Image');
-    if (destination?.scene.modality === 'video') return t('Video');
-    if (Boolean(soundTab) || destination?.scene.modality === 'audio') return t('Audio');
-    if (assetsOpen || settings === 'brand-kit') return t('Library');
-    if (settings) return t('Settings');
-    return t('Workspace');
-  })();
+
+  const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive && !motionActive && specialty?.id !== 'game' && specialty?.id !== 'ads' && !scenarioActive;
+  const workspaceTitle = 'Super Agent';
   const openContextNewTask = () => {
     // Left-rail "New task" always opens neutral general Super Agent so users are never trapped
     // inside a vertical studio (e.g. Game Studio) after opening a studio-intent conversation.
     onNewTask();
   };
-
   const isWorkspaceStudioActive = (studio: CreativeStudio) => {
     if (isNewTaskActive || activeChatId || assetsOpen || settings) return false;
     if (studio.id === 'game') return activeStudioContext === 'game' || Boolean(activeGameId && specialty?.id === 'game');
     if (studio.id === 'motion') return activeStudioContext === 'motion';
     if (studio.id === 'design') return activeStudioContext === 'design';
+    if (studio.id === 'ads') return activeStudioContext === 'ads' || Boolean(scenarioActive);
     return isStudioActive(studio);
   };
 
@@ -1336,7 +1326,7 @@ export function AppSidebar({
                 icon={<RemixIcon name="arrow-left-s-line" size={18} />}
               />
             </Tooltip>
-            <span className="om-app-sidebar-drawer-title">{workspaceTitle}</span>
+            <span className="om-app-sidebar-drawer-title" lang="en">{workspaceTitle}</span>
           </div>
           <div className="om-app-sidebar-head-actions">
             <WorkspaceSearchTrigger
@@ -1396,8 +1386,8 @@ export function AppSidebar({
             className="om-app-sidebar-item om-app-sidebar-new-task"
             data-active={isNewTaskActive || undefined}
             aria-current={isNewTaskActive ? 'page' : undefined}
-            onPointerEnter={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
-            onFocus={() => prefetchStudioTarget(activeStudioContext === 'motion' ? 'motion' : 'agent')}
+            onPointerEnter={() => prefetchStudioTarget('agent')}
+            onFocus={() => prefetchStudioTarget('agent')}
             onClick={() => {
               trackV2ElementClicked(
                 {
@@ -1878,28 +1868,27 @@ export function AppSidebar({
       >
         <SidebarUpgradeCard trackingPage={trackingPage} onCheckout={onPricingCheckout} visible={visible} />
       </div>
-      {!workspaceOnly && (
-        <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
-          <div className="om-app-sidebar-foot-account">
-            <ApplicationAccountMenu
-              variant="sidebar"
-              settings={settings}
-              openSettings={section => navigateAndClose(() => openSettings(section))}
-              trackingPage={trackingPage}
-            />
-          </div>
-          <div className="om-app-sidebar-links">
-            <CommunityLink />
-            <GitHubLink />
-          </div>
+      <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
+        <div className="om-app-sidebar-foot-account">
+          <ApplicationAccountMenu
+            variant="sidebar"
+            settings={settings}
+            openSettings={section => navigateAndClose(() => openSettings(section))}
+            trackingPage={trackingPage}
+          />
         </div>
-      )}
+        <div className="om-app-sidebar-links">
+          <CommunityLink />
+          <GitHubLink />
+        </div>
+      </div>
       {flyoutPortal}
     </aside>
   );
 }
 
 export function AppCollapsedTopBar({
+  triggerHost,
   underTopNav = false,
   sidebarCollapsed = true,
   variant = 'bar',
@@ -1951,6 +1940,7 @@ export function AppCollapsedTopBar({
   | 'settings'
   | 'trackingPage'
 > & {
+  triggerHost?: HTMLSpanElement | null;
   underTopNav?: boolean;
   sidebarCollapsed?: boolean;
   variant?: 'bar' | 'overlay';
@@ -1984,8 +1974,36 @@ export function AppCollapsedTopBar({
         ? t('Motion Studio')
         : activeStudioContext === 'design'
           ? t('Design Studio')
-          : t('Workspace')
+          : activeStudioContext === 'ads'
+            ? t('OpenAds')
+            : t('Workspace')
     : undefined);
+
+  const expandButton = (
+    <Tooltip label={t('Open sidebar')} side="bottom">
+      <IconButton
+        variant="ghost"
+        type="button"
+        className="motion-icon-button"
+        aria-label={t('Open sidebar')}
+        onClick={() => {
+          trackV2ElementClicked(
+            {
+              page: routeCtx.page,
+              ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+              area: 'workspace_rail',
+              element: 'toggle_sidebar',
+              option_value: 'expand',
+            },
+            { studio: routeCtx.studio },
+          );
+          onExpand();
+        }}
+        icon={<RemixIcon name="side-bar-line" size={16} />}
+      />
+    </Tooltip>
+  );
+  if (triggerHost && sidebarCollapsed) return createPortal(expandButton, triggerHost);
 
   return (
     <header
@@ -1998,28 +2016,7 @@ export function AppCollapsedTopBar({
       <div className="om-app-collapsed-bar-left">
         {sidebarCollapsed && (
           <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
-            <Tooltip label={t('Open sidebar')} side="bottom">
-              <IconButton
-                variant="ghost"
-                type="button"
-                className="motion-icon-button"
-                aria-label={t('Open sidebar')}
-                onClick={() => {
-                  trackV2ElementClicked(
-                    {
-                      page: routeCtx.page,
-                      ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
-                      area: 'workspace_rail',
-                      element: 'toggle_sidebar',
-                      option_value: 'expand',
-                    },
-                    { studio: routeCtx.studio },
-                  );
-                  onExpand();
-                }}
-                icon={<RemixIcon name="side-bar-line" size={16} />}
-              />
-            </Tooltip>
+            {expandButton}
           </div>
         )}
         {!isOverlay && sidebarCollapsed && <span className="om-app-collapsed-divider" aria-hidden="true" />}

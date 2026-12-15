@@ -2,25 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { componentImportViolation, nativeControlViolations } from '../../../scripts/check-component-imports';
 
 describe('shared component imports', () => {
-  const library = 'packages/open-design-ui/';
   const consumer = 'studio/src/motion/GenerationParameters.tsx';
-
-  it('keeps component implementations inside the library', () => {
-    expect(componentImportViolation(library + 'slider.tsx', './cn')).toBeUndefined();
-    expect(componentImportViolation(library + 'slider.tsx', '@base-ui/react/slider')).toBeUndefined();
-    expect(componentImportViolation(library + 'slider.tsx', '../../../studio/src/i18n/I18n')).toBeDefined();
-    expect(componentImportViolation(library + 'slider.tsx', '../design-system/react/BrandLogo')).toBeDefined();
-    expect(componentImportViolation(library + 'slider.tsx', './site/main')).toBeDefined();
-    expect(componentImportViolation(library + 'slider.tsx', '@lezer/javascript')).toBeDefined();
-  });
-
-  it('lets the preview import the alias and reuse design system artwork', () => {
-    expect(componentImportViolation(library + 'site/main.tsx', 'open-design-ui/button')).toBeUndefined();
-    expect(componentImportViolation(library + 'site/main.tsx', '../../design-system/react/BrandLogo')).toBeUndefined();
-    expect(componentImportViolation(library + 'site/code-block.tsx', '@lezer/javascript')).toBeUndefined();
-    expect(componentImportViolation(library + 'site/code-block.tsx', '@lezer/highlight')).toBeUndefined();
-    expect(componentImportViolation(library + 'site/main.tsx', '../../../../studio/src/ui')).toBeDefined();
-  });
 
   it('requires Studio consumers to use shared control aliases', () => {
     expect(componentImportViolation(consumer, 'open-design-ui/slider')).toBeUndefined();

@@ -35,5 +35,7 @@ Local Agent artwork additions (Kimi, Cursor, Kiro, Kilo, Hermes, Devin, Antigrav
 
 Model mark added 2026-12-07: the Sand AI mark (`models/sandai.svg`, used for MAGI-2) is the unmodified site icon published at https://sand.ai/migrated/assets/svg/favicon.svg; it identifies the model vendor and implies no endorsement.
 
+Model mark added 2026-12-10: the HappyWan mark (`models/happywan.svg`, used for Happywan / Happywan Lite) is the unmodified site icon published at https://www.happywan.com/icon.svg; it identifies the model brand and implies no endorsement.
+
 `claude-color.svg` is the Claude mark from the MIT-licensed Lobe Icons static
 SVG package 1.102.0. It identifies Claude Desktop separately from Claude Code.

@@ -14,6 +14,7 @@ import { playableFilesDigest, shelfFilesDigest } from '../gateway/cloud/pilot/de
 import { TURN_CONTEXT_MAX_BYTES } from '../shared/agent-turn-context.ts';
 import {
   PILOT_MESSAGES,
+  pilotFailureMessage,
   pilotInputRequestId,
   pilotTurnTokenAccess,
   runPilotTurn,
@@ -943,6 +944,35 @@ test('pilot turn: a missing session is rebuilt and the same ID is sent to it wit
   assert.equal(record.remote?.activeInput, undefined);
 });
 
+for (const [code, message, guidance] of [
+  ['model_not_entitled', PILOT_MESSAGES.modelNotEntitled, 'upgrade'],
+  ['quota_exceeded', PILOT_MESSAGES.quotaExceeded, 'top_up'],
+  ['rate_limited', PILOT_MESSAGES.rateLimited],
+] as const) {
+  test(`pilot turn: preserves ${code} when mounting attachments after a missing-session send`, async () => {
+    const { record, pilot, turn, deps } = setup();
+    pilot.steps = ['not_found'];
+    deps.attachments = {
+      hasFiles: true,
+      conversationProject: async () => 'chat-project-1',
+      handOver: async () => ({ text: '', attachments: [] }),
+    };
+    const mounts: string[] = [];
+    deps.sessions.mountAttachments = async (_turn, session) => {
+      mounts.push(session.sessionId);
+      if (session.sessionId === 's-2') throw new PilotSessionError(code, 'Mount rejected');
+    };
+
+    const outcome = await runPilotTurn(turn, turnInput, deps);
+    assert.deepEqual(mounts, ['s-1', 's-2']);
+    assert.deepEqual(pilot.sends.map(send => send.sessionId), ['s-1']);
+    assert.equal(record.remote?.activeInput, undefined);
+    assert.deepEqual(outcome, {
+      state: 'failed', error: message, ...(guidance && { pilotFailure: { code, canContinue: false, guidance } }),
+    });
+  });
+}
+
 test('pilot media policy snapshot survives session rebuild and uncertain retry', async () => {
   const { record, pilot, turn, deps } = setup();
   const input = { ...turnInput, mediaPolicy: { version: 1 as const, mode: 'forbid' as const } };
@@ -1269,6 +1299,12 @@ test('pilot turn: without a game, the files go to the conversation\'s attachment
   assert.equal((await runPilotTurn(empty.turn, turnInput, empty.deps)).state, 'idle');
   assert.deepEqual(emptyTargets, [undefined]);
   assert.ok(!empty.calls.some(call => call.startsWith('mount-attachments')));
+});
+
+test('Pilot shows the same quota message for both balance failure codes', () => {
+  for (const code of ['insufficient_balance', 'quota_exceeded']) {
+    assert.equal(pilotFailureMessage(code, false), PILOT_MESSAGES.quotaExceeded);
+  }
 });
 
 test('pilot turn: a failed or cancelled input fails the turn and clears the send record', async () => {

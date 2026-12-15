@@ -323,13 +323,20 @@ export function campaignPricingHref(
   source: CampaignEntrySource,
   entryId: string,
   useUpgradeHandoff: boolean,
-  signedInBinding?: { requireAuth?: boolean; expectedAppUserId?: string | null; persistAuthContext?: boolean },
+  signedInBinding?: { requireAuth?: boolean; expectedAppUserId?: string | null; persistAuthContext?: boolean; studioId?: string },
 ): string {
+  const directContext: CampaignPricingContext | undefined =
+    signedInBinding?.persistAuthContext || signedInBinding?.studioId
+      ? {
+          ...(signedInBinding.persistAuthContext ? { persistAuthContext: true } : {}),
+          ...(signedInBinding.studioId ? { studioId: signedInBinding.studioId } : {}),
+        }
+      : undefined;
   const direct = campaignPricingUrl(
     locale,
     source,
     entryId,
-    signedInBinding?.persistAuthContext ? { persistAuthContext: true } : undefined,
+    directContext,
   );
   if (!useUpgradeHandoff) return direct;
   const parsedDirect = new URL(direct);

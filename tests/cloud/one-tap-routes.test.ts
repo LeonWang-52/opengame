@@ -751,6 +751,33 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
       assert.equal(unauthenticated.status, 401);
       assert.equal(targets.length, 1);
 
+      // Credit recharge handoff binds to the verified workspace, accepts expectedWorkspaceId alias,
+      // strips untrusted workspaceId query params, and rejects unauthenticated or mismatched workspaces (OPEND-6830).
+      const rechargeRequest = '/auth/upgrade-handoff?' + new URLSearchParams({
+        targetPath: '/dashboard?workspaceId=ws_untrusted',
+        billing: 'recharge',
+        expectedWorkspaceId: 'ws_selected',
+        workspaceId: 'ws_untrusted',
+      });
+      const rechargeOk = await app.request(rechargeRequest, { headers });
+      assert.equal(rechargeOk.status, 302);
+      const rechargeTarget = new URL(targets.at(-1)!, environment.console);
+      assert.equal(rechargeTarget.pathname, '/dashboard');
+      assert.equal(rechargeTarget.searchParams.get('billing'), 'recharge');
+      assert.equal(rechargeTarget.searchParams.get('workspaceId'), 'ws_selected');
+      assert.equal(rechargeTarget.searchParams.has('expectedWorkspaceId'), false);
+
+      const rechargeMismatch = await app.request(
+        rechargeRequest.replace('expectedWorkspaceId=ws_selected', 'expectedWorkspaceId=ws_other'),
+        { headers },
+      );
+      assert.equal(rechargeMismatch.status, 409);
+      assert.equal((await rechargeMismatch.json() as { code: string }).code, 'WORKSPACE_MISMATCH');
+
+      const rechargeUnauth = await app.request('/auth/upgrade-handoff?targetPath=%2Fdashboard&billing=recharge');
+      assert.equal(rechargeUnauth.status, 401);
+      assert.equal(targets.length, 2);
+
       const mismatchNotice = await app.request(request + '&expectedAppUserId=usr_other', {
         headers: { ...headers, Accept: 'text/html' },
       });
@@ -801,7 +828,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
       const reauthNotice = await app.request(request, { headers: { ...headers, Accept: 'text/html' } });
       assert.equal(reauthNotice.status, 401);
       assert.match(await reauthNotice.text(), /select the intended workspace and reopen subscription management/);
-      assert.equal(targets.length, 1);
+      assert.equal(targets.length, 2);
 
       const fallback = createAuthRoutes({ config, store, cache });
       const guestPricing = await fallback.request('/auth/upgrade-handoff?targetPath=%2Fpricing');
@@ -816,6 +843,11 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
         headers: { Accept: 'text/html' },
       });
       assert.equal(unauthenticatedBilling.status, 503);
+      const unauthenticatedRecharge = await fallback.request('/auth/upgrade-handoff?targetPath=%2Fdashboard&billing=recharge', {
+        headers: { Accept: 'text/html' },
+      });
+      assert.equal(unauthenticatedRecharge.status, 503);
+      assert.equal(unauthenticatedRecharge.headers.get('location'), null);
       assert.equal(unauthenticatedBilling.headers.get('location'), null);
       assert.match(await unauthenticatedBilling.text(), /Unable to verify billing handoff/);
     }

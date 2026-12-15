@@ -6,7 +6,7 @@ import { mediaEditorDestination } from './creativeStudios';
 import { sceneExamples } from './sceneShowcase';
 import { StudioIdeas, videoGuidePresets } from './StudioIdeas';
 
-vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string) => text }) }));
+vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string, values?: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => values?.[key] ?? match) }) }));
 
 let root: Root, container: HTMLDivElement;
 beforeEach(() => { container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
@@ -19,14 +19,16 @@ it('lets Image blend browse all three examples and use the selected one', async 
   expect(examples).toHaveLength(3);
   const switcher = container.querySelector('.om-scene-hero-examples')!;
   expect(switcher.getAttribute('aria-label')).toBe('Try an idea');
+  expect(container.querySelector('.om-canvas-head + .om-scene-hero-stage')).not.toBeNull();
   const thumbs = [...switcher.querySelectorAll<HTMLButtonElement>('button')];
   expect(thumbs.map(node => node.getAttribute('aria-label'))).toEqual(examples.map(example => example.title));
   expect(thumbs.map(node => node.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
-  expect(container.querySelector('.om-guide-heading h2')?.textContent).toBe(examples[0].title);
+  expect(container.querySelector('.om-canvas-head h2')?.textContent).toBe(examples[0].title);
 
   await act(async () => thumbs[2].click());
   expect(thumbs.map(node => node.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
-  expect(container.querySelector('.om-guide-heading h2')?.textContent).toBe(examples[2].title);
+  expect(container.querySelector('.om-canvas-head h2')?.textContent).toBe(examples[2].title);
+  expect(container.querySelector('.om-canvas-head p')?.textContent).toBe(examples[2].prompt);
   await act(async () => container.querySelector<HTMLButtonElement>('.om-canvas-idea-prompt')!.click());
   expect(onPrompt).toHaveBeenCalledExactlyOnceWith(examples[2].prompt);
 });
@@ -93,9 +95,33 @@ it.each([false, true])('only starts the control-free video guide in view (reduce
   expect(pause).toHaveBeenCalled();
 });
 
+it.each(['text-to-video', 'video-camera-control', 'video-multi-shot'] as const)('shows the shared walkthrough for %s and copies its illustrated prompt into the composer', async scene => {
+  const onPrompt = vi.fn();
+  await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination(scene)} onPrompt={onPrompt} />));
+  expect([...container.querySelectorAll('ol li > :first-child h3')].map(h => h.textContent)).toEqual([
+    '01Add references', '02Enter a prompt', '03Generate in one click',
+  ]);
+  expect(container.querySelector('.om-video-preset-tabs')).toBeNull();
+  const prompt = container.querySelector('li:nth-child(2) p:has(strong)')!;
+  expect([...prompt.querySelectorAll('strong')].map(node => node.textContent)).toEqual(['@Character reference', '@Scene reference']);
+  expect(prompt.textContent).toBe('The camera orbits @Character reference as raindrops hang over the nighttime city in @Scene reference.');
+  const player = container.querySelector('video')!;
+  expect(container.querySelector('h2')?.textContent).toBe('Shoot an AI blockbuster in 3 steps');
+  expect(player.controls).toBe(false);
+  expect(player.muted).toBe(true);
+  expect(player.loop).toBe(true);
+  expect(player.getAttribute('src')).toContain('video-vfx-bullet.mp4');
+  expect(player.getAttribute('poster')).toContain('create-video-poster.webp');
+  const remix = container.querySelector<HTMLButtonElement>('button')!;
+  expect(remix.textContent).toBe('Recreate this shot');
+  expect(remix.querySelector('img')).toBeNull();
+  await act(async () => remix.click());
+  expect(onPrompt).toHaveBeenCalledExactlyOnceWith(prompt.textContent);
+});
+
 it('renders the interactive 3-step AI VFX storyboard, switches presets, and populates the active preset prompt on remix', async () => {
   const onPrompt = vi.fn();
-  await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('text-to-video')} onPrompt={onPrompt} />));
+  await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('image-to-video')} onPrompt={onPrompt} />));
   expect(container.querySelector('.om-video-steps-stage')).not.toBeNull();
   expect(container.querySelectorAll('.om-video-step-card')).toHaveLength(3);
   expect(container.querySelector('video.om-step-output-art')).not.toBeNull();
@@ -114,16 +140,19 @@ it('renders the interactive 3-step AI VFX storyboard, switches presets, and popu
   expect(onPrompt).toHaveBeenCalledExactlyOnceWith(videoGuidePresets[1].fullPrompt);
 });
 
-it('renders the curated 5-card editorial exhibition deck in Image Studio', async () => {
+it('browses image examples separately from applying the prompt on each card', async () => {
   const onPrompt = vi.fn();
   await act(async () => root.render(<StudioIdeas destination={mediaEditorDestination('text-to-image')} onPrompt={onPrompt} />));
-  const cards = [...container.querySelectorAll<HTMLButtonElement>('.om-canvas-deck button')];
+  const cards = [...container.querySelectorAll('.om-canvas-card')];
   expect(cards).toHaveLength(5);
-  expect(cards[0].getAttribute('aria-pressed')).toBe('true');
+  const selectors = cards.map(card => card.querySelector<HTMLButtonElement>('button[aria-pressed]')!);
+  expect(selectors[0].getAttribute('aria-pressed')).toBe('true');
+  await act(async () => selectors[2].click());
+  expect(selectors[2].getAttribute('aria-pressed')).toBe('true');
+  expect(onPrompt).not.toHaveBeenCalled();
 
-  await act(async () => cards[2].click());
-  expect(cards[2].getAttribute('aria-pressed')).toBe('true');
-
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-canvas-idea-prompt')!.click());
-  expect(onPrompt).toHaveBeenCalledTimes(1);
+  const remix = cards[1].querySelector<HTMLButtonElement>('button[aria-label="Remix · Exploding gold powder stage"]')!;
+  await act(async () => remix.click());
+  expect(selectors[1].getAttribute('aria-pressed')).toBe('true');
+  expect(onPrompt).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('an exploding cloud of fine golden dust'));
 });

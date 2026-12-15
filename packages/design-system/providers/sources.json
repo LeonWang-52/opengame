@@ -375,6 +375,10 @@
     "models/sandai.svg": {
       "source": "sandai",
       "path": "migrated/assets/svg/favicon.svg"
+    },
+    "models/happywan.svg": {
+      "source": "happywan",
+      "path": "icon.svg"
     }
   },
   "readmeModelMarks": {
@@ -387,5 +391,10 @@
     "url": "https://sand.ai/migrated/assets/svg/favicon.svg",
     "retrieved": "2026-12-07",
     "note": "Official Sand AI site icon, unmodified"
+  },
+  "happywan": {
+    "url": "https://www.happywan.com/icon.svg",
+    "retrieved": "2026-12-10",
+    "note": "Official HappyWan site icon, unmodified"
   }
 }

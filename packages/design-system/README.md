@@ -12,7 +12,7 @@ It is a private source package in the standalone root application. The visual wo
 | `tokens.css`, `studio/tokens.css` | Generated browser variables and Tailwind theme declarations; never edit directly. |
 | `ui.css` | Scoped styles for ordinary HTML pages: tokens, fonts, base, controls and materials. |
 | `tailwind.css` | Studio's token/utility adapter; import after Tailwind, with source discovery owned by the consumer. |
-| [`open-design-ui`](../open-design-ui/README.md) | Shared React controls, live examples and Agent integration. |
+| [`open-design-ui`](https://github.com/nexu-io/open-design-ui) | Published npm package for shared React controls, icons, design tokens and live catalogue (<https://ui.open-design.ai>). |
 | `studio-shell.css`, `studio-editor.css` | Shell and discovery styles load on startup. Editor styles load with the project editor. `studio.css` imports both entries for consumers that need the complete set. |
 | `loading.css` | Startup shell and loading-boundary appearance. |
 | `inline-feedback.ts`, `studio/feedback.css` | Floating, localized action feedback for isolated non-React host documents; shares the package tokens and avoids layout changes. |

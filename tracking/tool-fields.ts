@@ -1,3 +1,4 @@
+import { isAgentQuotaExhausted } from '../shared/agent-quota.ts';
 import { templateEntries } from '../shared/template-attribution.ts';
 import { isPilotModelAuthFailedMessage } from '../shared/pilot-errors.ts';
 import { isGameAssetCatalogKind } from '../shared/registries/types.ts';
@@ -921,7 +922,6 @@ const superAgentClosedModelStream = /stream_closed|stream ended before message_s
 const superAgentIncompatibleCli = /flags? provided but not defined|(?:unknown|unrecognized|unsupported) (?:flag|option)|requires git-bash|needs a cli version that supports/;
 const superAgentSpawnError = /spawn (?:einval|eacces|enoent|eperm|enoexec|enametoolong|unknown)\b|could not start agent process|unsupported cli shim|not a standard npm\/pnpm wrapper/;
 
-const superAgentQuotaExhausted = /usage limit|credit balance|insufficient_quota|insufficient (?:balance|credits?|funds)|out of credits|quota exceeded|exceeded your (?:current )?quota|\b402\b|payment required/;
 const superAgentContextLimit = /context length|context_length|context window|prompt is too long|max_tokens|turn limit|maximum context/;
 // 5xx other than 502/503/504, which stay network/proxy failures.
 const superAgentUpstreamServerError = /(?:api error|status(?: code)?|http(?: status)?)[ :]+5(?:0[015-9]|[1-9][0-9])\b|internal server error/;
@@ -946,7 +946,9 @@ function superAgentErrorFields(error: unknown) {
   const exitCode = Number.isSafeInteger(exitCodeRaw) && exitCodeRaw !== 0 ? exitCodeRaw as number : undefined;
   const exitSignal = typeof exitSignalRaw === 'string' && /^SIG[A-Z0-9]{1,12}$/.test(exitSignalRaw) ? exitSignalRaw : undefined;
   const rpcCode = Number.isSafeInteger(rpcCodeRaw) ? rpcCodeRaw as number : undefined;
-  return { rawCode: rawCode.toUpperCase(), text: message.toLowerCase(), status, exitCode, exitSignal, rpcCode };
+  const text = message.toLowerCase();
+  const quotaExhausted = isAgentQuotaExhausted(text, rawCode, status);
+  return { rawCode: rawCode.toUpperCase(), text, quotaExhausted, status, exitCode, exitSignal, rpcCode };
 }
 
 /**
@@ -991,8 +993,8 @@ function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefin
 
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
-  const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
-  if (rawCode === 'QUOTA_EXCEEDED') return 'TURN_FAILED';
+  const { rawCode, status, text, exitCode, exitSignal, rpcCode, quotaExhausted } = superAgentErrorFields(error);
+  if (quotaExhausted) return 'TURN_FAILED';
   if (rawCode === 'MODEL_NOT_ENTITLED') return 'MODEL_ERROR';
   // Pilot model authorization is not a local Agent account sign-in error.
   if (isPilotModelAuthFailedMessage(text)) return 'TURN_FAILED';
@@ -1005,7 +1007,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
   if (/\b401\b/.test(text) || /\b403\b/.test(text) || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
-  if (/\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota') || text.includes('high demand')) return 'RATE_LIMITED';
+  if (status === 429 || rawCode === 'RATE_LIMITED' || /\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('high demand')) return 'RATE_LIMITED';
   if (/^(?:EINVAL|EACCES|EPERM|ENOEXEC|ENAMETOOLONG)$/.test(rawCode) || superAgentSpawnError.test(text) || superAgentIncompatibleCli.test(text)) return 'SPAWN_FAILED';
   if (
     superAgentMalformedResponse.test(text)
@@ -1054,8 +1056,8 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   if (cancelled) {
     return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
   }
-  const { rawCode, status, text } = superAgentErrorFields(error);
-  if (rawCode === 'QUOTA_EXCEEDED') return { error_code, error_domain: 'user_env', error_detail: 'quota_exhausted' };
+  const { rawCode, status, text, quotaExhausted } = superAgentErrorFields(error);
+  if (quotaExhausted) return { error_code, error_domain: 'user_env', error_detail: 'quota_exhausted' };
   if (rawCode === 'MODEL_NOT_ENTITLED') return { error_code, error_domain: 'user_env', error_detail: 'unknown' };
   if (text.includes('agent conversation stopped')) {
     return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
@@ -1093,10 +1095,6 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   }
   if (text.includes('high demand') || text.includes('overloaded')) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_overloaded' };
-  }
-  if ((error_code === 'RATE_LIMITED' || error_code === 'TURN_FAILED' || error_code === 'PROCESS_EXITED') && superAgentQuotaExhausted.test(text)) {
-    // The user's own Agent account ran out of plan usage or credits. error_code stays as classified (billing keeps TURN_FAILED).
-    return { error_code, error_domain: 'user_env', error_detail: 'quota_exhausted' };
   }
   if (error_code === 'RATE_LIMITED') {
     return { error_code, error_domain: 'external_upstream', error_detail: 'rate_limited' };

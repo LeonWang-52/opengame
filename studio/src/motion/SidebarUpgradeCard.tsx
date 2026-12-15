@@ -104,9 +104,9 @@ export function SidebarUpgradeCard({
 
   const binding = signedIn ? { requireAuth: true, expectedAppUserId: account.appUserId } : undefined;
   const href = handoff
-    ? campaignPricingHref(locale, source, entryId, true, binding)
+    ? campaignPricingHref(locale, source, entryId, true, { ...binding, studioId: 'sidebar' })
     : campaignPricingUrl(locale, source, entryId, {
-        studioId: 'header',
+        studioId: 'sidebar',
         modality: 'all',
       });
 
@@ -252,9 +252,9 @@ export function SidebarUpgradeCard({
       ...templateTrackingIds(),
     });
     event.currentTarget.href = handoff
-      ? campaignPricingHref(locale, source, clickedEntryId, true, { ...binding, persistAuthContext: true })
+      ? campaignPricingHref(locale, source, clickedEntryId, true, { ...binding, persistAuthContext: true, studioId: 'sidebar' })
       : campaignPricingUrl(locale, source, clickedEntryId, {
-          studioId: 'header',
+          studioId: 'sidebar',
           modality: 'all',
           ...(cloudWeb ? { persistAuthContext: true } : {}),
         });
@@ -267,7 +267,7 @@ export function SidebarUpgradeCard({
         interaction_method: method,
       });
     if (cloudWeb) report('landing_pricing');
-    else routeUpgradeClick(event, source, clickedEntryId, { context: { studioId: 'header', modality: 'all', ...readActiveTemplateAttribution() }, report });
+    else routeUpgradeClick(event, source, clickedEntryId, { context: { studioId: 'sidebar', modality: 'all', ...readActiveTemplateAttribution() }, report });
     // Rotate once this entry's exposure is reported (it may still wait for the account read), so both carry one id.
     window.setTimeout(() => afterExposure(() => setEntryId(newCampaignEntryId())), 0);
   }

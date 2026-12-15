@@ -4,7 +4,6 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "open-design-ui/*": ["../packages/open-design-ui/*"],
       "@openmotion/observability": ["../packages/observability/index.ts"],
       "@openmotion/observability/*": ["../packages/observability/*.ts"]
     },
@@ -29,8 +28,7 @@
     "isolatedModules": true
   },
   "include": [
-    "src",
-    "../packages/open-design-ui/site/**/*.tsx"
+    "src"
   ],
   "exclude": [
     "build",

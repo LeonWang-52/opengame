@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import postcss from 'postcss';
 import { __unstable__loadDesignSystem as loadDesignSystem } from 'tailwindcss';
 import { loadStylesheet } from '../studio/src/styles/styleSources.ts';
+
+const require = createRequire(import.meta.url);
 
 export type StyleStatus = 'standard' | 'detached' | 'unknown';
 
@@ -48,6 +51,9 @@ export async function styleRules(root: string) {
   for (const file of ['tokens.css', 'studio/tokens.css', 'material.css']) {
     postcss.parse(readFileSync(path.join(base, file), 'utf8')).walkDecls(/^--/, decl => { tokens.add(decl.prop); });
   }
+  const oduiTokensCss = path.join(root, 'node_modules/open-design-ui/dist/tokens.css');
+  const resolvedOduiTokensCss = existsSync(oduiTokensCss) ? oduiTokensCss : require.resolve('open-design-ui/tokens.css');
+  postcss.parse(readFileSync(resolvedOduiTokensCss, 'utf8')).walkDecls(/^--/, decl => { tokens.add(decl.prop); });
   const design = await loadDesignSystem('@import "tailwindcss"; @import "./tailwind.css";', { base, loadStylesheet: async (id, from) => loadStylesheet(id, from) });
   const cache = new Map<string, { family: string; status: StyleStatus }[]>();
   function utility(candidate: string) {

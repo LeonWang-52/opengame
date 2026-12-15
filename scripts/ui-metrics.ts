@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,12 +10,16 @@ import { extractClassCandidates } from '../studio/src/styles/classCandidates.ts'
 import { nativeControl } from './check-component-imports.ts';
 import { classifyStyle, styleFamily, styleRules } from './ui-style-metrics.ts';
 
+const require = createRequire(import.meta.url);
+
 type Site = { file: string; line: number; kind: string; family: string; value: string; status: string; context: string };
 const scope = 'Studio production JSX controls. Styles: Studio TS/TSX and CSS plus web and MCP UI CSS. Counts are source occurrences. Unknown styles are outside the rate.';
 const skipped = /(?:^|\/)(?:__tests__|tests|fixtures|__fixtures__|node_modules|build|dist|__mocks__)(?:\/|$)|(?:\.test[^/]*|\.spec|TestHarness|TestMocks)\.[jt]sx?$|\/(?:test-setup|ComponentInspector|componentInspector)\.[^.]+$/;
 
 function filesUnder(root: string, directory: string): string[] {
-  return readdirSync(path.join(root, directory), { withFileTypes: true }).flatMap(entry => {
+  const fullDir = path.join(root, directory);
+  if (!existsSync(fullDir)) return [];
+  return readdirSync(fullDir, { withFileTypes: true }).flatMap(entry => {
     const file = directory + '/' + entry.name;
     if (skipped.test(file)) return [];
     if (entry.isDirectory()) return filesUnder(root, file);
@@ -42,14 +47,47 @@ function semanticRole(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement) {
 
 const portablePath = (value: string) => value.split(path.sep).join('/');
 
+function resolveComponentLibrary(root: string): { origins: Map<string, string>; paths: Record<string, string[]> } {
+  for (const legacyDir of ['packages/open-design-ui', 'packages/design-system/components']) {
+    const legacyRegistry = path.join(root, legacyDir, 'registry.json');
+    if (!existsSync(legacyRegistry)) continue;
+    const registry = JSON.parse(readFileSync(legacyRegistry, 'utf8'));
+    const origins = new Map<string, string>(
+      registry.items.map((item: { source: string; export: string }) => [portablePath(path.resolve(root, item.source)), item.export]),
+    );
+    return { origins, paths: { 'open-design-ui/*': [path.join(root, legacyDir, '*')] } };
+  }
+
+  // Git archives have no dependencies. Resolve the public registry from the
+  // checkout and match the real paths TypeScript uses for npm declarations.
+  const localRegistry = path.join(root, 'node_modules/open-design-ui/registry.json');
+  const registryPath = existsSync(localRegistry) ? localRegistry : require.resolve('open-design-ui/registry.json');
+  const pkgDir = realpathSync(path.dirname(registryPath));
+  const pkg = JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) as {
+    exports?: Record<string, string | { types?: string; import?: string }>;
+  };
+  const registry = JSON.parse(readFileSync(registryPath, 'utf8')) as {
+    items: Array<{ name: string; import: string; export: string }>;
+  };
+  const origins = new Map<string, string>();
+  const paths: Record<string, string[]> = {};
+  for (const item of registry.items) {
+    const entry = pkg.exports?.[`./${item.name}`];
+    const typesRel = typeof entry === 'object' && entry?.types ? entry.types : `./dist/${item.name}.d.ts`;
+    const resolved = path.resolve(pkgDir, typesRel);
+    origins.set(portablePath(resolved), item.export);
+    paths[item.import] = [resolved];
+  }
+  paths['open-design-ui/*'] = [path.join(pkgDir, 'dist', '*'), path.join(pkgDir, '*')];
+  return { origins, paths };
+}
+
 export async function scan(root: string) {
   const files = [...filesUnder(root, 'studio/src'), ...filesUnder(root, 'web'), ...filesUnder(root, 'mcp-ui')];
-  const library = existsSync(path.join(root, 'packages/open-design-ui/registry.json')) ? 'packages/open-design-ui' : 'packages/design-system/components';
-  const registry = JSON.parse(readFileSync(path.join(root, library, 'registry.json'), 'utf8'));
-  const origins = new Map<string, string>(registry.items.map((item: { source: string; export: string }) => [portablePath(path.resolve(root, item.source)), item.export]));
+  const { origins, paths } = resolveComponentLibrary(root);
   const program = ts.createProgram(files.filter(file => !file.endsWith('.css')).map(file => path.join(root, file)), {
     target: ts.ScriptTarget.Latest, jsx: ts.JsxEmit.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler,
-    paths: { 'open-design-ui/*': [path.join(root, library, '*')] }, allowJs: true, types: [], noLib: true,
+    paths, allowJs: true, types: [], noLib: true,
   });
   const checker = program.getTypeChecker();
   const rules = await styleRules(root);
@@ -157,13 +195,34 @@ export function difference(current: Site[], other: Site[]) {
   });
 }
 
+const BASE_ARCHIVE_TARGETS: Array<{ spec: string; matches: (file: string) => boolean }> = [
+  { spec: 'studio/src', matches: file => file.startsWith('studio/src/') },
+  { spec: ':(glob)web/**/*.css', matches: file => file.startsWith('web/') && file.endsWith('.css') },
+  { spec: ':(glob)mcp-ui/**/*.css', matches: file => file.startsWith('mcp-ui/') && file.endsWith('.css') },
+  { spec: ':(glob)packages/**/registry.json', matches: file => file.startsWith('packages/') && file.endsWith('/registry.json') },
+  { spec: ':(glob)packages/**/*.tsx', matches: file => file.startsWith('packages/') && file.endsWith('.tsx') },
+  { spec: ':(glob)packages/**/*.css', matches: file => file.startsWith('packages/') && file.endsWith('.css') },
+];
+
 const git = (args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+export function archivePathspecs(revision: string, cwd?: string) {
+  const files = execFileSync('git', ['ls-tree', '-r', '--name-only', revision, '--', 'studio/src', 'web', 'mcp-ui', 'packages'], {
+    cwd,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter(Boolean);
+  return BASE_ARCHIVE_TARGETS.filter(target => files.some(target.matches)).map(target => target.spec);
+}
 async function baseSites(revision: string) {
   const dir = mkdtempSync(path.join(tmpdir(), 'openmotion-ui-base-'));
   try {
     const archive = path.join(dir, 'source.tar');
-    execFileSync('git', ['archive', '--format=tar', '-o', archive, revision, '--', 'studio/src', ':(glob)web/**/*.css', ':(glob)mcp-ui/**/*.css', ':(glob)packages/**/registry.json', ':(glob)packages/**/*.tsx', ':(glob)packages/**/*.css']);
-    execFileSync('tar', ['-xf', archive, '-C', dir]);
+    const specs = archivePathspecs(revision);
+    if (specs.length > 0) {
+      execFileSync('git', ['archive', '--format=tar', '-o', archive, revision, '--', ...specs]);
+      execFileSync('tar', ['-xf', archive, '-C', dir]);
+    }
     return await scan(dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { GenerationParameters, durationTicks, emptyParameters, parameterInputImageRatio, requestParameters, shotParameters } from './GenerationParameters';
@@ -321,6 +321,43 @@ const gptImage2ProfiledModel: Model = (() => {
   };
   return { ...base, generationOptions: generationOptions(base) };
 })();
+
+it('edits ratio, compatible resolution and count in the same image settings panel', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  function Harness() {
+    const [draft, setDraft] = useState(emptyParameters);
+    const [count, setCount] = useState(1);
+    return <GenerationParameters layout="image-dock" model={gptImage2ProfiledModel} draft={draft} onChange={setDraft}
+      batchCount={count} onBatchCountChange={setCount} />;
+  }
+  try {
+    await act(async () => root.render(<Harness />));
+    const trigger = container.querySelector<HTMLButtonElement>('.om-image-settings-trigger')!;
+    expect(trigger.getAttribute('aria-label')).toBe('Generation settings, 16:9, 2K, x1');
+    await act(async () => trigger.click());
+    const panel = document.querySelector('.om-image-settings-popover')!;
+    const options = (name: string) => [...panel.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${name}"] button`)];
+    const pick = async (name: string, text: string) =>
+      act(async () => options(name).find(button => button.textContent === text)!.click());
+    for (const name of ['Aspect ratio', 'Resolution', 'Output count']) {
+      const section = panel.querySelector(`[role="group"][aria-label="${name}"]`)!.closest('.om-image-setting')!;
+      expect(section.querySelector('.om-image-setting-head')?.textContent).toBe(name);
+    }
+    expect(options('Resolution').map(button => button.textContent)).toEqual(['2K']);
+    await pick('Aspect ratio', '1:1');
+    await pick('Resolution', '1K');
+    await pick('Output count', '3');
+    expect(document.querySelector('.om-image-settings-popover')).toBe(panel);
+    expect(trigger.getAttribute('aria-label')).toBe('Generation settings, 1:1, 1K, x3');
+    await pick('Aspect ratio', '16:9');
+    expect(trigger.getAttribute('aria-label')).toBe('Generation settings, 16:9, 2K, x3');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 const seedanceQuickPickerModel: Model = (() => {
   const base: Model = {

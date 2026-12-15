@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -11,6 +12,7 @@ import { publicDesignFiles, designSystemRuntimeFiles } from '../packages/design-
 import { providerRegistry } from '../shared/provider-registry.ts';
 
 const root = new URL('../', import.meta.url);
+const require = createRequire(import.meta.url);
 const luminance = (hex: string) => {
   const values = hex.slice(1).match(/../g)!.map(value => Number.parseInt(value, 16) / 255)
     .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
@@ -37,16 +39,27 @@ export async function checkDesign() {
   for (const [alias, role] of Object.entries(coreAliases)) assert.equal(tokens.studio[alias], `var(--motion-${role})`, `${alias} must inherit the shared theme`);
   const material = await readFile(new URL('packages/design-system/material.css', root), 'utf8');
   const materialNames = [...material.matchAll(/(--motion-[\w-]+)\s*:/g)].map(match => match[1]);
+  const oduiTokens = JSON.parse(await readFile(require.resolve('open-design-ui/tokens.json'), 'utf8')) as {
+    shared?: Record<string, string>;
+    themes?: { light?: Record<string, string>; dark?: Record<string, string> };
+  };
+  const oduiMotionNames = [
+    ...Object.keys(oduiTokens.shared ?? {}),
+    ...Object.keys(oduiTokens.themes?.light ?? {}),
+    ...Object.keys(oduiTokens.themes?.dark ?? {}),
+  ].map(name => '--motion-' + name);
   const names = new Set([...Object.keys(tokens.shared), ...Object.keys(tokens.themes.light)].map(name => '--motion-' + name).concat(materialNames));
+  const studioNames = new Set([...names, ...oduiMotionNames]);
   const consumerFiles = (await Promise.all(['studio/src/', 'web/'].map(async directory =>
     (await readdir(new URL(directory, root), { recursive: true }))
       .filter(file => file.endsWith('.css')).map(file => directory + file)
   ))).flat();
-  const sharedNames = new Set([...names, ...Object.keys(tokens.studio).map(name => '--' + name)]);
+  const sharedNames = new Set([...studioNames, ...Object.keys(tokens.studio).map(name => '--' + name)]);
   for (const file of [...consumerFiles, 'packages/design-system/base.css', 'packages/design-system/material.css', 'packages/design-system/controls.css', 'packages/design-system/catalog.css', 'packages/design-system/loading.css', 'packages/design-system/studio/application.css', 'packages/design-system/studio/adapter.css', 'packages/design-system/studio/control-recipes.css', 'packages/design-system/studio/control-states.css', 'packages/design-system/studio/feedback.css', 'packages/design-system/studio/mcp.css', 'packages/design-system/studio/template-cards.css']) {
     const css = await readFile(new URL(file, root), 'utf8');
     assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\brgba?\(|\bhsla?\(/i, `${file}: UI colors belong in tokens.json.`);
-    for (const match of css.matchAll(/var\((--motion-[\w-]+)/g)) assert.ok(names.has(match[1]), `${file}: undefined ${match[1]}`);
+    const allowedNames = file.startsWith('studio/src/') ? studioNames : names;
+    for (const match of css.matchAll(/var\((--motion-[\w-]+)/g)) assert.ok(allowedNames.has(match[1]), `${file}: undefined ${match[1]}`);
     if (consumerFiles.includes(file)) {
       for (const match of css.matchAll(/(--[\w-]+)\s*:/g)) {
         assert.ok(!sharedNames.has(match[1]), `${file}: shared role ${match[1]} must be defined in packages/design-system, not overridden by a feature.`);

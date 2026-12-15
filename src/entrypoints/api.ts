@@ -1,4 +1,9 @@
 import { serveDesignCatalog } from '../../shared/design-catalog-http.ts';
+import {
+  renderRoutePreloadHints,
+  routePreloadKeyForPath,
+  type RoutePreloadManifest,
+} from './route-preloads.ts';
 import { injectCloudPageMetadata } from '../../packages/design-system/metadata.js';
 import { LocalPublishApprovalStore, PublishApprovals, publishApprovalPath, type PublishApprovalStore } from '../../shared/publish-approval.ts';
 import { publishApprovalRoutes } from '../routes/publish-approval.ts';
@@ -88,11 +93,19 @@ import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
 import { assetMediaUrl } from '../../shared/asset-library.ts';
 import { modelCapabilities } from '../../shared/model-capabilities.ts';
+import { getAmrImageReferenceCap } from '../../shared/amr-media-contract.ts';
+import type { Model } from '../../shared/gateway.ts';
+import {
+  assertOpenDesignMediaRequestParameters,
+  resolveGenerationParameters,
+  validateGenerationOptions,
+} from '../../shared/generation-options.ts';
 import { buildCapabilityParameters, checkCapabilityGenerateInput, findCapability } from '../../shared/capability-registry.ts';
 import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-archive.ts';
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
 import { loadCaptionSourceOperations } from '../../shared/transcript-captions.ts';
 import { VERSION } from '../../shared/version.ts';
+import { readGithubStars } from '../../shared/github-stars.ts';
 import { injectLocalizedModelHubSeo, parseLocalizedModelHubPath } from '../../shared/localized-model-hub.ts';
 import { editorProjectIdFromPath, isEditorSpaPath, isNotFoundSpaPath } from '../../shared/spa-routes.ts';
 import {
@@ -1483,6 +1496,12 @@ function createCloudMediaJobsPort(deps: {
       throw new CloudError('INVALID_ARGUMENT', 'model is required', { status: 400, applied: false });
     }
     const modelId = rawModel.replace(/^opendesign:/, '');
+    if (!modelId || modelId.toLowerCase() === 'unknown') {
+      throw new CloudError('INVALID_ARGUMENT', 'A valid model ID is required (got unknown).', {
+        status: 400,
+        applied: false,
+      });
+    }
     const { modelProvider, modelId: telemetryModelId } = splitCloudModelIdentity(rawModel);
     const mode = requestedMode;
 
@@ -1613,6 +1632,18 @@ function createCloudMediaJobsPort(deps: {
       return { job: serializeJob(existing), replayed: true };
     }
 
+    let cachedCatalogModels: Model[] | null = null;
+    const loadCatalogModels = async (propagateError = false): Promise<Model[]> => {
+      if (cachedCatalogModels !== null) return cachedCatalogModels;
+      try {
+        cachedCatalogModels = await deps.gateway.listMediaModels(gatewayCallContextFromAuth(auth));
+      } catch (error) {
+        if (propagateError) throw error;
+        cachedCatalogModels = [];
+      }
+      return cachedCatalogModels;
+    };
+
     if (modality === 'video' && resolvedRefs.some(ref => ref.role)) {
       const frames = resolvedRefs[0].role === 'first_frame' &&
         (resolvedRefs.length === 1 || (resolvedRefs.length === 2 && resolvedRefs[1].role === 'last_frame'));
@@ -1626,7 +1657,7 @@ function createCloudMediaJobsPort(deps: {
           status: 400, applied: false,
         });
       }
-      const models = await deps.gateway.listMediaModels(gatewayCallContextFromAuth(auth));
+      const models = await loadCatalogModels(true);
       const model = models.find(m => m.modality === 'video' && m.modelId === modelId);
       const video = model && modelCapabilities(model).video;
       if (!video || resolvedRefs.length > video.maxReferences || (frames && resolvedRefs.length === 2 && !video.lastFrame)) {
@@ -1634,6 +1665,73 @@ function createCloudMediaJobsPort(deps: {
           status: 400, applied: false,
         });
       }
+    }
+
+    if (modality === 'image' && resolvedRefs.some(ref => ref.modality !== 'image')) {
+      throw new CloudError('INVALID_ARGUMENT', 'Image generation only accepts image references.', {
+        status: 400,
+        applied: false,
+      });
+    }
+
+    // Pre-flight model parameter & reference-limit validation (OPEND-7004): reject invalid inputs
+    // synchronously with HTTP 400 before creating a job row or enqueuing doomed media worker runs.
+    const catalogModels = await loadCatalogModels();
+    const matchedCatalogModel =
+      catalogModels.find((m) => m.modelId === modelId && m.modality === modality && m.mode === mode) ??
+      catalogModels.find((m) => m.modelId === modelId && m.modality === modality);
+    const modelForValidation: Model = matchedCatalogModel ?? {
+      id: `opendesign:${modelId}`,
+      provider: 'opendesign',
+      modelId,
+      label: modelId,
+      modality,
+      mode,
+      source: 'live',
+    };
+    const hasInputRefs = resolvedRefs.length > 0;
+    if (modality === 'image' && hasInputRefs) {
+      const refCap =
+        modelForValidation.maxInputImages ??
+        (typeof modelForValidation.nativeOptions?.max_input_images === 'number'
+          ? modelForValidation.nativeOptions.max_input_images
+          : getAmrImageReferenceCap(modelId));
+      if (refCap === 0) {
+        throw new CloudError(
+          'INVALID_ARGUMENT',
+          `Model ${modelForValidation.id} does not accept reference images (max_input_images is 0).`,
+          { status: 400, applied: false },
+        );
+      }
+      if (typeof refCap === 'number' && refCap > 0 && resolvedRefs.length > refCap) {
+        throw new CloudError(
+          'INVALID_ARGUMENT',
+          `Model ${modelForValidation.id} accepts at most ${refCap} reference image${refCap === 1 ? '' : 's'} (got ${resolvedRefs.length}).`,
+          { status: 400, applied: false },
+        );
+      }
+    }
+    const isProfileDependentUnmatchedImage =
+      modality === 'image' &&
+      !matchedCatalogModel &&
+      (parameters.aspect_ratio !== undefined) !== (parameters.resolution !== undefined) &&
+      parameters.size === undefined &&
+      parameters.output === undefined &&
+      !/^(?:gpt-image-2\.6-|seedream-5\.(?:0(?:-(?:flash|pro))?|5)$)/.test(modelId);
+    try {
+      if (isProfileDependentUnmatchedImage) {
+        assertOpenDesignMediaRequestParameters(modelForValidation, parameters, prompt);
+      } else {
+        const resolvedParams = resolveGenerationParameters(modelForValidation, parameters, hasInputRefs);
+        validateGenerationOptions(modelForValidation, resolvedParams, hasInputRefs);
+        assertOpenDesignMediaRequestParameters(modelForValidation, resolvedParams, prompt);
+      }
+    } catch (error) {
+      throw new CloudError(
+        'INVALID_ARGUMENT',
+        error instanceof Error ? error.message : 'Invalid generation parameters',
+        { status: 400, applied: false },
+      );
     }
 
     const caller: V2Caller =
@@ -4860,6 +4958,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.get('/api/cutover-status', (c) => respondCompletedCutoverStatus(c, config.APP_PUBLIC_ORIGIN));
   app.get('/motion-api/cutover-status', (c) => respondCompletedCutoverStatus(c, config.APP_PUBLIC_ORIGIN));
 
+  const respondGithubStars = async (c: Context) => {
+    const stars = await readGithubStars();
+    if (!stars) return c.json({ error: 'GITHUB_STARS_UNAVAILABLE' }, 503);
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json(stars, 200);
+  };
+  app.get('/api/github-stars', respondGithubStars);
+  app.get('/motion-api/github-stars', respondGithubStars);
+
   // Preserve legacy `/super-agent` bookmarks from OpenMotion by redirecting to `/agent`.
   app.get('/super-agent', (c) => {
     const reqUrl = new URL(c.req.url);
@@ -6453,6 +6560,26 @@ export function createApiApp(deps: CreateApiAppDeps): {
     pathname.startsWith('/.well-known/') ||
     pathname === '/__hyperframes_config';
 
+  let cachedRoutePreloadManifest: RoutePreloadManifest | null = null;
+  let routePreloadManifestLoaded = false;
+
+  async function loadRoutePreloadManifest(studioBuildDir: string): Promise<RoutePreloadManifest | null> {
+    if (routePreloadManifestLoaded) return cachedRoutePreloadManifest;
+    try {
+      const raw = await readFile(path.join(studioBuildDir, 'route-preloads.json'), 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        cachedRoutePreloadManifest = parsed as RoutePreloadManifest;
+      }
+      routePreloadManifestLoaded = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        routePreloadManifestLoaded = true;
+      }
+    }
+    return cachedRoutePreloadManifest;
+  }
+
   app.get('*', async (c) => {
     const requestUrl = new URL(c.req.url);
     const pathname = requestUrl.pathname;
@@ -6528,9 +6655,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
         && (!sessionId || isUuid(sessionId)) && requestUrl.searchParams.get('templates') !== '1'
         ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${projectSourceReadUrl(projectId, 'index.html')}">`
         : '';
+      const routePreloadManifest = notFoundRoute ? null : await loadRoutePreloadManifest(studioBuildDir);
+      const routePreloadHints = renderRoutePreloadHints(
+        routePreloadManifest,
+        notFoundRoute ? null : routePreloadKeyForPath(pathname),
+        renderedHtml,
+      );
       const productScript = `<script>window.__OM_SOURCE_PRODUCT__=${JSON.stringify(runtimeProductId)};</script>`;
       const studioHtml = renderedHtml.replace('</head>',
-        `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
+        `${productScript}${preconnectHints}${routePreloadHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
       const bytes = Buffer.from(injectRuntimeCountry(studioHtml, detectRequestCountry(c.req.raw)), 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
