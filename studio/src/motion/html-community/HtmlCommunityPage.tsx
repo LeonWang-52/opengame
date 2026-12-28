@@ -26,7 +26,6 @@ import { assignUniquePixelAvatars } from './htmlCommunityVisuals';
 import { extractDroppedFiles, looksLikePasteableHtml } from './htmlDropIngestion';
 import {
   trackHtmlExploreAction,
-  trackHtmlExploreHubViewed,
   trackHtmlExploreSearch,
 } from './htmlExploreTracking';
 import './htmlCommunity.css';
@@ -309,20 +308,6 @@ export function HtmlCommunityPage({
     trackHtmlExploreAction('create', { page: 'explore', area: 'explore_tabs', target: 'html_upload' });
     setDroppedFiles(null); setPastedHtml(null); setUploadOpen(true);
   };
-
-  const hubTrackedRef = useRef(false);
-  useEffect(() => {
-    if (detailId) {
-      hubTrackedRef.current = false;
-      return;
-    }
-    if (hubTrackedRef.current) return;
-    hubTrackedRef.current = true;
-    trackHtmlExploreHubViewed({
-      category: category === 'all' ? null : category,
-      tag: topic || null,
-    });
-  }, [detailId, category, topic]);
 
   const resetAllFilters = () => { setCategory('all'); setTopic(''); setQuery(''); setSort('for_you'); };
 
