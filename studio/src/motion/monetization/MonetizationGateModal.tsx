@@ -413,7 +413,7 @@ export function MonetizationGateModal() {
     ?? (isPlanNotIncluded && !requiresGoPlan
       ? (explicitTargetTier ?? (!isPaidAccount ? 'plus' : undefined))
       : undefined);
-  const gateContextExtras = gateTemplateContextExtras(resolveTemplateAttribution(gate), gate.subGate);
+  const gateContextExtras = gateTemplateContextExtras(resolveTemplateAttribution(gate), gate.subGate, gate.placementId);
   const useHostedRechargeHandoff = Boolean(isMediaTopUp && cloudWeb && !isDesktopApp() && hostedAccount?.authMode !== 'dev');
   const pricingHref = isMediaTopUp
     ? useHostedRechargeHandoff
@@ -487,7 +487,7 @@ export function MonetizationGateModal() {
     if (isTeamNonOwner) { event.preventDefault(); return; }
     const activeEntryId = resolvedEntryIdRef.current;
     const activeTpl = resolveTemplateAttribution(gate);
-    const clickContextExtras = gateTemplateContextExtras(activeTpl, gate?.subGate);
+    const clickContextExtras = gateTemplateContextExtras(activeTpl, gate?.subGate, gate?.placementId);
     const clickTrackingIds = gateTemplateTrackingIds(activeTpl);
     trackV2ElementClicked(
       {

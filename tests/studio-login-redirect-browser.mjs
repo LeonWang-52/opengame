@@ -1,5 +1,6 @@
 // Run after build:studio with node --test tests/studio-login-redirect-browser.mjs.
 import assert from 'node:assert/strict';
+import { redirectWithAccountSwitch, studioLoginScript } from '../src/auth/browser-handoff.ts';
 import gameManifest from '../packages/game/open-design.json' with { type: 'json' };
 import { runtimeProductTag } from '../shared/product-identity.ts';
 import { readFile } from 'node:fs/promises';
@@ -132,18 +133,30 @@ async function assertLoading(cdp, selector, phase) {
   assert.equal(loading.text, '', phase + ': only the brand mark appears on return');
 }
 
-test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns both tabs to the guest landing', { timeout: 120_000 }, async () => {
-  const html = await readFile(new URL('index.html', build), 'utf8');
-  const browser = await chromium.launch({ executablePath: process.env.HYPERFRAMES_BROWSER_PATH || (process.platform === 'darwin'
-    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome'), headless: true });
-  try {
-    // Both entries and themes, with no actual identity provider or billable API.
-    for (const [routePath, theme] of [['/agent', 'dark'], ['/studios/game', 'light']]) {
+// Both entries and themes, with no actual identity provider or billable API.
+for (const [routePath, theme, otherLogin] of [
+  ['/agent', 'dark', 'before notice'], ['/studios/game', 'light', 'before notice'],
+  ['/agent', 'dark', 'revisit'], ['/agent', 'light', 'back'],
+  ['/studios/game', 'dark', 'back'],
+  ['/agent', 'dark', 'missed logout'], ['/agent', 'light', 'different owner'],
+  ['/agent', 'dark'], ['/studios/game', 'light'],
+]) {
+  const differentOwner = otherLogin === 'missed logout' || otherLogin === 'different owner';
+  const scenario = differentOwner ? 'hides the previous draft and does not send (' + otherLogin + ')' : otherLogin
+    ? 'restores text without submitting after login in another tab (' + otherLogin + ')'
+    : 'submits once on login return and does not repeat on refresh';
+  test(routePath + ' ' + scenario, { timeout: 60_000 }, async () => {
+    const html = await readFile(new URL('index.html', build), 'utf8');
+    const browser = await chromium.launch({ executablePath: process.env.HYPERFRAMES_BROWSER_PATH || (process.platform === 'darwin'
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome'), headless: true });
+    try {
       const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'en-US', serviceWorkers: 'block' });
       const returnAssets = deferred();
+      const returning = deferred();
       const loginResponse = deferred();
       const loginStarted = deferred();
       let signedIn = false;
+      let userId = 'test-user';
       let loginRequested = false;
       let invalidLogin = false;
       const writes = [];
@@ -158,8 +171,16 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
             res.end(body);
           };
           const json = (value, status = 200) => send(JSON.stringify(value), 'application/json', status);
-          const redirect = location => { res.writeHead(302, { location }); res.end(); };
+          const redirect = async (location, scope) => {
+            const response = redirectWithAccountSwitch(new Headers(), location, studioLoginScript('studio.fixture', scope));
+            res.writeHead(response.status, Object.fromEntries(response.headers));
+            res.end(await response.text());
+          };
           if (pathname === '/agent' || pathname === '/studios/game' || pathname === '/settings/account' || pathname === '/') {
+            if (otherLogin === 'different owner' && signedIn) {
+              returning.resolve();
+              await returnAssets.promise;
+            }
             return send(html.replace('</head>',
               runtimeProductTag(gameManifest.od.tracking.product) + '<meta name="openmotion-runtime" content="cloud-diskless"><meta name="openmotion-auth" content="' + (signedIn ? 'session' : 'guest') + '" data-one-tap="0"><meta name="cloud-features" content="gameStudio"></head>'), 'text/html');
           }
@@ -180,13 +201,20 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
           if (pathname === '/auth/login') {
             loginRequested = true;
             loginStarted.resolve();
-            invalidLogin = url.searchParams.has('popup') || url.searchParams.has('popup_id') || url.searchParams.get('returnTo') !== returnTo;
+            invalidLogin = req.headers['sec-fetch-site'] !== 'same-origin' || url.searchParams.get('surface') !== 'cloud_web'
+              || (url.searchParams.get('hook_id') !== 'onboarding_signin' && url.searchParams.get('tracking') !== 'off')
+              || url.searchParams.has('popup') || url.searchParams.has('popup_id') || url.searchParams.get('returnTo') !== returnTo;
             await loginResponse.promise;
             return invalidLogin ? send('Incorrect return path', 'text/plain', 400) : redirect(idp + '/login');
           }
+          if (pathname === '/other-login') {
+            signedIn = true;
+            userId = url.searchParams.has('first') ? 'account-A' : 'account-B';
+            return send('<title>Signed in</title>', 'text/html');
+          }
           if (pathname === '/auth/callback') {
             signedIn = true;
-            return redirect(origin + returnTo);
+            return redirect(origin + returnTo, 'test-user:test-workspace');
           }
           if (pathname === '/auth/logout' && req.method === 'POST') {
             signedIn = false;
@@ -200,7 +228,7 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
           }
           if (pathname.endsWith('/games') || pathname.includes('/games/')) return json({ games: [], items: [], counts: {}, total: 0, nextOffset: null });
           if (!signedIn) return json({ code: 'UNAUTHORIZED', errorCode: 'auth_required', sessionExpired: false, error: 'Authentication required' }, 401);
-          if (pathname.endsWith('/account/summary')) return json({ authenticated: true, user: { id: 'test-user' }, activeWorkspace: { id: 'test-workspace' }, billing: { plan: 'free' } });
+          if (pathname.endsWith('/account/summary')) return json({ authenticated: true, user: { id: userId }, activeWorkspace: { id: 'test-workspace' }, billing: { plan: 'free' } });
           if (pathname.endsWith('/settings/agents')) return json({ agents: [agent] });
           if (pathname.endsWith('/agent-runtimes')) return json({ deploymentMode: 'cloud', defaultRuntimeId: PILOT_RUNTIME_ID, localDirectAvailable: false, runtimes: [{ id: PILOT_RUNTIME_ID, kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }] });
           if (pathname.endsWith('/projects')) return json({ projects: [], sessions: [] });
@@ -210,7 +238,7 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
       });
       const identity = createServer((_req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<a href="' + origin + '/auth/callback">Complete test login</a>');
+        res.end('<a href="' + origin + '/auth/callback">Complete test login</a><a href="' + origin + '/other-login">Sign in as B</a>');
       });
       try {
         product.listen(0, '127.0.0.1');
@@ -222,6 +250,11 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
         await context.addCookies([{ name: 'od_bf_yearend_modal_seen_cloud', value: '1', url: origin }]);
         await context.addInitScript(preference => {
           window.__documentMarker = crypto.randomUUID();
+          window.addEventListener('storage', event => {
+            if (event.key === 'om:account-change' || event.key === 'om:swr:v1:private-scope') {
+              window.__accountNotice = event.key;
+            }
+          });
           localStorage.setItem('hf-studio-ui-preferences', JSON.stringify({ theme: preference }));
         }, theme);
         const page = await context.newPage();
@@ -240,25 +273,85 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
         assert.equal(writes.length, 0);
         await loginStarted.promise;
         await assertDepartingLoading(cdp, routePath + ' departing');
-        loginResponse.resolve();
-        await page.waitForURL(idp + '/login');
         assert.equal(loginRequested, true);
         assert.equal(invalidLogin, false);
         assert.equal(context.pages().length, 1);
-        assert.equal(fullNavigations, 1);
+        if (otherLogin !== 'before notice') {
+          loginResponse.resolve();
+          await page.waitForURL(idp + '/login');
+          assert.equal(fullNavigations, 2, 'same-origin handoff then identity provider');
+        }
 
+        if (otherLogin) {
+          const second = await context.newPage();
+          if (otherLogin === 'missed logout') {
+            await second.goto(origin + '/other-login?first');
+            returnAssets.resolve();
+            await second.goto(origin + '/settings/account');
+            await second.getByRole('button', { name: 'Sign out', exact: true }).click();
+            await second.waitForURL(origin + '/');
+            assert.equal(signedIn, false);
+          }
+          if (otherLogin === 'different owner') {
+            await page.getByRole('link', { name: 'Complete test login' }).click({ noWaitAfter: true });
+            await returning.promise;
+          }
+          await second.goto(idp + '/login');
+          await second.getByRole('link', { name: 'Sign in as B' }).click();
+          await second.waitForURL(origin + '/other-login');
+          const returnAsB = async () => {
+            returnAssets.resolve();
+            if (otherLogin === 'different owner') return;
+            if (otherLogin === 'back') return page.goBack();
+            if (otherLogin === 'revisit' || otherLogin === 'missed logout') return page.goto(origin + returnTo);
+            // Stop the pending HTTP request without completing or dismissing the login.
+            await cdp.send('Page.stopLoading');
+            assert.equal(await page.evaluate(() => window.__documentMarker), documentMarker);
+            assert.equal(await page.evaluate(() => window.__accountNotice), undefined);
+            await page.reload();
+            assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'reload');
+          };
+          const [response] = await Promise.all([
+            page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/account/summary')),
+            returnAsB(),
+          ]);
+          assert.equal((await response.json()).user.id, 'account-B');
+          await input.waitFor({ state: 'visible' });
+          assert.notEqual(await page.evaluate(() => window.__documentMarker), documentMarker);
+          if (!differentOwner) {
+            await page.waitForFunction(expected => document.querySelector('.om-sa-composer-editor')?.textContent === expected, prompt);
+            await page.waitForFunction(() => document.querySelector('.om-sa-send-btn')?.disabled === false);
+          }
+          await page.waitForTimeout(500);
+          if (differentOwner) assert.equal(await input.textContent(), '');
+          assert.deepEqual(writes, [], 'a different tab completed login, scenario ' + otherLogin);
+          await page.reload();
+          await input.waitFor({ state: 'visible' });
+          await page.waitForTimeout(500);
+          assert.deepEqual(writes, [], 'reload cannot authorize the draft');
+          return;
+        }
         await page.getByRole('link', { name: 'Complete test login' }).click({ noWaitAfter: true });
         await page.waitForURL(origin + returnTo, { waitUntil: 'commit' });
         await assertLoading(cdp, '#root > .motion-loading', routePath + ' returning');
         returnAssets.resolve();
         await input.waitFor({ state: 'visible' });
         await page.waitForFunction(expected => document.querySelector('.om-sa-composer-editor')?.textContent === expected, prompt);
+        // Wait briefly for the one-shot post-sign-in auto-send to fire and settle.
+        const sendDeadline = Date.now() + 5_000;
+        while (writes.length === 0 && Date.now() < sendDeadline) {
+          await page.waitForTimeout(50);
+        }
         await assertNotBlank(cdp, routePath + ' restored');
         assert.notEqual(await page.evaluate(() => window.__documentMarker), documentMarker);
         assert.equal(page.url(), origin + returnTo);
-        assert.equal(fullNavigations, 2, 'one committed document in each direction');
-        assert.ok(mainNavigations <= 3, 'no additional navigation except initial router history bookkeeping');
-        assert.equal(writes.length, 0, 'authentication is not permission to send a generation');
+        assert.equal(fullNavigations, 4, 'start, identity provider, callback and Studio');
+        assert.ok(mainNavigations - fullNavigations <= 1, 'no additional navigation except initial router history bookkeeping');
+        assert.equal(writes.length, 1, 'explicit Sign in to send auto-submits once after sign-in return');
+        await page.reload();
+        await input.waitFor({ state: 'visible' });
+        await page.waitForTimeout(500);
+        assert.equal(writes.length, 1, 'a reload cannot reuse the completed login');
         if (home) {
           await page.goto(origin + '/settings/account');
           const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
@@ -288,8 +381,8 @@ test('Home and Game Studio restore sign-in drafts and confirmed sign-out returns
         product.closeAllConnections(); identity.closeAllConnections();
         product.close(); identity.close();
       }
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
-  }
-});
+  });
+}

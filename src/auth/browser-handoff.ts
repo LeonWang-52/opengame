@@ -6,7 +6,7 @@ import {
   sanitizeAuthPopupAttemptId,
   type AuthPopupStatus,
 } from '../../shared/auth-popup.ts';
-import { assertSafeReturnTo, randomBase64Url } from './store.ts';
+import { assertSafeReturnTo, randomBase64Url, sha256Hex } from './store.ts';
 
 function escapeHtmlAttr(value: string): string {
   return value
@@ -19,6 +19,29 @@ function escapeHtmlAttr(value: string): string {
 
 export function serializeScriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+// Only the starting tab sees the fragment. Neither it nor the receipt travels to the IdP.
+export function studioLoginScript(state: string, scope?: string): string {
+  const transaction = sha256Hex('studio-login:' + state);
+  const step = scope ? `
+    const pending = JSON.parse(storage.getItem(key));
+    storage.removeItem(key);
+    if (pending && pending.transaction === transaction) {
+      storage.setItem('om:studio-login-success', JSON.stringify({
+        id: pending.id, transaction, owner: ${serializeScriptJson(sha256Hex(transaction + ':' + scope))}
+      }));
+    }` : `
+    const id = storage.getItem('om:studio-login-start');
+    storage.removeItem('om:studio-login-start');
+    storage.removeItem(key);
+    if (id && window.location.hash === '#' + id) storage.setItem(key, JSON.stringify({ id, transaction }));`;
+  return `
+  try {
+    const storage = window.sessionStorage, key = 'om:studio-login-transaction';
+    const transaction = ${serializeScriptJson(transaction)};
+    ${step}
+  } catch {}`;
 }
 
 // A 302 never runs browser code. Publish in the same-origin document before leaving it.

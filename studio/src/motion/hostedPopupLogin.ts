@@ -16,6 +16,8 @@ interface Options {
   workType?: string;
   onEmailExpired?: () => void;
   onExchanging?: () => void;
+  /** Keep an active explicit send/generate/remix auto-submit intent across this login attempt. */
+  preserveAutoSubmit?: boolean;
   disconnect: (providerFailed: boolean) => void;
   beforeRedirect: () => void;
   complete: (result: { method: 'provider' } | { method: 'email'; ownerEpoch?: number }) => void;
@@ -42,7 +44,8 @@ export function beginStudioLogin(options: Options) {
   const fallback = () => {
     if (!current()) return;
     abort();
-    cancelAuthPendingIntent();
+    // An interrupted email exchange or unrelated header sign-in must never auto-resume on fallback.
+    if (!options.preserveAutoSubmit || emailSelected) cancelAuthPendingIntent();
     options.beforeRedirect();
     const login = new URL(buildLoginUrl(options.returnTo, attribution), location.origin);
     // An interrupted email exchange must never silently adopt a different browser account.
@@ -56,7 +59,7 @@ export function beginStudioLogin(options: Options) {
     queueMicrotask(fallback);
   }
   markOdSilentSignInResolved();
-  cancelAuthPendingIntent();
+  if (!options.preserveAutoSubmit) cancelAuthPendingIntent();
   const unsubscribe = subscribePrivateAccountChanged(cancel);
   let waitingForProvider = false;
   let exchanging = false;
@@ -116,7 +119,7 @@ export function beginStudioLogin(options: Options) {
         && confirmed.user.email.trim().toLowerCase() === expectedEmail.trim().toLowerCase()
         ? getPrivateStorageEpoch() : undefined;
       abort();
-      cancelAuthPendingIntent();
+      if (!options.preserveAutoSubmit) cancelAuthPendingIntent();
       dispatchPrivateAccountChanged(false);
       options.complete(expectedEmail === undefined ? { method: 'provider' } : { method: 'email', ownerEpoch: emailOwnerEpoch });
     } catch {

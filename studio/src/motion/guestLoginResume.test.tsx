@@ -15,6 +15,7 @@ import { apiUrl } from '../../../shared/api-paths';
 import { collectDraftCarry, decodeDraftCarry, draftCarryFragment } from '../../../shared/draft-carry';
 import { safeSessionStorage } from '../utils/safeStorage';
 import { applyDraftCarry } from '../utils/draftCarry';
+import { completeRedirect } from '../../tests/guestLoginTestHarness';
 import { legacyDraftHandoff } from '../../tests/legacyDraftTestHarness';
 import { MotionApp } from './MotionApp';
 import { setPrivateSwrIdentity } from './swrCache';
@@ -188,13 +189,13 @@ function stubGameApi(failFirstChat = false) {
   return writes;
 }
 
-it.each(['signed in', 'guest sign-in', 'cancelled sign-in', 'retry'])('sends a hosted Home brief to Pilot as general Super Agent without forcing game mode after %s', async entry => {
+it.each(['signed in', 'guest sign-in', 'other tab', 'cancelled sign-in', 'retry'])('sends a hosted Home brief to Pilot as general Super Agent without forcing game mode after %s', async entry => {
   // Exercise the standard Home brief outside the year-end models-first layout.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-09T12:00:00+08:00'));
   vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
   setCloudFeatureOverridesForTest({ gameStudio: true });
-  const guest = entry === 'guest sign-in' || entry === 'cancelled sign-in';
+  const guest = entry === 'other tab' || entry === 'guest sign-in' || entry === 'cancelled sign-in';
   setCloudAuthHint(guest ? 'guest' : 'authenticated');
   let writes: Call[] = [];
   if (guest) stubGuestApi();
@@ -221,8 +222,7 @@ it.each(['signed in', 'guest sign-in', 'cancelled sign-in', 'retry'])('sends a h
     expect(returnTo).toBe('/explore');
     expect(input.value).toBe(prompt);
     const pending = readAuthPendingDraft();
-    expect(pending).toMatchObject({ action: 'create_brief', instruction: prompt });
-    expect(pending?.autoResume).toBeUndefined();
+    expect(pending).toMatchObject({ action: 'create_brief', instruction: prompt, autoResume: true });
     expect(window.open).not.toHaveBeenCalled();
     expectedKey = pending!.idempotencyKey;
     expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => init?.method === 'POST' && /\/(games|chats|turn)$/.test(String(url)))).toEqual([]);
@@ -232,14 +232,23 @@ it.each(['signed in', 'guest sign-in', 'cancelled sign-in', 'retry'])('sends a h
     resetAccountSummaryCacheForTest();
     setCloudAuthHint('authenticated');
     writes = stubGameApi();
+    if (entry === 'guest sign-in') await completeRedirect();
     await mountApp();
-    expect(writes).toEqual([]);
-    expect(location.pathname).toBe('/explore');
-    expect(readAuthPendingDraft()).toMatchObject({ instruction: prompt, idempotencyKey: expectedKey });
-    expect(readAuthPendingDraft()?.autoResume).toBeUndefined();
-    expect(findHomePromptInput()?.value).toBe(prompt);
-    expect(host.querySelector('[data-kind="pending_draft"]')).toBeNull();
-    await act(async () => send().click());
+    if (entry === 'other tab') {
+      expect(writes).toEqual([]);
+      expect(findHomePromptInput()?.value).toBe(prompt);
+      expect(location.pathname).toBe('/explore');
+      return;
+    }
+    if (entry === 'cancelled sign-in') {
+      expect(writes).toEqual([]);
+      expect(location.pathname).toBe('/explore');
+      expect(readAuthPendingDraft()).toMatchObject({ instruction: prompt, idempotencyKey: expectedKey });
+      expect(readAuthPendingDraft()?.autoResume).toBeUndefined();
+      expect(findHomePromptInput()?.value).toBe(prompt);
+      expect(host.querySelector('[data-kind="pending_draft"]')).toBeNull();
+      await act(async () => send().click());
+    }
   } else {
     await act(async () => send().click());
   }
@@ -640,4 +649,14 @@ it('retains an empty NB3 hub intent across sign-in before a prompt has been ente
   } finally {
     clearPersistedStudioDraft(key);
   }
+});
+
+it('clears guest send and auth pending drafts when switching away from an authenticated account', async () => {
+  const { SA_GUEST_SEND_DRAFT_KEY } = await import('./authRecoveryStore');
+  setPrivateSwrIdentity({ userId: 'user-a' });
+  safeSessionStorage()?.setItem(SA_GUEST_SEND_DRAFT_KEY, JSON.stringify({ text: 'Private prompt A', autoSend: true, savedAt: Date.now() }));
+  saveAuthPendingDraft({ action: 'create_brief', instruction: 'Private brief A', autoResume: true });
+  setPrivateSwrIdentity({ userId: 'user-b' });
+  expect(safeSessionStorage()?.getItem(SA_GUEST_SEND_DRAFT_KEY)).toBeNull();
+  expect(readAuthPendingDraft()).toBeNull();
 });

@@ -1,4 +1,9 @@
-import { CARRY_STUDIO_DRAFTS_KEY, STUDIO_DRAFT_OWNER_KEY as ownerKey } from '../../../shared/draft-carry';
+import {
+  CARRY_GUEST_SEND_DRAFT_KEY,
+  CARRY_PENDING_DRAFT_KEY,
+  CARRY_STUDIO_DRAFTS_KEY,
+  STUDIO_DRAFT_OWNER_KEY as ownerKey,
+} from '../../../shared/draft-carry';
 import { safeLocalStorage, safeSessionStorage } from '../utils/safeStorage';
 import { PRIVATE_SCOPE_STORAGE_KEY, STUDIO_LOGOUT_REVISION } from './privateAccountStorage';
 import { getPrivateSwrIdentity, subscribePrivateStorageInvalidation } from './swrCache';
@@ -59,14 +64,24 @@ export function bindStudioStorage(storage: Storage, shared: Storage | null, scop
   const binding = JSON.stringify([scope, shared?.getItem(PRIVATE_SCOPE_STORAGE_KEY), revision]);
   const owner = storage.getItem(ownerKey);
   if (owner === binding) return;
-  if (owner !== guest) discardSession(storage);
+  if (owner !== guest) {
+    discardSession(storage);
+    if (owner) {
+      removeStoredValue(storage, CARRY_GUEST_SEND_DRAFT_KEY);
+      removeStoredValue(storage, CARRY_PENDING_DRAFT_KEY);
+    }
+  }
   storage.setItem(ownerKey, binding);
 }
 
-function retireStudioDrafts() {
+export function retireStudioDrafts() {
   try {
     const storage = safeSessionStorage();
-    if (storage) discardSession(storage);
+    if (storage) {
+      discardSession(storage);
+      removeStoredValue(storage, CARRY_GUEST_SEND_DRAFT_KEY);
+      removeStoredValue(storage, CARRY_PENDING_DRAFT_KEY);
+    }
   } finally {
     for (const listener of listeners) listener();
   }

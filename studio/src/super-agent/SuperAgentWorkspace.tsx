@@ -94,6 +94,7 @@ import { notifyRuntimesChanged, openAgentRuntimesSettings, useAgentRuntimes } fr
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { resolveFableAgentSelection, type FableAgentSelectionMatch } from '../motion/model-hubs/fableCollection';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
+import { useInstantStarterPreview } from './useInstantStarterPreview';
 import { loadLastCloudModel, saveLastCloudModel, savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { useBackgroundTasksPolling, useOptionalAgentTasks } from './AgentTasksContext';
 import { upsertChatSummary } from './chatSummaryHelpers';
@@ -866,31 +867,24 @@ export function SuperAgentWorkspace({
   const viewerChoices = useRef(new Map<string, boolean>());
   const rememberViewerChoice = (open: boolean) => {
     if (!chatId) return;
-    const key = viewerChoiceKey(chatOwner, chatId);
-    viewerChoices.current.set(key, open);
+    const key = viewerChoiceKey(chatOwner, chatId); viewerChoices.current.set(key, open);
     try { writeStorage('session', key, String(open)); } catch { /* The current workspace still remembers the choice. */ }
   };
   const previousHomeVisit = useRef(homeVisit);
+  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>(NEW_VIEWER_TAB_ID);
+  const handleSendRef = useRef<typeof handleSend | null>(null);
+  const instant = useInstantStarterPreview({ locale, t, cloudGuest, homeVisit, requestedMode, chatId, activeChat, handleSendRef, setOpenTabIds, setActiveTabId, newViewerTabId: NEW_VIEWER_TAB_ID, setViewerOpen, setViewerExpanded });
   useEffect(() => {
     if (previousHomeVisit.current === homeVisit) return;
-    previousHomeVisit.current = homeVisit;
-    pendingCreatedChatIdRef.current = null;
-    setDraftSeed(null);
-    setViewerOpen(false);
-    setViewerExpanded(false);
-    handledRequestedGameRef.current = null;
+    previousHomeVisit.current = homeVisit; pendingCreatedChatIdRef.current = null;
+    setDraftSeed(null); setViewerOpen(false); setViewerExpanded(false); handledRequestedGameRef.current = null;
   }, [homeVisit]);
   // Clear a one-shot mode seed once the route owns that mode so later Browser Back to `/agent` resets to CreationHome.
-  useEffect(() => {
-    if (draftSeed?.mode && requestedMode === draftSeed.mode) {
-      setDraftSeed(null);
-    }
-  }, [draftSeed, requestedMode]);
+  useEffect(() => { if (draftSeed?.mode && requestedMode === draftSeed.mode) setDraftSeed(null); }, [draftSeed, requestedMode]);
   const viewerPaneId = useId();
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const [viewerHeight, setViewerHeight] = useState<number | null>(null);
-  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string>(NEW_VIEWER_TAB_ID);
   const [automaticallyOpenedMotionId, setAutomaticallyOpenedMotionId] = useState<string | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
@@ -902,7 +896,7 @@ export function SuperAgentWorkspace({
   const latestSnapshot = useRef<SuperAgentChat | null>(initialCachedChat);
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
   const staleActiveChat = Boolean(active && activeChat && activeChat.id !== pendingCreatedChatIdRef.current && (chatId ? activeChat.id !== chatId : true));
-  const effectiveActiveChat = staleActiveChat ? null : activeChat;
+  const effectiveActiveChat = staleActiveChat ? null : (activeChat ?? (!chatId ? instant.instantPreview?.chat ?? null : null));
   const effectiveLoadingChat = loadingChat || Boolean(active && chatId && !cloudGuest && !effectiveActiveChat && !loadFailed);
   const effectiveViewerOpen = staleActiveChat ? false : viewerOpen;
   const localPreviewArtifactIds = useMemo(
@@ -2202,6 +2196,7 @@ export function SuperAgentWorkspace({
       endSending();
     }
   };
+  handleSendRef.current = handleSend;
 
   const handleStop = async () => {
     if (!activeChat) return;
@@ -4108,7 +4103,7 @@ export function SuperAgentWorkspace({
             followUpBehavior={followUpBehavior}
             onBack={onBack}
             onChangeRequestedMode={onChangeRequestedMode && ((mode, designModule) => {
-              setDraftSeed(null);
+              instant.clearInstantPreview(); setDraftSeed(null);
               if (designModule !== undefined) onChangeRequestedMode(mode, designModule);
               else onChangeRequestedMode(mode);
             })}
@@ -4135,6 +4130,7 @@ export function SuperAgentWorkspace({
             onChangeSelection={handleChangeSelection}
             onChangePermissionMode={mode => void handleChangePermissionMode(mode)}
             onSend={handleSend}
+            {...instant.streamProps}
             onUpdateQueued={handleUpdateQueued}
             onDeleteQueued={queueId => void handleDeleteQueued(queueId)}
             onSendQueuedNow={queueId => void handleSendQueuedNow(queueId)}

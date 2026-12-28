@@ -296,8 +296,8 @@ export function GenerationParameters({ modelLocked, isLockedParameter, onLockedP
   };
   const planLocked = (field: GenerationOption, value: unknown) =>
     modelLocked || (typeof value === 'string' && isLockedParameter?.(field.key, value));
-  const lockedChoice = (field: GenerationOption, value: unknown) => planLocked(field, value)
-    || (field.key === 'resolution' && typeof value === 'string' && isLockedResolution?.(value));
+  const isResolutionField = (key: string) => key === 'resolution' || (model.modality === 'image' && key === 'size');
+  const lockedChoice = (field: GenerationOption, value: unknown) => planLocked(field, value) || (isResolutionField(field.key) && typeof value === 'string' && isLockedResolution?.(value));
   const choicesFor = (field: GenerationOption) => {
     const choices = field.choices ?? [];
     if (field.key !== 'resolution' || !allowedResolutions) return choices;
@@ -323,7 +323,7 @@ export function GenerationParameters({ modelLocked, isLockedParameter, onLockedP
       onLockedParameterClick?.();
       return;
     }
-    if (field.key === 'resolution' && typeof value === 'string' && isLockedResolution?.(value)) {
+    if (isResolutionField(field.key) && typeof value === 'string' && isLockedResolution?.(value)) {
       const option = field.choices?.find(c => c.value === value);
       setOpenPopover(null);
       onLockedResolutionClick?.(value, formatResolutionLabel(option?.label ?? value));

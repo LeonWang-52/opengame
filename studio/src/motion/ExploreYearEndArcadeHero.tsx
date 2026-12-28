@@ -41,6 +41,7 @@ import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { isKnownCloudGuest, useCloudDisklessMode } from '../utils/cloudRuntime';
 import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import { clearAuthPendingDraft, isHomeBriefDraftAction, matchesAuthReturnPath, readAuthPendingDraft } from './authRecoveryStore';
+import { readInitialPendingBrief, usePendingBriefAutoResume } from './usePendingBriefAutoResume';
 import { homeBriefHandoff } from './superAgentHandoff';
 import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 
@@ -460,10 +461,10 @@ export function ExploreYearEndArcadeHero({
   const [hasSwitchedChannel, setHasSwitchedChannel] = useState(false);
   const [crtHovered, setCrtHovered] = useState(false);
   const [promptFocused, setPromptFocused] = useState(false);
-  const [promptValue, setPromptValue] = useState(() => {
-    const pending = cloud ? readAuthPendingDraft() : null;
-    return isHomeBriefDraftAction(pending?.action) && matchesAuthReturnPath(pending?.returnTo ?? '')
-      ? pending?.instruction ?? '' : '';
+  const [promptValue, setPromptValue] = useState(() => readInitialPendingBrief(cloud));
+  usePendingBriefAutoResume({
+    enabled: cloud, chrome, draft: promptValue, page: 'explore', studio: 'super_agent', viewKeyPrefix: 'explore_brief_autosend',
+    onResume: (trimmed, key) => { setPromptValue(''); if (onSubmitCloudBrief) onSubmitCloudBrief(homeBriefHandoff(trimmed, key)); else onStartGame?.(trimmed); },
   });
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [emptyNudge, setEmptyNudge] = useState(false);
@@ -472,11 +473,7 @@ export function ExploreYearEndArcadeHero({
   const [dockIdeasOpen, setDockIdeasOpen] = useState(false);
   const [dockEmptyNudge, setDockEmptyNudge] = useState(false);
   const [dockPortalHost, setDockPortalHost] = useState<HTMLElement | null>(null);
-  const [rightHandMotion, setRightHandMotion] = useState<RightHandMotionState>({
-    phase: 'idle',
-    buttonIdx: null,
-    seq: 0,
-  });
+  const [rightHandMotion, setRightHandMotion] = useState<RightHandMotionState>({ phase: 'idle', buttonIdx: null, seq: 0 });
   const [hoveredButtonIdx, setHoveredButtonIdx] = useState<number | null>(null);
 
   const heroRef = useRef<HTMLElement>(null);

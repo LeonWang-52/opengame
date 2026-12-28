@@ -139,6 +139,11 @@ export function parseMediaGenerationInput(raw: Record<string, unknown>): ParsedG
       location: parseLocation(entry.location),
     }));
 
+  if (raw.requireSignupGrant === true && (references.length !== rawRefs.length
+    || (raw.references !== undefined && !Array.isArray(raw.references)))) {
+    throw new CloudError('INVALID_ARGUMENT', 'Invalid signup image reference in queued job.', { status: 400 });
+  }
+
   return {
     ...(raw.requireSignupGrant === true ? { requireSignupGrant: true } : {}),
     modality: modalityRaw,

@@ -30,6 +30,7 @@ import { peekCachedGateway } from './gatewayCache';
 import { assertRetryEpoch, buildRetryAssetRequest } from './videoSubmissionDefaults';
 import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { AssetGenerationCard } from './AssetCreationVisuals';
+import { GenerationWaitUpsellBar } from './monetization/GenerationWaitUpsellBar';
 import { AssetGenerationPlaceholder } from './AssetGenerationPlaceholder';
 import { MediaGenerationHistory } from './MediaGenerationHistory';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
@@ -1163,16 +1164,8 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
   }, [selected, versionId, jobs, taskIds.direct, sessionJobIds]);
   const detailActivity = detailActivityJob ? (
     <div className="om-asset-current-job">
-      <AssetGenerationCard
-        job={detailActivityJob}
-        pageName={studio ? 'creative_studio' : 'assets'}
-        studioId={studio?.destination.studio.id ?? 'assets'}
-        onCancel={cancelJob}
-        onView={viewJob}
-        onRetrySave={retrySave}
-        onResume={resumeJob}
-        onRetryJob={retryFailedJob}
-      />
+      <AssetGenerationCard job={detailActivityJob} pageName={studio ? 'creative_studio' : 'assets'} studioId={studio?.destination.studio.id ?? 'assets'} onCancel={cancelJob} onView={viewJob} onRetrySave={retrySave} onResume={resumeJob} onRetryJob={retryFailedJob} />
+      <GenerationWaitUpsellBar jobs={jobs} job={detailActivityJob} pageName={studio ? 'creative_studio' : 'assets'} studioId={studio?.destination.studio.id ?? 'assets'} />
     </div>
   ) : undefined;
   return <div ref={pageRef} className="om-assets-page" data-odui-surface="assets" data-community={communityView || undefined} data-scene={studio?.destination.scene.id} data-scene-layout={layout} data-image-dock={inImageDock && creating ? 'true' : undefined} data-dock-collapsed={canCollapseDock && dockCollapsed ? 'true' : undefined}

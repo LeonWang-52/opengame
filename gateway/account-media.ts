@@ -24,6 +24,8 @@ export function accountMediaState(account: AccountSummary): Partial<AccountMedia
   return {
     ...(mediaEntitlement ? { mediaEntitlement } : {}),
     ...(plan ? { plan } : {}),
+    ...(signedIn && account.billingUnavailable === false && account.imageResolutionLimits
+      ? { imageResolutionLimits: account.imageResolutionLimits } : {}),
     ...(mediaEntitlement !== 'included' && hasBalance !== undefined ? { hasBalance } : {}),
     reason,
   };

@@ -412,15 +412,31 @@ button.om-app-brand {
   background: color-mix(in srgb, var(--motion-text) 5%, transparent);
 }
 
+.om-app-sidebar-hover-icon {
+  position: relative;
+}
+
+.om-app-sidebar-hover-icon > [data-variant='line'],
 .om-app-sidebar-hover-icon > [data-variant='fill'] {
-  display: none;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.om-app-sidebar-hover-icon > [data-variant='line'] {
+  opacity: 1;
+}
+
+.om-app-sidebar-hover-icon > [data-variant='fill'] {
+  opacity: 0;
 }
 
 .om-app-sidebar-hover-icon[data-filled='true'],
 .om-app-sidebar-new-task:hover .om-app-sidebar-hover-icon,
 .om-app-sidebar[data-workspace-only='true'] .om-app-sidebar-item:hover .om-app-sidebar-hover-icon {
-  & > [data-variant='line'] { display: none; }
-  & > [data-variant='fill'] { display: block; }
+  & > [data-variant='line'] { opacity: 0; }
+  & > [data-variant='fill'] { opacity: 1; }
 }
 
 :root[data-motion-ui][data-motion-studio] .om-app-sidebar-new-task:hover {
@@ -439,6 +455,7 @@ button.om-app-brand {
   height: 18px;
   flex-shrink: 0;
   color: var(--motion-muted);
+  transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .om-app-sidebar-item:is(:hover, [data-active='true']) .om-app-sidebar-item-icon {

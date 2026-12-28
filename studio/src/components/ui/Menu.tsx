@@ -132,6 +132,12 @@ interface MenuProps
   trigger: ReactElement;
   /** Standard hover/focus hint for the menu trigger. */
   tooltip?: string;
+  /** Opens the menu when hovering the trigger (with pointer-safe grace delay into the popup). */
+  openOnHover?: boolean;
+  /** Hover open delay in ms when `openOnHover` is enabled. */
+  hoverDelay?: number;
+  /** Hover close delay in ms when `openOnHover` is enabled. */
+  closeDelay?: number;
   presentation?: "standard" | "panel";
   /** The items: `MenuItem`, `MenuRadioGroup`, `MenuSeparator`. */
   children: ReactNode;
@@ -145,6 +151,9 @@ export function Menu({
   trigger,
   anchor,
   tooltip,
+  openOnHover,
+  hoverDelay,
+  closeDelay,
   presentation = "standard",
   children,
   side = "bottom",
@@ -156,10 +165,18 @@ export function Menu({
   "data-preview-state": previewState,
   ...root
 }: MenuProps) {
+  const triggerNode = (
+    <BaseMenu.Trigger
+      openOnHover={openOnHover}
+      delay={hoverDelay}
+      closeDelay={closeDelay}
+      render={trigger}
+    />
+  );
   return (
     <BaseMenu.Root {...root}>
-      {tooltip === undefined ? <BaseMenu.Trigger render={trigger} /> : (
-        <Tooltip label={tooltip} wrap><BaseMenu.Trigger render={trigger} /></Tooltip>
+      {tooltip === undefined || openOnHover ? triggerNode : (
+        <Tooltip label={tooltip} wrap>{triggerNode}</Tooltip>
       )}
       <MenuPopupSurface
         anchor={anchor}

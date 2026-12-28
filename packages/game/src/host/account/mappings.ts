@@ -1,6 +1,8 @@
 import type { HostMapping } from '../../../build/resolve-host.ts';
 
 export default [
+  { from: 'studio/src/gameHostBoundary/guestSend.ts', to: './draft.ts',
+    exports: ['canAccessGuestDraft', 'useGuestSendPermission'] },
   { from: 'studio/src/gameHostBoundary/availability.ts', to: './runtime.ts',
     exports: ['modelCatalogAvailable', 'useGameDraftGuard', 'useGameSessionRetry', 'useGameDraftReady', 'useGameBillingAvailable'] },
   { from: 'studio/src/gameHostBoundary/account.ts', to: './boundary.ts',

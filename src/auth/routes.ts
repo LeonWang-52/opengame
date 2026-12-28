@@ -1,10 +1,10 @@
 import { browserSessionStatus, hostedPopup, hostedPopupError } from './hosted-popup.ts';
 import {
   HANDOFF_SILENT_PREFIX, SILENT_SIGNIN_COOKIE_PREFIX, SILENT_SIGNIN_COOKIE_MAX_AGE_SEC,
-  silentSignInCookieName, silentSignInCookie, markHandoffDenial, releaseHandoffGroup, HANDOFF_COOKIE_PREFIX,
+  parseSilentSignInAttempt, silentSignInCookieName, silentSignInCookie, markHandoffDenial, releaseHandoffGroup, HANDOFF_COOKIE_PREFIX,
 } from './silent-signin.ts';
 import { updateAccountSwitch, type AccountSwitchAction } from '../../shared/account-switch.ts';
-import { redirectWithAccountSwitch, renderAuthPopupCallbackResponse, serializeScriptJson } from './browser-handoff.ts';
+import { redirectWithAccountSwitch, renderAuthPopupCallbackResponse, serializeScriptJson, studioLoginScript } from './browser-handoff.ts';
 import { isPublicPricingTargetPath, normalizePricingTicket } from './pricing-ticket.ts';
 import { canonicalPricingHref, LOCALIZED_PRICING_PREFIXES } from '../../shared/pricing-locales.ts';
 import { LANDING_ATTRIBUTION_KEYS, sanitizeLandingAttributionValue } from '../../tracking/landing-attribution.ts';
@@ -446,23 +446,6 @@ function isSilentSignInState(state: string): boolean {
   return state.startsWith(SILENT_SIGNIN_STATE_PREFIX);
 }
 
-interface SilentSignInAttempt {
-  txCookieValue: string | null;
-}
-
-function parseSilentSignInAttempt(raw: string | undefined): SilentSignInAttempt {
-  const fallback: SilentSignInAttempt = { txCookieValue: null };
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(decodeURIComponent(raw)) as { tx?: unknown };
-    return {
-      txCookieValue: typeof parsed.tx === 'string' && parsed.tx ? parsed.tx : null,
-    };
-  } catch {
-    return fallback;
-  }
-}
-
 function flaggedReturnLocation(returnTo: string, flag: string, value: string): string {
   const target = new URL(assertSafeReturnTo(returnTo), 'http://local.invalid');
   // Dot segment normalization can expose a second leading slash. Revalidate
@@ -784,9 +767,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         }
       }
     }
+    const studioLogin = !silent && !popup && !switchAccount && !parseDesktopStartReturnTo(returnTo)
+      && c.req.header('sec-fetch-site') === 'same-origin' && c.req.query('surface') === 'cloud_web'
+      && (dntSuppressed || hookId === 'onboarding_signin' || hookId === 'other_hook');
     let login;
     try {
       login = await deps.oidc.startLogin(returnTo, {
+        ...(studioLogin ? { statePrefix: 'studio.' } : {}),
         popup, popupAttemptId, trackingSuppressed: dntSuppressed, callbackUrl: mergedSiteCallbackUrl(deps.config, c.req.raw),
         ...(previous ? { previousUserId: previous.auth.userId } : {}),
         prompt: switchAccount ? 'login' : prompt,
@@ -852,10 +839,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     }
     const resolveSocialAccount = popup && !switchAccount && prompt === 'none' &&
       hostedPopup(deps, requestAppOrigin(deps.config, c.req.raw), cookies).accepts(popupAttemptId);
-    if (motionLane || resolveSocialAccount) {
+    if (motionLane || resolveSocialAccount || studioLogin) {
       return redirectWithAccountSwitch(headers, authorizationUrl, accountSwitchScript(state, {
         phase: 'start', via: switchAccount ? 'switch' : 'login', popupAttemptId,
-      }), resolveSocialAccount ? {
+      }) + (studioLogin ? studioLoginScript(state) : ''), resolveSocialAccount ? {
         apiOrigin: new URL(deps.config.OPENDESIGN_API_URL).origin,
         errorPath: publicPageFor(deps.config, c.req.raw)(`/auth/popup-error/${popupAttemptId}`),
       } : undefined);
@@ -1085,8 +1072,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           headers,
         });
       }
-      if (switchScript) {
-        return redirectWithAccountSwitch(headers, publicPage(assertSafeReturnTo(returnTo)), switchScript);
+      const receipt = !desktopTarget && state.startsWith('studio.')
+        ? studioLoginScript(state, membership.user.id + ':' + membership.workspace.id) : '';
+      if (switchScript || receipt) {
+        return redirectWithAccountSwitch(headers, publicPage(assertSafeReturnTo(returnTo)), switchScript + receipt);
       }
       headers.set('Location', returnTo);
       return new Response(null, { status: 302, headers });

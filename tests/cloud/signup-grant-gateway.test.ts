@@ -33,6 +33,7 @@ it('projects the public image offer and refreshes the exact workspace gift over 
     assert.equal(c.req.query('workspaceId'), 'amr-personal');
     return c.json({
       balanceUsd,
+      imageResolutionLimits: { default: '1K', models: { 'ordinary-image': '2K' } },
       signupGrantUsage: {
         ...offer, balanceUsd, expiresAt, grantId: 'gift-private',
         status: balanceUsd === '0.0000' ? 'exhausted' : 'active',
@@ -43,7 +44,15 @@ it('projects the public image offer and refreshes the exact workspace gift over 
     balanceUsd,
     signupGrantUsage: { ...offer, balanceUsd, expiresAt, status: 'active' },
   }));
-  upstream.get('/api/v1/media/models', c => c.json({ models: [{ model: 'gift-image', kind: 'image', capabilities: { quality: { values: ['low', 'medium'], default: 'low' } } }] }));
+  upstream.get('/api/v1/media/models', c => c.json({ models: [{ model: 'gift-image', kind: 'image', signup_grant_options: { image_to_image: true, max_input_images: 1 }, capabilities: { edits: false, max_input_images: 1, quality: { values: ['low', 'medium'], default: 'low' } } }] }));
+  upstream.post('/api/v1/media/images/signup-grant/generations', async c => {
+    assert.equal(c.req.header('x-vela-require-signup-grant'), 'true');
+    assert.equal(c.req.header('idempotency-key'), 'reference-job');
+    assert.deepEqual(await c.req.json(), {
+      model: 'gift-image', prompt: 'Keep the flower', quality: 'low', images: ['flower-asset'],
+    });
+    return c.json({ task_id: 'reference-task' }, 202);
+  });
   upstream.post('/api/v1/media/images/generations', async c => {
     assert.equal(c.req.header('x-internal-token'), 'test-s2s-token');
     assert.equal(c.req.header('x-workspace-team-id'), 'amr-personal');
@@ -98,11 +107,27 @@ it('projects the public image offer and refreshes the exact workspace gift over 
     const response = await app.request(path);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
-    return (await response.json()).billing.signupGrantUsage;
+    const { billing } = await response.json();
+    assert.deepEqual(billing.imageResolutionLimits, { default: '1K', models: { 'ordinary-image': '2K' } });
+    return billing.signupGrantUsage;
   }
   assert.deepEqual(await readUsage(accountPaths.summary), {
     ...offer, status: 'active', balanceUsd: '0.0050', expiresAt,
   });
+  const ctx = gatewayCallContextFromAuth(auth);
+  const models = await gateway.listMediaModels(ctx);
+  assert.equal(models[0]?.supportsImageReference, false);
+  assert.equal(models[0]?.supportsSignupGrantReference, true);
+  assert.equal(models[0]?.maxInputImages, undefined);
+  await assert.rejects(gateway.submitTask(ctx, {
+    jobId: 'paid-reference-job', modality: 'image', mode: 'text-to-image', modelId: 'gift-image',
+    prompt: 'Keep the flower', parameters: { quality: 'low' }, inputs: [{ remoteAssetId: 'flower-asset' }],
+  }), /does not support paid reference edits/);
+  assert.equal((await gateway.submitTask(ctx, {
+    jobId: 'reference-job', requireSignupGrant: true,
+    modality: 'image', mode: 'text-to-image', modelId: 'gift-image',
+    prompt: 'Keep the flower', parameters: { quality: 'low' }, inputs: [{ remoteAssetId: 'flower-asset' }],
+  })).remoteTaskId, 'reference-task');
   assert.equal((await gateway.submitTask(gatewayCallContextFromAuth(auth), {
     jobId: 'trial-job', modality: 'image', mode: 'text-to-image', modelId: 'gift-image',
     prompt: 'Yellow flower', parameters: { quality: 'low' }, inputs: [],
@@ -186,4 +211,47 @@ it('classifies signup restrictions on generation and estimate responses as user 
   assert.equal(signupRestrictionError(403, { error: 'invalid_request' }), undefined);
   assert.equal(signupRestrictionError(403, { error: 'tier_model_not_entitled', issues }), undefined);
   assert.equal(signupRestrictionError(402, { error: 'signup_grant_insufficient' }), undefined);
+});
+
+it('keeps ordinary live image access independent of the scoped grant and expires only matching grant rows', async () => {
+  const { buildGatewayStatus } = await import('../../src/services/model-gateway.ts');
+  const { isModelRunnableOnProvider } = await import('../../shared/gateway.ts');
+  const gateway = new OpenDesignModelGateway({
+    apiUrl: 'https://amr.test', linkUrl: 'https://link.test',
+    fetcher: async () => Response.json({ models: [
+      { model: 'ordinary', kind: 'image', image_access: 'catalog' },
+      { model: 'gift', kind: 'image', image_access: 'grant' },
+      { model: 'uncovered', kind: 'image', signup_grant_only: true },
+      { model: 'legacy', kind: 'image' },
+    ] }),
+  });
+  const models = await gateway.listMediaModels({ workspaceId: 'ws', appUserId: 'actor' });
+  const [ordinary, gift, uncovered, legacy] = models;
+  assert.deepEqual(models.map(model => model.imageAccess), ['catalog', 'grant', 'grant', undefined]);
+  const billing = {
+    plan: 'free', mediaEntitlement: 'not-included' as const,
+    signupGrant: { status: 'active' as const, expiresAt: '2099-01-01', remainingUsd: '1', allowedModels: ['uncovered'] },
+    signupGrantUsage: {
+      enabled: true, status: 'active' as const, balanceUsd: '1', expiresAt: '2099-01-01', defaultImageModelId: 'gift',
+      models: ['ordinary', 'gift'].map(publicModelId => ({ publicModelId, requestKind: 'image_generations' as const })),
+    },
+  };
+  const status = buildGatewayStatus(models, { image: uncovered.id }, billing);
+  const provider = status.providers[0]!;
+  assert.deepEqual(provider.entitledModelIds, [ordinary.id, gift.id]);
+  assert.deepEqual(provider.signupGrantOnlyModelIds, [gift.id]);
+  assert.equal(status.routes.image, ordinary.id);
+  assert.equal(isModelRunnableOnProvider(gift, [provider]), true);
+  assert.equal(isModelRunnableOnProvider(legacy, [provider]), false);
+  const expired = { ...provider, signupGrantExpiresAt: '2000-01-01' };
+  assert.equal(isModelRunnableOnProvider(gift, [expired]), false);
+  assert.equal(isModelRunnableOnProvider(ordinary, [expired]), true);
+  assert.equal(isModelRunnableOnProvider({ ...ordinary, source: 'builtin' }, [provider]), false);
+  assert.equal(isModelRunnableOnProvider(ordinary, buildGatewayStatus(models, {}, null).providers), false);
+  assert.equal(isModelRunnableOnProvider({ ...ordinary, modality: 'video' }, [{ ...provider, entitledModelIds: [] }]), false);
+  for (const credentialSource of ['stored', 'environment'] as const) {
+    assert.equal(isModelRunnableOnProvider(legacy, [{ id: 'opendesign', available: true, credentialSource }]), true);
+  }
+  const inactive = buildGatewayStatus(models, {}, { ...billing, signupGrantUsage: { ...billing.signupGrantUsage, status: 'expired' } });
+  assert.deepEqual(inactive.providers[0]!.entitledModelIds, [ordinary.id]);
 });

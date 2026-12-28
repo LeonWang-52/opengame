@@ -1,8 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssetDraft } from './AssetComposer';
 import { getPrivateSwrIdentity } from './swrCache';
 import { clearGuestStudioAutoSubmit, retireUnclaimedStudioIntent } from './authRecoveryStore';
+import { guestActionStore, revokeGuestAction } from './guestAction';
 import { subscribeStudioDraftReset } from './studioDraftSession';
+
+export function useGuestAction() {
+  return useSyncExternalStore(guestActionStore.subscribe, guestActionStore.approved, () => null);
+}
+
+export function useGuestLoginReturn() {
+  const waiting = useSyncExternalStore(guestActionStore.subscribe, guestActionStore.waiting, () => false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timeout = window.setTimeout(revokeGuestAction, 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [waiting]);
+  return waiting;
+}
 
 /** A guest navigation into login must keep the one-shot intent until the account is known. */
 function leaveSignedInPage() {

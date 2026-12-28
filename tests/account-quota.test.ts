@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AccountRequestError, OpenDesignAccount } from '../gateway/account.ts';
+import { accountMediaState } from '../gateway/account-media.ts';
 import { productionApi } from '../gateway/opendesign.ts';
 
 const profile = { apiUrl: productionApi, user: { id: 'quota-user' }, controlKey: 'quota-control', controlKeyId: 'quota-key', runtimeKey: 'quota-runtime' };
@@ -237,4 +238,46 @@ test('listWorkspaces marks control key rejected on 401 only and preserves signed
     err => err instanceof AccountRequestError && err.status === 401 && err.code === 'unauthorized',
   );
   assert.equal((await account.summary()).state, 'reauth-required');
+});
+
+test('image limits come only from the current signed-in billing summary', async t => {
+  const { account, responses, saveProfile } = await setup(t);
+  const limits = { default: '1K', models: { custom: '2K' } };
+  responses.billing = () => Response.json({
+    membershipTier: 'pro', balanceUsd: '12.34',
+    imageResolutionLimits: { ...limits, models: { ...limits.models, unknown: '8K' } },
+  });
+  const summary = await account.summary(true);
+  assert.deepEqual(summary.imageResolutionLimits, limits);
+  assert.deepEqual(accountMediaState(summary).imageResolutionLimits, limits);
+  assert.equal(accountMediaState({ ...summary, state: 'reauth-required' }).imageResolutionLimits, undefined);
+  assert.equal(accountMediaState({ ...summary, billingUnavailable: true }).imageResolutionLimits, undefined);
+  summary.imageResolutionLimits!.models!.custom = '4K';
+  assert.deepEqual((await account.summary()).imageResolutionLimits, limits);
+  await saveProfile({ controlKeyId: 'different-key' });
+  assert.equal((await account.summary()).imageResolutionLimits, undefined);
+  await saveProfile();
+  assert.equal((await account.summary()).imageResolutionLimits, undefined);
+  await account.summary(true);
+  await writeFile(path.join(account.root, 'session.json'), JSON.stringify({ id: 'another-session' }));
+  assert.equal((await account.summary()).imageResolutionLimits, undefined);
+});
+
+test('failed, expired, missing and malformed billing limits discard previous values', async t => {
+  const { account, responses } = await setup(t);
+  const current = { membershipTier: 'pro', balanceUsd: '12.34' };
+  for (const response of [
+    Response.json(current),
+    Response.json({ ...current, imageResolutionLimits: { default: '8K' } }),
+    new Response(null, { status: 503 }),
+    new Response(null, { status: 401 }),
+  ]) {
+    responses.billing = () => Response.json({ ...current, imageResolutionLimits: { default: '2K' } });
+    assert.deepEqual((await account.summary(true)).imageResolutionLimits, { default: '2K' });
+    responses.billing = () => response;
+    const summary = await account.summary(true);
+    if (response.status === 401) assert.equal(summary.state, 'reauth-required');
+    assert.equal(Object.hasOwn(summary, 'imageResolutionLimits'), false);
+    assert.equal(Object.hasOwn(await account.summary(), 'imageResolutionLimits'), false);
+  }
 });

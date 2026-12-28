@@ -3,7 +3,8 @@ import { buildSuperAgentHandoff, type SuperAgentHandoffPayload } from '../../../
 import { scenarioConcisePrompt, type ScenarioDefinition } from '../../../shared/scenarios';
 import type { ScenarioRun } from '../../../shared/scenario-runs';
 import type { SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../shared/super-agent';
-import type { AdsChannelPackId, UploadedSeedReference } from './adsStudioSeed';
+import type { SignupGrantUsage } from '../../../shared/signup-grant';
+import { heroSignupGrantGuidance, productUrlGuidance, type AdsChannelPackId, type UploadedSeedReference } from './adsStudioSeed';
 import type { CuratedAdTemplate } from './curatedAdTemplates';
 
 export type AdsHeroHandoffInput = {
@@ -25,8 +26,7 @@ export type AdsHeroHandoffInput = {
   activeStyleLabel: string;
   activeStyleSub: string;
   isQuickHero?: boolean;
-  signupGrantImageModels?: readonly string[];
-  preferStarterGrantModels?: boolean;
+  signupGrantUsage?: SignupGrantUsage;
   agentSelection?: SuperAgentHandoffPayload['agentSelection'];
   t: (key: string, params?: Record<string, string | number>) => string;
 };
@@ -50,8 +50,7 @@ export function buildAdsHeroHandoffPayload({
   activeStyleLabel,
   activeStyleSub,
   isQuickHero = false,
-  signupGrantImageModels = [],
-  preferStarterGrantModels = false,
+  signupGrantUsage,
   agentSelection,
   t,
 }: AdsHeroHandoffInput): SuperAgentHandoffPayload {
@@ -99,6 +98,9 @@ export function buildAdsHeroHandoffPayload({
   const baseWorkflowInstructions = scenarioDef
     ? scenarioConcisePrompt(scenarioDef, ensuredRun, { customPrompt: visiblePrompt, locale })
     : '';
+  const starterGuidance = isQuickHero
+    ? heroSignupGrantGuidance(signupGrantUsage, uploadedPhoto ? 'photo' : urlPart ? 'url' : 'brief')
+    : null;
   const adsGuidanceLines = [
     isQuickHero
       ? '[Marketing Studio Fast-Start Directives (Phase 1 · Hero Visual)]'
@@ -107,17 +109,13 @@ export function buildAdsHeroHandoffPayload({
     isQuickHero
       ? '- Fast-Start scope & budget: Generate ONE publication-ready hero visual poster (image) plus a concise headline and 3 selling-point bullets within 60–90 seconds (aim for <= 8 tool calls). Do NOT build landing pages, multi-scene videos, or ZIP bundles in this turn. Once delivered, the user can expand this hero visual into a full 6-piece kit with one click.'
       : null,
-    isQuickHero && preferStarterGrantModels && signupGrantImageModels.length > 0
-      ? `- Free starter credit image model preference: This user relies on the free signup credit. Prefer one of the signup-grant eligible image models (${signupGrantImageModels.join(', ')}) with its allowed default quality/size for the hero visual poster; do NOT invoke paid flagship image or video models unless the user upgrades.`
-      : null,
+    starterGuidance,
     styleRefTitle
       ? `- Selected template visual direction: "${styleRefTitle}"${styleRefPrompt ? ` — ${styleRefPrompt}` : ''}. Match its art direction, lighting, typography hierarchy, and pacing while featuring the user's actual product.`
       : activeStyleId === 'auto'
         ? '- Visual style direction: Auto-match palette, lighting, and typography to the product category and brand tone.'
         : `- Visual style direction: ${activeStyleLabel} — ${activeStyleSub}.`,
-    urlPart
-      ? `- Product URL guidance: Inspect ${urlPart} using available web/browser tools to ground the exact product name, appearance, selling points, price, and official product photos (import useful product photos into the asset library for visual consistency). If the site hits an anti-bot wall, login wall, or CAPTCHA, do not fabricate product details — stop concisely and ask the user for a product screenshot or photo.`
-      : null,
+    productUrlGuidance(urlPart, Boolean(starterGuidance), Boolean(uploadedPhoto)),
     uploadedPhoto
       ? `- Product reference locked: assetId="${uploadedPhoto.reference.assetId}", versionId="${uploadedPhoto.reference.versionId}" ("${uploadedPhoto.name}"). Preserve exact product shape, color, packaging, and branding across every generated image and video.`
       : null,

@@ -8,6 +8,7 @@ import { SESSION_COOKIE_NAME, createBrowserSession } from '../../src/auth/index.
 import { AmrIdentityClient } from '../../src/auth/amr-identity.ts';
 import { OpenDesignModelGateway } from '../../src/services/opendesign-adapter.ts';
 import { generateDeterministicPng } from '../../src/services/mock-model-adapter.ts';
+import { clearMediaBalanceCircuit, isMediaBalanceCircuitOpen, tripMediaBalanceCircuit } from '../../src/services/media-balance-circuit.ts';
 import { processMediaGenerateJob } from '../../src/workers/media-generate.ts';
 import { accountPaths, phaseOneCallPath } from '../../gateway/account-paths.ts';
 import { registerAuthCacheCases } from './auth-cache-api-cases.ts';
@@ -55,6 +56,7 @@ function registerSignupGrantCases(createApiFixture: typeof createFixture, logger
     const enqueue = t.mock.method(queues, 'enqueueMediaGenerate', async () => undefined);
     const models = await gateway.listMediaModels({ workspaceId });
     t.mock.method(gateway, 'listMediaModels', async () => models.map(m => ({ ...m, source: 'live', maxInputImages: 1 })));
+    let imageToImage = false;
     let exhausted = false;
     let included = false;
     let reads = 0;
@@ -65,6 +67,7 @@ function registerSignupGrantCases(createApiFixture: typeof createFixture, logger
         signupGrantUsage: {
           enabled: true, defaultImageModelId: 'mock-image-1',
           models: [{ publicModelId: 'mock-image-1', requestKind: 'image_generations',
+            ...(imageToImage ? { imageToImage, maxInputImages: 1, maxOutputImages: 1 } : {}),
             parameters: { size: { defaultValue: '1K', allowedValues: ['1K'] } },
           }],
           status: exhausted ? 'exhausted' : 'active', balanceUsd: exhausted ? '0' : '0.02', expiresAt: null,
@@ -141,6 +144,47 @@ function registerSignupGrantCases(createApiFixture: typeof createFixture, logger
     const explicit = await generate({ requestId: 'explicit-grant-only', requireSignupGrant: true });
     assert.ok(!explicit.isError, JSON.stringify(explicit));
     assert.equal((pgClient.rows('jobs')[5].input_payload as Record<string, unknown>).requireSignupGrant, true);
+
+    const references = [{ assetId, versionId }];
+    const pinned = { requestId: 'pinned-grant', references, requireSignupGrant: true };
+    assert.equal((await generate(pinned)).isError, true, 'legacy offers cannot fund pinned inputs');
+    imageToImage = true;
+    const ordinaryPaid = await generate({ requestId: 'paid-reference', references });
+    assert.ok(!ordinaryPaid.isError, JSON.stringify(ordinaryPaid));
+    assert.equal((pgClient.rows('jobs')[6].input_payload as Record<string, unknown>).requireSignupGrant, undefined);
+    included = false;
+    for (const requireSignupGrant of [true, false]) {
+      for (const extra of [{ parameters: { images: ['raw'] } }, { parameters: { n: 2 } },
+        { references: [...references, ...references] }, { parameters: { resolution: '2K', aspect_ratio: '16:9' } }]) {
+        const invalid = await generate({ ...pinned, requireSignupGrant, ...extra });
+        assert.equal(invalid.isError, true, JSON.stringify(invalid));
+      }
+    }
+    assert.equal(enqueue.mock.callCount(), 7);
+    await tripMediaBalanceCircuit(workspaceId);
+    t.after(() => clearMediaBalanceCircuit(workspaceId));
+    const pinnedJob = await generate(pinned);
+    assert.ok(!pinnedJob.isError, JSON.stringify(pinnedJob));
+    const auto = await generate({ requestId: 'implicit-pinned', references });
+    assert.ok(!auto.isError, JSON.stringify(auto));
+    assert.equal(await isMediaBalanceCircuitOpen(workspaceId), true);
+    included = true;
+    const blockedPaid = await generate({ requestId: 'blocked-paid', references });
+    assert.equal(blockedPaid.structuredContent.error.status, 402);
+    included = false;
+    await clearMediaBalanceCircuit(workspaceId);
+    for (const row of pgClient.rows('jobs').slice(7)) {
+      const job = row.input_payload as { requireSignupGrant: boolean; references: { versionId: string }[] };
+      assert.equal(job.requireSignupGrant, true);
+      assert.equal(job.references[0].versionId, versionId);
+    }
+    exhausted = true;
+    const replayReads = reads;
+    assert.equal((await generate(pinned)).structuredContent.job.id, pinnedJob.structuredContent.job.id);
+    assert.equal(reads, replayReads);
+    assert.equal((await generate({ ...pinned, references: [] })).isError, true);
+    assert.equal((await generate({ ...pinned, requestId: 'exhausted-pinned' })).isError, true);
+    assert.equal(enqueue.mock.callCount(), 9);
   });
 
   it('serves the hosted signup offer anonymously and refreshes the same AMR gift after an image job', async (t) => {

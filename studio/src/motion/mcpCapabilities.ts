@@ -50,7 +50,7 @@ export const animeOpeningScenario = {
 
 export const mcpScenarios = [animeOpeningScenario, {
   id: 'signup-credit', icon: 'sparkling-line', title: 'Use signup credit for one image',
-  description: `Eligible Free accounts can use signup credit for a text prompt without references. Use the default size and quality. ${signupCreditLimit}`,
+  description: `Check the model’s signup credit rules for text prompts and reference images. Use the default size and quality. ${signupCreditLimit}`,
   tools: externalMediaTools.map(tool => tool.name),
   prompt: signupCreditInstruction,
 }, {

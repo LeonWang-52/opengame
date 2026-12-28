@@ -1,4 +1,5 @@
 import type { ModelAudioKind } from './audio-kind.ts';
+import type { ImageResolutionLimits } from './image-resolution-cap.ts';
 import type { MediaModelLimits } from './gateway.ts';
 
 /** Settings contracts contain public metadata only. Credentials remain service-owned. */
@@ -71,6 +72,7 @@ export type AccountSummary = {
   /** While authorizing: the browser approved the sign-in and the account is being set up locally. */
   syncing?: boolean;
   plan?: string; balance?: string | null; billingUnavailable?: boolean;
+  imageResolutionLimits?: ImageResolutionLimits;
   /** Current subscription billing cadence when reported by the account service ('month' or 'year'). */
   billingInterval?: 'month' | 'year';
   /** Design Plan quota left in the tightest window (5-hour or 7-day), from the workspace billing snapshot. Absent when the plan has none or it could not be read. */

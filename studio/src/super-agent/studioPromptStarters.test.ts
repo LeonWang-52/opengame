@@ -32,8 +32,8 @@ const ALL_STUDIOS: PromptStarterStudio[] = [
 describe('studioPromptStarters', () => {
   it('keeps the nine creation home examples separate from random inspiration', () => {
     const prompts = getHomePlaceholderPrompts('zh-CN');
-    expect(prompts[0]).toBe('你能帮我做什么？推荐一个 2 分钟上手的玩法');
-    expect(prompts.at(-1)).toBe('做一个可交互的 3 页产品亮点演示 Demo');
+    expect(prompts[0]).toBe('做一份 8 页极简融资路演 PPT，带核心增长指标（支持导出 PPTX）');
+    expect(prompts.at(-1)).toBe('我还没想好做什么，给我 3 个 2 分钟就能出成品的低门槛点子让我挑');
     expect(HOME_PLACEHOLDER_IDS).toHaveLength(9);
     expect(new Set(HOME_PLACEHOLDER_IDS).size).toBe(9);
     for (const id of HOME_PLACEHOLDER_IDS) expect(id).toMatch(/^[a-z0-9]+(_[a-z0-9]+)*$/);

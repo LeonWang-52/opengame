@@ -19,6 +19,8 @@ import type { AssetDraft } from '../motion/AssetComposer';
 import { AssetHoverVideo } from '../motion/AssetHoverVideo';
 import { HomeGameCard } from '../motion/HomeGameShelf';
 import { TemplateGalleryCard } from '../motion/TemplateGalleryCard';
+import { TemplateUsageBadge } from '../motion/TemplateUsageBadge';
+import { recordTemplateUsage } from '../motion/templateUsageCount';
 import { useWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { bundledGames, communityGames, gameApi, genreLabels, isMarketGame } from '../motion/game/gameCatalog';
 import { localizedGameTitle } from '../motion/game/gameSuperAgent';
@@ -267,6 +269,7 @@ function PromptCard({ active, item, kind, position, onNavigate }: {
 
   const applyPrompt = () => {
     stopPlayback();
+    recordTemplateUsage(item.id);
     trackGalleryTemplateClick(kind, item.id, position);
     const options = item.optionsPatch;
     const model = kind === 'image' ? options?.imageModelId : options?.videoModelId;
@@ -322,6 +325,10 @@ function PromptCard({ active, item, kind, position, onNavigate }: {
           <strong className="om-hub-showcase-title" title={title}>{title}</strong>
           <span className="om-hub-showcase-cta">{remix}</span>
         </span>
+      </span>
+      <span className="om-template-card-meta">
+        <span className="om-template-card-meta-title" title={title}>{title}</span>
+        <TemplateUsageBadge templateId={item.id} />
       </span>
     </Button>
   );

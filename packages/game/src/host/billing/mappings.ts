@@ -15,4 +15,6 @@ export default [
     exports: ["openMonetizationGate", "openBalanceGate", "openConcurrencyGate", "openResolutionGate", "failureCardHookId", "handleMonetizationGateError", "detectMonetizationGateFromError", "resolveWorkspaceBillingNotice"] },
   { from: "studio/src/motion/monetization/SignupGrantRescueHint.tsx", to: "./SignupGrantRescueHint.tsx",
     exports: ["SignupGrantRescueHint"] },
+  { from: "studio/src/motion/monetization/MonthlyToAnnualNudgeBar.tsx", to: "./MonthlyToAnnualNudgeBar.tsx",
+    exports: ["MonthlyToAnnualNudgeBar"] },
 ] as const satisfies readonly HostMapping[];

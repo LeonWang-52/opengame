@@ -11,6 +11,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { setCachedCloudDisklessMode, setCloudAuthHint } from '../utils/cloudRuntime';
 import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
 import { resetAccountSummaryCacheForTest } from './AccountSettings';
+import { account, completeRedirect, startRedirect } from '../../tests/guestLoginTestHarness';
 import { clearGuestStudioAutoSubmit, clearPersistedStudioDraft, hasPendingGuestStudioAutoSubmit, readPersistedStudioDrafts } from './authRecoveryStore';
 import { subscribeEntitlementModal } from './entitlementModalBus';
 import { V2RouteContext } from '../router/V2RouteContext';
@@ -1200,7 +1201,7 @@ it.each(['free', 'plus'])('keeps the background removal draft through sign-in an
   await act(async () => provider.click());
   expect(optionNames()).toEqual(['OpenDesign', 'OpenDesign Cloud']);
   await act(async () => provider.click());
-  expect(container.querySelector('[aria-label="Generation model"] [data-model-offer]')?.textContent).toBe('Plus and above');
+  expect(container.querySelector('[aria-label="Generation model"] [data-model-offer]')?.textContent).toBe('Sign in');
   const submit = () => container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
   expect(submit().disabled).toBe(true);
   expect(container.querySelector('[data-generation-offer]')).toBeNull();
@@ -1263,7 +1264,7 @@ it.each([
     expect(container.querySelector('.om-creation-prompt-footer, .om-creation-actions, .om-creation-billing')).toBeNull();
     expect(picker('Provider').querySelector('.om-picker-trigger-label')?.textContent).toBe('OpenDesign');
     expect(picker('Generation model').textContent).toMatch(
-      state === 'guest' ? /Plus and above/ : modality === 'image' ? /(Plus|Pro \/ Max)/ : /Requires upgrade to Plus/,
+      modality === 'image' ? (state === 'guest' ? /Sign in/ : /Upgrade/) : state === 'guest' ? /Plus and above/ : /Requires upgrade to Plus/,
     );
     expect(container.querySelector('[data-generation-offer]')).toBeNull();
     expect(container.querySelector('[data-testid="studio-free-gate"]')).toBeNull();
@@ -1359,7 +1360,7 @@ it.each(['free', 'go'])('previews locked account models and lets a %s account sw
     await choose('OpenDesign');
   }
   expect(picker('Provider').textContent).toBe('OpenDesign');
-  expect(picker('Generation model').querySelector('[data-testid="picker-lock-plus"]')?.textContent).toBe('Plus');
+  expect(picker('Generation model').querySelector('[data-testid="picker-lock-upgrade"]')?.textContent).toBe('Upgrade');
   await click(picker('Generation model'));
   expect(optionNames()).toContain('GPT Image 2.6 Flare');
   expect([...document.querySelectorAll('[role="option"]')].every(el =>
@@ -2338,7 +2339,7 @@ it('unlocks live AMR-entitled account models like Magi-2 on Go in Cinema Studio 
   />));
   const imageTrigger = container.querySelector('button[aria-label="Generation model"]')!;
   expect(imageTrigger.querySelector('[data-testid="picker-free-badge"]')).toBeNull();
-  expect(imageTrigger.querySelector('[data-testid="picker-lock-plus"]')?.textContent).toBe('Plus');
+  expect(imageTrigger.querySelector('[data-testid="picker-lock-upgrade"]')?.textContent).toBe('Upgrade');
   expect(container.querySelector('.om-creation-submit-button')!.hasAttribute('disabled')).toBe(true);
 });
 
@@ -2396,7 +2397,7 @@ it('keeps submission blocked when a Free unified-cloud account pins un-entitled 
   const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Generation model"]')!;
   expect(trigger.textContent).toContain('GPT Image 2.6 Flare');
   expect(trigger.querySelector('[data-testid="picker-free-badge"]')).toBeNull();
-  expect(trigger.querySelector('[data-testid="picker-lock-plus"]')?.textContent).toBe('Plus');
+  expect(trigger.querySelector('[data-testid="picker-lock-upgrade"]')?.textContent).toBe('Upgrade');
   const submitButton = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
   expect(submitButton.disabled).toBe(true);
   await act(async () => submitButton.click());
@@ -2639,65 +2640,6 @@ it('retains compatible preview parameters across account-to-Cloud activation, pr
   await act(async () => container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!.click());
   expect(generate).not.toHaveBeenCalled();
   expect(getMonetizationGateSnapshot()).toMatchObject({ kind: 'resolution', resolutionLabel: '2K' });
-  closeMonetizationGate();
-});
-
-it('opens the 2K Pro gate and closes Generation settings when a Plus user re-clicks a preselected locked 2K option', async () => {
-  const { mediaEditorDestination } = await import('./creativeStudios');
-  const { generationOptions } = await import('../../../shared/generation-options');
-  const { closeMonetizationGate, getMonetizationGateSnapshot } = await import('./monetization/monetizationGateBus');
-  closeMonetizationGate();
-
-  const gptImage2Base: Model = {
-    id: 'account:gpt-image-2',
-    provider: 'account',
-    modelId: 'gpt-image-2',
-    label: 'GPT Image 2',
-    modality: 'image',
-    mode: 'text-to-image',
-    source: 'live',
-    nativeOptions: {
-      profiles: {
-        generations: {
-          profiles: [
-            { aspect_ratio: '16:9', resolution: '2k' },
-            { aspect_ratio: '1:1', resolution: '1k' },
-            { aspect_ratio: '1:1', resolution: '2k' },
-          ],
-          default: { aspect_ratio: '16:9', resolution: '2k' },
-        },
-      },
-    },
-  };
-  const gptImage2: Model = { ...gptImage2Base, generationOptions: generationOptions(gptImage2Base) };
-  const plusCatalog = {
-    models: [gptImage2],
-    status: {
-      routes: { image: gptImage2.id },
-      providers: [{ id: 'account', label: 'OpenDesign', available: true, plan: 'plus', mediaEntitlement: 'included' as const }],
-    },
-  };
-
-  await act(async () => root.render(<AssetComposer
-    {...props}
-    draft={{ modality: 'image', model: gptImage2.id, prompt: 'Porcelain cup', references: [] }}
-    studio={{
-      catalog: { catalog: plusCatalog, failed: false, retry: vi.fn() },
-      chooseModel: vi.fn(),
-      remember: vi.fn(),
-      destination: mediaEditorDestination('text-to-image'),
-    }}
-  />));
-
-  await openImageSettings();
-  const locked2k = imageOptions('Resolution').find(el => el.textContent?.includes('2K'))!;
-  expect(locked2k).toBeTruthy();
-  expect(locked2k.dataset.locked).toBe('true');
-  await act(async () => locked2k.click());
-
-  expect(getMonetizationGateSnapshot()).toMatchObject({ kind: 'resolution', resolutionLabel: '2K' });
-  expect(document.querySelector('.om-image-settings-popover')).toBeNull();
-  expect(generate).not.toHaveBeenCalled();
   closeMonetizationGate();
 });
 
@@ -3439,7 +3381,9 @@ it.each([
     mediaEntitlement: state === 'billing-unavailable' ? 'unknown' : 'not-included',
     signupGrantState: state === 'not-covered' ? 'active' : state === 'billing-unavailable' ? 'unknown' : state,
     ...(state === 'active' || state === 'not-covered' ? { signupGrantCoversLite: state === 'active', signupGrantExpiresAt: new Date(Date.now() + 3600_000).toISOString() } : {}),
-    entitledModelIds: state === 'active' ? [lite.id] : [],
+    // Only a scoped catalog entry permits manual generation during a billing outage.
+    entitledModelIds: runnable ? [lite.id] : [],
+    signupGrantOnlyModelIds: state === 'active' ? [lite.id] : [],
   };
   const draft: AssetDraft = { modality: 'image', prompt: 'A glass orchid', preferredModel: 'hub:nano-banana-3', references: [], shotPreferences: { aspect: '4:3' } };
   generate.mockResolvedValue({ job: { id: 'nb3-job' } });
@@ -3457,7 +3401,7 @@ it.each([
   }
   await act(async () => submit.click());
   if (runnable) {
-    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: lite.id, prompt: 'A glass orchid' }));
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: lite.id, prompt: 'A glass orchid', ...(state === 'active' ? { requireSignupGrant: true } : {}) }));
     const parameters = generate.mock.calls[0][0].parameters;
     expect(JSON.stringify(parameters)).toContain('1K');
     expect(JSON.stringify(parameters)).toContain('4:3');
@@ -3503,7 +3447,8 @@ it.each(['active', 'unknown', 'billing-unavailable', 'billing-unavailable-pinned
     mediaEntitlement: billingUnavailable ? 'unknown' : 'not-included',
     signupGrantState: grantState === 'active' ? 'active' : 'unknown',
     ...(grantState === 'active' ? { signupGrantExpiresAt: new Date(Date.now() + 3600_000).toISOString() } : {}),
-    entitledModelIds: grantState === 'active' ? [lite.id] : billingUnavailable ? [flagship.id] : [],
+    entitledModelIds: pinnedFlagship ? [flagship.id] : [lite.id],
+    signupGrantOnlyModelIds: grantState === 'active' ? [lite.id] : [],
   };
   const draftKey = 'nb3-test-draft';
   const restoredDraft: AssetDraft = {
@@ -3517,6 +3462,8 @@ it.each(['active', 'unknown', 'billing-unavailable', 'billing-unavailable-pinned
   }} />);
   generate.mockResolvedValue({ job: { id: 'restored-job' } });
   armGuestStudioAutoSubmit(draftKey, pinnedFlagship ? flagship.id : lite.id);
+  startRedirect(draftKey);
+  await completeRedirect();
   try {
     // Public preview cannot submit, despite having the same ID and complete parameter controls.
     await act(async () => renderCatalog([preview], []));
@@ -3644,9 +3591,10 @@ it('signs in a known cloud guest directly before account resolves, preserves pre
     await act(async () => { root.unmount(); });
     root = createRoot(container);
     gatewayRequest.mockImplementation(async (route: string) =>
-      route === 'account/summary' ? { authenticated: true, state: 'signed-in', plan: 'plus' } : undefined);
+      route === 'account/summary' ? { ...account, authenticated: true, state: 'signed-in', plan: 'plus' } : undefined);
     resetAccountSummaryCacheForTest();
     setCloudAuthHint('authenticated');
+    await completeRedirect();
     await act(async () => root.render(<AssetComposer
       {...props}
       draft={reloadedDraft}
@@ -3659,14 +3607,7 @@ it('signs in a known cloud guest directly before account resolves, preserves pre
       }}
     />));
     expect(generate).toHaveBeenCalledTimes(2);
-    expect(generate).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      action: 'generate',
-      modality: 'image',
-      prompt,
-      model: flare.id,
-      parameters: { quality: 'high' },
-    }));
-    expect(generate).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    for (const index of [1, 2]) expect(generate).toHaveBeenNthCalledWith(index, expect.objectContaining({
       action: 'generate',
       modality: 'image',
       prompt,
@@ -3753,9 +3694,10 @@ it('persists and auto-submits a cloud library AI Create draft after direct sign-
     await act(async () => { root.unmount(); });
     root = createRoot(container);
     gatewayRequest.mockImplementation(async (route: string) =>
-      route === 'account/summary' ? { authenticated: true, state: 'signed-in', plan: 'plus' } : undefined);
+      route === 'account/summary' ? { ...account, authenticated: true, state: 'signed-in', plan: 'plus' } : undefined);
     resetAccountSummaryCacheForTest();
     setCloudAuthHint('authenticated');
+    await completeRedirect();
     await act(async () => root.render(<AssetComposer
       {...props}
       draft={persisted}
@@ -3944,7 +3886,7 @@ it('falls back cleanly with an inline notice when a paid user opens Nano Banana 
   );
 });
 
-it('passes requiredPlan=pro when a Plus user clicks a Pro/Max-locked Seedream 5.5 model in the picker', async () => {
+it('allows a live Seedream model without inferring a lock from the model or plan name', async () => {
   const { mediaEditorDestination } = await import('./creativeStudios');
   const { closeMonetizationGate, getMonetizationGateSnapshot } = await import('./monetization/monetizationGateBus');
   const plusProvider: ProviderState = {
@@ -3993,7 +3935,7 @@ it('passes requiredPlan=pro when a Plus user clicks a Pro/Max-locked Seedream 5.
     expect(seedreamOption).not.toBeUndefined();
     await act(async () => seedreamOption.click());
     const snap = getMonetizationGateSnapshot();
-    expect(snap).toMatchObject({ reason: 'plan_not_included', requiredPlan: 'pro' });
+    expect(snap).toBeFalsy();
   } finally {
     closeMonetizationGate();
     setCachedCloudDisklessMode(null);

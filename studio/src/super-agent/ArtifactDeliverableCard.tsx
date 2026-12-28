@@ -18,6 +18,7 @@ import { designClient } from '../design/designClient';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { modelDisplayLabel } from '../motion/generationLabels';
+import { MonthlyToAnnualNudgeBar } from '../motion/monetization/MonthlyToAnnualNudgeBar';
 import { isMediaArtifact, mediaDownloadExtension } from './assetPresentation';
 import { resolveMotionExportDownloadUrl, resolveMotionExportPlayUrl } from './motionExportUrls';
 import { buildGamePublishOpenInput, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
@@ -1013,10 +1014,9 @@ export function ArtifactDeliverableCard({
                 </span>
               )}
             </Button>
-            {inlineAudioBar}
-            {actionsBar}
+            {inlineAudioBar}{actionsBar}
           </>
-        )}
+        )}{!unfinishedGame && <MonthlyToAnnualNudgeBar artifactId={artifact.id} artifactKind={artifact.kind} pageName="creative_studio" />}
       </div>
 
       {lightboxMedia && (

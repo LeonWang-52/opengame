@@ -1,3 +1,5 @@
+import { normalizeCapabilities } from './opendesign-media-capabilities.ts';
+import { parseImageResolutionLimits } from '../../shared/image-resolution-cap.ts';
 import { normalizePlanTier } from './billing-plan.ts';
 import { Readable } from 'node:stream';
 import {
@@ -100,39 +102,6 @@ export interface OpenDesignGatewayOptions {
    * leak onto external third-party URLs.
    */
   wrapFetcher?: (base: Fetcher, targets: readonly string[]) => Fetcher;
-}
-
-function normalizeCapabilities(row: Record<string, unknown>): Partial<Model> {
-  const rawCaps = row.capabilities;
-  const capabilities =
-    rawCaps && typeof rawCaps === 'object' && !Array.isArray(rawCaps)
-      ? (rawCaps as Record<string, unknown>)
-      : undefined;
-  if (!capabilities) return {};
-
-  const max =
-    typeof capabilities.max_input_images === 'number' &&
-    Number.isInteger(capabilities.max_input_images) &&
-    capabilities.max_input_images > 0
-      ? capabilities.max_input_images
-      : undefined;
-
-  if (row.kind === 'image' && capabilities.edits === true) {
-    return {
-      nativeOptions: capabilities,
-      supportsImageReference: true,
-      maxInputImages: max ?? 1,
-    };
-  }
-  if (row.kind === 'video' && max) {
-    return { nativeOptions: capabilities, maxInputImages: max };
-  }
-  return {
-    nativeOptions: capabilities,
-    ...(row.kind === 'image' && capabilities.edits === false
-      ? { supportsImageReference: false }
-      : {}),
-  };
 }
 
 function readErrorDetails(body: Record<string, unknown>, headerRetryAfterMs?: number) {
@@ -726,7 +695,16 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
       const imageIds = input.inputs.map((entry) => entry.remoteAssetId);
       const isEdit =
         imageIds.length > 0 || (Array.isArray(resolved.images) && resolved.images.length > 0);
-      endpoint = isEdit ? '/images/edits' : '/images/generations';
+      if (isEdit && !input.requireSignupGrant && (modelForValidation.supportsSignupGrantReference || modelForValidation.nativeOptions?.edits === false)) {
+        throw new GatewayError('invalid_request', 'This model does not support paid reference edits.', { status: 400 });
+      }
+      if (input.requireSignupGrant && (resolved.images !== undefined || imageIds.some(id => !id.trim()))) {
+        throw new GatewayError('invalid_request', 'Signup image references must use uploaded assets.', { status: 400 });
+      }
+      // Older generation handlers silently drop images. Never retry this as a paid edit.
+      endpoint = isEdit && input.requireSignupGrant
+        ? '/images/signup-grant/generations'
+        : isEdit ? '/images/edits' : '/images/generations';
       payload = {
         ...wireParams,
         model: input.modelId,
@@ -1069,6 +1047,7 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
         const signupGrantUsage = ctx.appUserId && ctx.externalWorkspaceId ? parseSignupGrantUsage(body.signupGrantUsage) : undefined;
         const summary: GatewayBillingSummary = {
           plan: tier.plan,
+          imageResolutionLimits: parseImageResolutionLimits(body.imageResolutionLimits),
           mediaEntitlement: tier.mediaEntitlement,
           hasBalance: Number.isFinite(numericBalance) ? numericBalance > 0 : undefined,
           balanceUsd: balanceStr,

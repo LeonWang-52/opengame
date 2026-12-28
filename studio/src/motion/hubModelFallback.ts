@@ -14,7 +14,7 @@ export type UnavailableHubModelResolution =
   | { kind: 'same-family'; requestedModel: string; resolvedModelId: string }
   | { kind: 'fallback-hub'; requestedModel: string; hubPreferred: `hub:${ModelHubId}`; usableModelIds: ReadonlySet<string> };
 
-function isNb3FreePlanGate(
+function isHostedNb3Pin(
   hubId: ModelHubId,
   providers: readonly ProviderState[],
 ): boolean {
@@ -22,9 +22,7 @@ function isNb3FreePlanGate(
   const odEnvProvider = providers.find(
     provider => provider.id === 'opendesign' && provider.credentialSource === 'environment',
   );
-  return Boolean(
-    odEnvProvider && (odEnvProvider.mediaEntitlement !== 'included' || odEnvProvider.plan === 'free'),
-  );
+  return odEnvProvider?.mediaEntitlement !== undefined;
 }
 
 function isCatalogConfirmed(catalog: LoadedGateway | undefined, settled: boolean | undefined): catalog is LoadedGateway {
@@ -38,7 +36,7 @@ function isCatalogConfirmed(catalog: LoadedGateway | undefined, settled: boolean
  * Studio draft) once the live catalog has settled.
  *
  * - Keeps exact catalog matches, arbitrary non-hub models, historical asset targets, feature
- *   scenes, and Nano Banana 3 free-plan paywall gates untouched.
+ *   scenes, and explicit hosted Nano Banana 3 variants untouched.
  * - Prefers another runnable live model from the same hub family (e.g. a date-suffix mismatch).
  * - Otherwise falls back to `preferredModel = hub:<id>` when the scene has a usable fallback model.
  */
@@ -73,7 +71,7 @@ export function resolveUnavailableHubModel(options: {
   if (!requestedHub) return null;
   const hubTarget = findMediaShowcaseHubTarget(requestedHub);
   if (!hubTarget || hubTarget.modality !== destination.scene.modality) return null;
-  if (isNb3FreePlanGate(requestedHub, catalog.status.providers)) return null;
+  if (isHostedNb3Pin(requestedHub, catalog.status.providers)) return null;
 
   const hubPreferred: `hub:${ModelHubId}` = `hub:${requestedHub}`;
   const fallbackResolution = creationModels(
@@ -143,7 +141,7 @@ export function resolveCommunityRemixModelSelection(options: {
     ? hubIdForModelSpec(studio.destination.model)
     : undefined;
   const clearUnavailablePinnedModel = Boolean(
-    unavailablePinnedHub && catalog && !isNb3FreePlanGate(unavailablePinnedHub, catalog.status.providers),
+    unavailablePinnedHub && catalog && !isHostedNb3Pin(unavailablePinnedHub, catalog.status.providers),
   );
   const nextModelId = isCloudNb3Hub
     ? undefined

@@ -163,7 +163,7 @@
   height: 16px;
   background: var(--motion-border-subtle);
 }
-.om-account-menu { width: 258px; max-width: calc(100vw - 24px); }
+.om-account-menu { width: 274px; max-width: calc(100vw - 24px); }
 /* Signed in: a round avatar framed by the remaining-credits ring, with exact concentric alignment and no outer border. */
 [data-motion-studio] :is(.om-app-header, .om-home-topnav, .om-stage-top-right-bar, .om-app-collapsed-bar, .om-session-actions) .om-account-trigger .om-avatar[data-round],
 [data-motion-studio] :is(.om-app-header, .om-home-topnav, .om-stage-top-right-bar, .om-app-collapsed-bar, .om-session-actions) .om-account-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) .om-avatar[data-round] {

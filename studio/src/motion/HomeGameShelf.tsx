@@ -11,6 +11,8 @@ import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
 import { RemixIcon } from '../icons/RemixIcons';
 import { AssetHoverVideo } from './AssetHoverVideo';
 import { ExploreShelf } from './ExploreShelf';
+import { TemplateUsageBadge } from './TemplateUsageBadge';
+import { recordTemplateUsage } from './templateUsageCount';
 import {
   communityGames,
   communityPostViews,
@@ -572,6 +574,7 @@ export function HomeGameCard({
           onPointerCancel={stopHoverPreview}
           onClick={() => {
             stopHoverPreview();
+            recordTemplateUsage(game.id);
             onOpen();
           }}
         >
@@ -591,6 +594,10 @@ export function HomeGameCard({
             <span className="om-gallery-card-caption"><strong>{localizedGameTitle(game, locale)}</strong></span>
           </span>
         </Button>
+      </div>
+      <div className="om-template-card-meta">
+        <span className="om-template-card-meta-title" title={localizedGameTitle(game, locale)}>{localizedGameTitle(game, locale)}</span>
+        <TemplateUsageBadge templateId={game.id} />
       </div>
       <span className="om-home-game-play-cue" ref={playCue} aria-hidden="true">
         <RemixIcon name="gamepad-line" size={15} />

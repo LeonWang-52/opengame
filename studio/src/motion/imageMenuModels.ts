@@ -102,28 +102,6 @@ export const modelFamilyKey = (model: Model) => model.modality + ':' + normalize
     : modelFamilyLabel(model),
 );
 
-/** Preset OpenDesign image models highlighted as free-available after sign-in. */
-export function isFreeAfterSignInImageModel(model: Pick<Model, 'modality' | 'provider' | 'modelId' | 'label'>): boolean {
-  if (model.modality !== 'image' || !isOpenDesignProvider(model.provider)) return false;
-  const id = normalize(model.modelId);
-  if (id === 'gpt-image-2.6-flare' || id === 'seedream-5.0-flash') return true;
-  const label = modelFamilyLabel(model as Model);
-  return /gpt image 2\.6 flare/i.test(label) || /seedream 5\.0 flash/i.test(label);
-}
-
-export type ImageModelTier = 'free' | 'plus' | 'pro';
-
-/** Entitlement tier for OpenDesign image models: free trial models, Plus-covered models, and Pro-only models. */
-export function openDesignImageModelTier(model: Pick<Model, 'modality' | 'provider' | 'modelId' | 'label'>): ImageModelTier | null {
-  if (model.modality !== 'image' || !isOpenDesignProvider(model.provider)) return null;
-  if (isFreeAfterSignInImageModel(model)) return 'free';
-  const id = normalize(model.modelId);
-  if (id === 'seedream-5.5') return 'pro';
-  const label = modelFamilyLabel(model as Model);
-  if (/seedream 5\.5/i.test(label)) return 'pro';
-  return 'plus';
-}
-
 /** Choose a provider variant: keep the current provider when it is ready, otherwise the first ready one in provider order. */
 export function preferredVariant(variants: Model[], providers: ProviderState[], providerId?: string) {
   const ready = (model: Model) => providerReady(providers, model.provider);

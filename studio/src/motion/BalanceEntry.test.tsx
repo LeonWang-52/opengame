@@ -8,10 +8,16 @@ import { Menu } from '../components/ui/Menu';
 import { I18nProvider } from '../i18n/I18n';
 import { BalanceMenuItem, BalanceRing, formatBalance, planLabel, quotaShare } from './BalanceEntry';
 import { trackMotion } from './tracking';
-import { trackV2ElementClicked } from './trackingV2';
+import { trackV2ElementClicked, trackV2ElementViewedWithEntryId } from './trackingV2';
 import { clearActiveTemplateAttribution, rememberActiveTemplateAttribution } from './entitlementAttribution';
 
-vi.mock('./trackingV2', () => ({ trackV2ElementClicked: vi.fn() }));
+vi.mock('./trackingV2', () => ({
+  isTrackingV2Active: () => true,
+  isTrackingV2Protocol: () => true,
+  onTrackingV2Activated: () => () => {},
+  trackV2ElementViewedWithEntryId: vi.fn((props: { entry_id?: string }) => ({ status: 'queued', entryId: props.entry_id })),
+  trackV2ElementClicked: vi.fn(),
+}));
 vi.mock('./tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +26,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.mocked(trackMotion).mockClear();
   vi.mocked(trackV2ElementClicked).mockClear();
+  vi.mocked(trackV2ElementViewedWithEntryId).mockClear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -76,7 +83,7 @@ const renderItem = (props: Parameters<typeof BalanceMenuItem>[0]) => act(() => r
 </Menu></I18nProvider>));
 const menuItem = () => [...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent?.includes('剩余')) as HTMLElement;
 
-it('shows the plan quota left as a percentage and bar, with the wallet below, and opens Subscription & usage', async () => {
+it('shows the plan quota left as a percentage and 20-dot meter, with the wallet below, emits paired v2 view+click, and opens Subscription & usage', async () => {
   const openUsage = vi.fn();
   rememberActiveTemplateAttribution({ gameId: 'recommended-game' });
   renderItem({ balance: '12.4', quota: { kind: '7d', remainingPercent: 62, resetsAt: null }, trackingPage: 'explore', openUsage });
@@ -85,24 +92,30 @@ it('shows the plan quota left as a percentage and bar, with the wallet below, an
   expect(item.textContent).toContain('套餐额度');
   expect(item.textContent).toContain('剩余 62%');
   expect(item.textContent).toContain('可用余额 $12.40');
-  expect(item.querySelector('[style*="width: 62%"]')).not.toBeNull();
+  expect(item.querySelector('[data-filled="12"]')).not.toBeNull();
+  expect(trackV2ElementViewedWithEntryId).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      page: 'explore', area: 'user_menu', element: 'balance_card', work_id: 'recommended-game',
+    }),
+    expect.objectContaining({ viewKey: 'user_menu_balance_card:healthy' }),
+  );
   await act(async () => { item.click(); });
   expect(openUsage).toHaveBeenCalledTimes(1);
   expect(trackV2ElementClicked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    page: 'explore', area: 'header', element: 'manage_subscription', work_id: 'recommended-game',
+    page: 'explore', area: 'user_menu', element: 'balance_card', option_value: 'healthy', nav_target: 'account', work_id: 'recommended-game',
   }));
   const click = vi.mocked(trackMotion).mock.calls.find(([event]) => event === 'ui_click')![1] as Record<string, unknown>;
   expect(click).toMatchObject({ page_name: 'explore', area: 'header', element: 'open_balance' });
   expect(validProperties(studioEvents, 'ui_click', click)).toBe(true);
 });
 
-it('falls back to the wallet balance left, with no bar, when the plan has no quota', async () => {
+it('falls back to the wallet balance left with 20-dot meter when the plan has no quota', async () => {
   renderItem({ balance: '5', trackingPage: 'explore', openUsage: vi.fn() });
   await act(async () => {});
   const item = menuItem();
   expect(item.textContent).toContain('可用余额');
   expect(item.textContent).toContain('剩余 $5.00');
-  expect(item.querySelector('[style*="width"]')).toBeNull();
+  expect(item.querySelector('[data-filled]')).not.toBeNull();
 });
 
 it('names the plan under the account name', () => {

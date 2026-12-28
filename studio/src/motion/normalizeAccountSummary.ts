@@ -1,4 +1,5 @@
 import type { CloudAccountSummary, CloudSummaryApiResponse } from './cloudAccountTypes';
+import { parseImageResolutionLimits } from '../../../shared/image-resolution-cap';
 import { parseSignupGrant, parseSignupGrantUsage } from '../../../shared/signup-grant';
 import { DEFAULT_CONSOLE_URL } from './accountOffer';
 
@@ -28,6 +29,7 @@ export function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAcco
       billingInterval: raw.billingInterval ?? raw.billing?.billingInterval,
       quota: raw.quota,
       billingUnavailable: raw.billingUnavailable,
+      imageResolutionLimits: raw.state === 'signed-in' && !raw.billingUnavailable ? parseImageResolutionLimits(raw.imageResolutionLimits) : undefined,
       signupGrantUsage: raw.state === 'signed-in' && !raw.billingUnavailable ? parseSignupGrantUsage(raw.signupGrantUsage) : undefined,
       billingError: raw.billingError,
       error: raw.error,
@@ -69,6 +71,7 @@ export function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAcco
     mediaEntitlement: raw.billing?.mediaEntitlement,
     signupGrant: parseSignupGrant(raw.billing?.signupGrant),
     hasBalance: raw.billing?.hasBalance,
+    imageResolutionLimits: authenticated && !raw.billing?.unavailable ? parseImageResolutionLimits(raw.billing?.imageResolutionLimits) : undefined,
     signupGrantUsage: authenticated && !raw.billing?.unavailable ? parseSignupGrantUsage(raw.billing?.signupGrantUsage) : undefined,
     modelGateway: raw.modelGateway,
   };

@@ -17,6 +17,7 @@ import type { AssetDraft } from './AssetComposer';
 import type { useAssetBrowser } from './AssetBrowser';
 import { studioDestination } from './creativeStudios';
 import { CreativeWorkspace, type StudioCreation } from './CreativeWorkspace';
+import { account, completeRedirect, loginRedirect, prepareRedirect } from '../../tests/guestLoginTestHarness';
 import { clearGuestStudioAutoSubmit, clearPersistedStudioDraft, hasPendingGuestStudioAutoSubmit, readPersistedStudioDrafts } from './authRecoveryStore';
 import { useMediaCatalog } from './useMediaCatalog';
 import { SoundSceneTabs } from './SoundSceneTabs';
@@ -48,7 +49,10 @@ const chromeMocks = vi.hoisted(() => ({
   openSubscriptionSettings: vi.fn(),
 }));
 
-const startAccountLogin = vi.hoisted(() => vi.fn(async () => undefined));
+const startAccountLogin = vi.hoisted(() => vi.fn(async (_options: { entryId: string }) => undefined));
+const soundLogin = {
+  hookId: 'studio_generate', entryId: expect.any(String), studioId: 'sound', modality: 'audio', workType: 'none', onAuthCancel: expect.any(Function), onAuthSuccess: expect.any(Function),
+};
 vi.mock('./accountLogin', async importOriginal => ({
   ...await importOriginal<typeof import('./accountLogin')>(),
   startAccountLogin,
@@ -1332,9 +1336,7 @@ describe('SoundStudioWorkspace', () => {
       await act(async () => {
         host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
       });
-      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith({
-        hookId: 'studio_generate', entryId: expect.any(String), studioId: 'sound', modality: 'audio', workType: 'none',
-      });
+      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith(soundLogin);
       expect(modal).not.toHaveBeenCalled();
       expect(assetRequestMock).not.toHaveBeenCalled();
       expect(readPersistedStudioDrafts()['sound/sfx']?.prompt).toBe(prompt);
@@ -1445,9 +1447,7 @@ describe('SoundStudioWorkspace', () => {
 
       modal.mockClear();
       await act(async () => submit().click());
-      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith({
-        hookId: 'studio_generate', entryId: expect.any(String), studioId: 'sound', modality: 'audio', workType: 'none',
-      });
+      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith(soundLogin);
       expect(hasPendingGuestStudioAutoSubmit('sound/music')).toBe(true);
       expect(modal).not.toHaveBeenCalled();
       expect(assetRequestMock).toHaveBeenCalledTimes(1);
@@ -1475,9 +1475,7 @@ describe('SoundStudioWorkspace', () => {
       const submitButton = host.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
       expect(submitButton.disabled).toBe(false);
       await act(async () => submitButton.click());
-      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith({
-        hookId: 'studio_generate', entryId: expect.any(String), studioId: 'sound', modality: 'audio', workType: 'none',
-      });
+      expect(startAccountLogin).toHaveBeenCalledExactlyOnceWith(soundLogin);
       expect(submitButton.disabled).toBe(true);
       expect(modal).not.toHaveBeenCalled();
       expect(assetRequestMock).not.toHaveBeenCalled();
@@ -1499,9 +1497,11 @@ describe('SoundStudioWorkspace', () => {
 
       await act(async () => { root.unmount(); });
       root = createRoot(host);
-      fetchSpy.mockImplementation(async () => Response.json({ state: 'signed-in', plan: 'plus' }));
+      fetchSpy.mockImplementation(async () => Response.json({ ...account, state: 'signed-in', plan: 'plus' }));
       resetAccountSummaryCacheForTest();
       setCloudAuthHint('authenticated');
+      prepareRedirect(startAccountLogin.mock.calls[0][0].entryId);
+      await completeRedirect();
       const restoredPrompt = readPersistedStudioDrafts<AssetDraft>()['sound/music']?.prompt ?? '';
       await renderSound(changed ? makeStudio('music', sunoMusic.id) : studio, { assets: [], initialPrompt: restoredPrompt });
       if (changed) expect(assetRequestMock).not.toHaveBeenCalled();
@@ -1525,15 +1525,15 @@ describe('SoundStudioWorkspace', () => {
     setCachedCloudDisklessMode(true);
     resetAccountSummaryCacheForTest();
     setCloudAuthHint('authenticated');
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ state: 'signed-in', plan: 'plus' }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...account, state: 'signed-in', plan: 'plus' }));
     const voiceField = elevenSpeech.generationOptions?.fields.find(field => field.key === 'voice');
     const nonDefaultVoice = voiceField?.choices?.find(choice => choice.value !== voiceField.default)?.value ?? voiceField?.choices?.[1]?.value;
     expect(nonDefaultVoice).toBeTruthy();
     const prompt = 'Welcome to OpenGame audio studio.';
     const { armGuestStudioAutoSubmit } = await import('./authRecoveryStore');
-    const pendingStudio = makeStudio('speech', elevenSpeech.id);
-    pendingStudio.catalog = { catalog: undefined, failed: false, retry: vi.fn() };
+    const pendingStudio = { ...makeStudio('speech', elevenSpeech.id), catalog: { catalog: undefined, failed: false, retry: vi.fn() } };
     armGuestStudioAutoSubmit('sound/speech', elevenSpeech.id);
+    await loginRedirect('sound/speech');
     try {
       const rendered = await renderSound(pendingStudio, {
         assets: [],

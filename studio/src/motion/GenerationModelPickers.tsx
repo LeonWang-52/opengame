@@ -1,4 +1,4 @@
-import { signupGrantImageModel, type SignupGrantOffer, NB3_FLAGSHIP_MODEL } from '../../../shared/signup-grant';
+import { activeSignupGrant, signupGrantImageModel, type SignupGrantOffer, type SignupGrantUsage } from '../../../shared/signup-grant';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from 'open-design-ui-studio/button';
 import { isModelRunnableOnProvider, type Model, type ProviderState } from '../../../shared/gateway';
@@ -24,7 +24,7 @@ import { openPlansDialogWith, routeUpgradeClick } from './upgradeRouting';
 import { normalizePlanTier } from './yearEndFlagships';
 import { YearEndExposure, interactionMethod, reportYearEndClick, reportYearEndClickV2, reportYearEndView, reportYearEndViewV2, yearEndExposureKey, yearEndFields } from './yearEndTracking';
 import { ModelAvatar, ProviderAvatar } from './ModelArtwork';
-import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, openDesignImageModelTier, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
+import { imageModelBadge, isOpenDesignProvider, modelFamilyKey, modelFamilyLabel, providerDisplayName, providerRank, providerReady } from './imageMenuModels';
 import videoVfxBullet from './scene-art/video-vfx-bullet.webp';
 import videoVfxBulletClip from './scene-art/video-vfx-bullet.mp4?url';
 import videoVfxLiquid from './scene-art/video-vfx-liquid.webp';
@@ -114,8 +114,9 @@ function HeroStageMedia({ visual, active }: { visual: HeroVisualSpec; active: bo
 }
 
 function grantBadgeLabel(model: Model | undefined, offer: SignupGrantOffer | undefined) {
-  return model?.provider === 'opendesign' && (!offer || !('status' in offer) || model.source === 'live')
-    && signupGrantImageModel(offer, model.modelId);
+  if (!offer || model?.modality !== 'image' || model.provider !== 'opendesign') return;
+  if ('status' in offer && (model.source !== 'live' || !activeSignupGrant(offer as SignupGrantUsage))) return;
+  return signupGrantImageModel(offer, model.modelId);
 }
 
 function GrantBadge() {
@@ -181,58 +182,44 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
   const accountProviderPlan = providers.find(provider => isOpenDesignProvider(provider.id) && provider.plan)?.plan;
   const normalizedTier = normalizePlanTier(account?.plan ?? accountProviderPlan);
   const isFreePlanUser = signedInAccount && (normalizedTier === 'free' || normalizedTier === 'go' || (!normalizedTier && accountPrompt === 'upgrade'));
-  const isPlusPlanUser = signedInAccount && normalizedTier === 'plus';
   const isUltraPlanUser = signedInAccount && normalizedTier === 'ultra';
-  const isProOrAbove = signedInAccount && (normalizedTier === 'pro' || normalizedTier === 'max' || normalizedTier === 'ultra');
-  const rawBalance = account?.balance != null ? Number(account.balance) : null;
-  const freeTrialActive = isFreePlanUser && (rawBalance == null || !Number.isFinite(rawBalance) || rawBalance > 0);
 
   type TierBadgeState =
-    | { kind: 'free'; label: string; locked: false }
-    | { kind: 'plus' | 'pro'; label: string; locked: true }
-    | { kind: 'legacy-locked'; label: string; locked: true }
+    | { kind: 'upgrade' | 'plus' | 'legacy-locked'; label: string; locked: true }
     | { kind: 'none'; locked: false };
 
-  const lockedLabel = accountPrompt ? t(accountPrompt === 'sign-in' ? 'Plus and above' : 'Requires upgrade to Plus') : undefined;
-  const isModelFreeEntitled = (model: Model): boolean => {
-    if (!isModelRunnableOnProvider(model, providers)) return false;
-    const provider = providers.find(item => item.id === model.provider);
-    if (!provider) return false;
-    if (provider.mediaEntitlement === 'included') return true;
-    return Boolean(provider.entitledModelIds?.includes(model.id));
-  };
-
+  const imagePrompt = accountPrompt === 'sign-in' ? t('Sign in') : t('Upgrade');
+  const lockedLabel = !accountPrompt ? undefined : (selected ?? models[0])?.modality === 'image'
+    ? imagePrompt : t(accountPrompt === 'sign-in' ? 'Plus and above' : 'Requires upgrade to Plus');
   const modelTierState = (model?: Model): TierBadgeState => {
-    if (model && runnableModels && !runnableModels.includes(model)) {
-      return openDesignImageModelTier(model) === 'pro' ? { kind: 'pro', label: 'Pro / Max', locked: true } : { kind: 'plus', label: 'Plus', locked: true };
-    }
-    if (!model || grantBadgeLabel(model, signupOffer)) return { kind: 'none', locked: false };
-    if (signupOffer && model.provider === 'opendesign' && model.source !== 'live' && !signupGrantImageModel(signupOffer, model.modelId)) {
-      return openDesignImageModelTier(model) === 'pro' ? { kind: 'pro', label: 'Pro / Max', locked: true } : { kind: 'plus', label: 'Plus', locked: true };
-    }
-    const accountBilled = model.provider === 'account' || (model.provider === 'opendesign' && isUnifiedCloudGateway(providers));
-    const imageTier = accountBilled ? openDesignImageModelTier(model) : null;
-    if (signedInAccount && imageTier) {
-      if (isProOrAbove) return { kind: 'none', locked: false };
-      if (isPlusPlanUser) {
-        if (imageTier === 'pro') return { kind: 'pro', label: 'Pro / Max', locked: true };
+    if (!model) return { kind: 'none', locked: false };
+    const isCloudHostedModel = model.provider === 'opendesign' && isUnifiedCloudGateway(providers);
+    const accountBilled = model.provider === 'account' || isCloudHostedModel;
+    const excluded = runnableModels && !runnableModels.some(candidate => candidate.id === model.id);
+    if (model.modality === 'image') {
+      if (excluded) return { kind: 'upgrade', label: t('Upgrade'), locked: true };
+      if (!accountBilled) return { kind: 'none', locked: false };
+      if (accountPrompt === 'sign-in' && model.provider === 'account') {
+        return { kind: 'legacy-locked', label: imagePrompt, locked: true };
+      }
+      const provider = providers.find(item => item.id === model.provider);
+      // Public rows are selectable previews. The composer requires sign-in before generation.
+      if (isCloudHostedModel && accountPrompt === 'sign-in' && provider?.mediaEntitlement === 'unknown') {
         return { kind: 'none', locked: false };
       }
-      if (isFreePlanUser) {
-        const freeEntitled = isModelFreeEntitled(model);
-        if (imageTier === 'free' && freeTrialActive && freeEntitled) return { kind: 'free', label: 'Free', locked: false };
-        if (freeEntitled) return { kind: 'none', locked: false };
-        if (imageTier === 'pro') return { kind: 'pro', label: 'Pro / Max', locked: true };
-        return { kind: 'plus', label: 'Plus', locked: true };
+      // Only the composer can supplement older status responses with a verified live grant.
+      const legacyGrant = runnableModels && provider?.mediaEntitlement === 'not-included' && !provider.entitledModelIds
+        && !provider.signupGrantOnlyModelIds && provider.signupGrantState === undefined
+        && !model.imageAccess && grantBadgeLabel(model, signupOffer);
+      if (!legacyGrant && (provider?.available || provider?.mediaEntitlement === 'not-included')
+        && !isModelRunnableOnProvider(model, providers)) {
+        return { kind: 'upgrade', label: t('Upgrade'), locked: true };
       }
+      return { kind: 'none', locked: false };
     }
-    const isCloudHostedModel = model.provider === 'opendesign' && isUnifiedCloudGateway(providers);
+    if (excluded) return { kind: 'plus', label: 'Plus', locked: true };
     if (signedInAccount && isFreePlanUser && isCloudHostedModel && !isModelRunnableOnProvider(model, providers)) {
       return { kind: 'plus', label: 'Plus', locked: true };
-    }
-    if (model.provider === 'opendesign' && model.modelId === NB3_FLAGSHIP_MODEL
-      && providers.some(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment' && provider.mediaEntitlement === 'not-included')) {
-      return { kind: 'legacy-locked', label: t('Requires upgrade to Plus'), locked: true };
     }
     if (accountPrompt && accountBilled && !isModelRunnableOnProvider(model, providers) && lockedLabel) {
       return { kind: 'legacy-locked', label: lockedLabel, locked: true };
@@ -241,10 +228,7 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
   };
 
   const renderTierBadge = (state: TierBadgeState, testIdPrefix: string) => {
-    if (state.kind === 'free') {
-      return <span className="om-picker-free-badge" data-testid={`${testIdPrefix}-free-badge`}>{state.label}</span>;
-    }
-    if (state.kind === 'plus' || state.kind === 'pro') {
+    if (state.kind === 'plus' || state.kind === 'upgrade') {
       return (
         <span className="om-picker-lock-badge" data-tier={state.kind} data-testid={`${testIdPrefix}-lock-${state.kind}`}>
           <RiLockLine size={11} />
@@ -263,7 +247,10 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
     ? (Boolean(!selected && accountPrompt && currentProvider === 'account') ? lockedLabel : undefined)
     : selectedTierState.label;
   const signInStatus = accountPrompt === 'sign-in' && currentProvider === 'account' ? t('Signed out') : undefined;
-  const accountBadge = grantBadgeLabel(selected, signupOffer) ? <GrantBadge /> : renderTierBadge(selectedTierState, 'picker')
+  const hasGrantBadge = (model: Model | undefined, state?: TierBadgeState) =>
+    !state?.locked && (!providers.length || (isUnifiedCloudGateway(providers) && providers[0]?.mediaEntitlement !== undefined))
+    && grantBadgeLabel(model, signupOffer);
+  const accountBadge = hasGrantBadge(selected, selectedTierState) ? <GrantBadge /> : renderTierBadge(selectedTierState, 'picker')
     ?? (!selected && accountPrompt && currentProvider === 'account' && lockedLabel
       ? <AccountOfferBadge label={lockedLabel} appearance="compact" />
       : undefined);
@@ -365,13 +352,13 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
   const yearEndPricingHref = yearEndHandoff
     ? campaignPricingHref(locale, yearEndSource, campaignEntryId, true, yearEndBinding)
     : campaignPricingUrl(locale, yearEndSource, campaignEntryId, { studioId: 'model_picker', modality: pickerModality, account: cloudAccount });
-  // Touchpoint 05 (media pickers): the Year-End footer and the locked Plus / Pro tier badges.
-  // Before the account summary loads, fall back to the provider plan the picker already uses for its tier badges.
+  // Touchpoint 05 (media pickers): the Year-End footer and locked model badges.
+  // Before the account summary loads, fall back to the provider plan for campaign attribution.
   const yearEnd = yearEndFields('ye_05', { account, fallbackPlan: accountProviderPlan, campaign });
   // Cloud Web has no local account refresh: the hosted checkout return is followed through markExternalCheckoutPending.
   const markYearEndCheckoutReturn = useCheckoutReturnRefresh('creative_studio', 'header_pricing', { modality: pickerModality }, { enabled: campaign && !cloudWeb });
   const pickerAttribution = { studioId: 'model_picker', ...(pickerModality !== 'all' ? { modality: pickerModality } : {}) };
-  // Locked Plus / Pro rows: one entry per picker opening, shared by the badge exposure, the click and its checkout return.
+  // Locked rows: one entry per picker opening, shared by the badge exposure, the click and its checkout return.
   const [tierEntryId, setTierEntryId] = useState(newCampaignEntryId);
   const markTierCheckoutReturn = useCheckoutReturnRefresh('creative_studio', 'studio_generate', { modality: pickerModality }, { enabled: campaign && !cloudWeb });
   // Each picker opening is one exposure: closing it retires both Year-End entries, so reopening reports fresh ones.
@@ -435,7 +422,7 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
         {visibleModels.length === 0 && <p className="text-(--od-muted) om-picker-empty">{t('No matching models')}</p>}
         {visibleModels.map(model => {
           const chosen = model.id === selected?.id;
-          const badge = openDesignImageModelTier(model) && signedInAccount ? undefined : imageModelBadge(model);
+          const badge = model.modality === 'image' && isOpenDesignProvider(model.provider) && signedInAccount ? undefined : imageModelBadge(model);
           const tierState = modelTierState(model);
           const rowBadge = renderTierBadge(tierState, 'picker-option');
           return <Button key={model.id} variant={chosen ? 'secondary' : 'ghost'} role="option" aria-selected={chosen} className="om-picker-option" data-ready={currentReady || undefined} data-locked={tierState.locked || undefined}
@@ -445,9 +432,9 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
                 onLockedModelClick(model);
                 return;
               }
-              if (tierState.locked && (tierState.kind === 'plus' || tierState.kind === 'pro')) {
+              if (tierState.locked && (tierState.kind === 'plus' || tierState.kind === 'upgrade')) {
                 const entryId = tierEntryId;
-                const targetTier = tierState.kind;
+                const targetTier = tierState.kind === 'plus' ? 'plus' : undefined;
                 if (isTeamNonOwner) {
                   openPlanGate({
                     requiredPlan: targetTier,
@@ -466,7 +453,7 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
                 reportYearEndClickV2('media_picker_locked', 'studio', entryId);
                 // Reported once the destination is known, like the other upgrade clicks.
                 const reportTierClick = (destination: 'amr_plans' | 'landing_pricing') => reportYearEndClick('creative_studio', 'model_picker', 'open_upgrade', {
-                  ...yearEnd, plan_tier_target: targetTier, hook_id: 'studio_generate', entry_id: entryId, destination,
+                  ...yearEnd, ...(tierState.kind === 'plus' ? { plan_tier_target: 'plus' as const } : {}), hook_id: 'studio_generate', entry_id: entryId, destination,
                   ...(model.modality === 'image' || model.modality === 'video' || model.modality === 'audio' ? { modality: model.modality } : {}),
                 });
                 const fallbackUrl = campaignPricingUrl(locale, 'opengame_studio_free_gate', entryId, { studioId: 'model_picker', modality: model.modality });
@@ -486,7 +473,7 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
             <span className="om-picker-option-copy">
               <strong>{label(model)}</strong>
             </span>
-            {grantBadgeLabel(model, signupOffer) ? <GrantBadge /> : rowBadge || (badge && <span className="om-asset-tag" data-tone={badge === 'New' ? 'new' : 'top'}>{t(badge)}</span>)}
+            {hasGrantBadge(model, tierState) ? <GrantBadge /> : rowBadge || (badge && <span className="om-asset-tag" data-tone={badge === 'New' ? 'new' : 'top'}>{t(badge)}</span>)}
             {chosen && <RiCheckLine size={15} />}
           </Button>;
         })}
@@ -628,11 +615,11 @@ export function CreationModelPicker({ runnableModels, signupOffer, models, provi
           label: imageDock.preview ? model => model.label : label,
           filtering: Boolean(needle),
           search: providerModels.length > 6 && search(t('Search models…'), t('Search models')),
-          badge: (!imageDock.preview || grantBadgeLabel(selected, signupOffer)) && accountBadge,
+          badge: (!imageDock.preview || hasGrantBadge(selected, selectedTierState)) && accountBadge,
           description: imageDock.preview ? undefined : accountLabel,
           tier: model => {
             const tier = tierFor(model);
-            return { locked: Boolean(tier?.locked), badge: grantBadgeLabel(model, signupOffer) ? <GrantBadge /> : tier && renderTierBadge(tier, 'picker-option') };
+            return { locked: Boolean(tier?.locked), badge: hasGrantBadge(model, tier) ? <GrantBadge /> : tier && renderTierBadge(tier, 'picker-option') };
           },
         }}
         onSelect={(id, model) => {

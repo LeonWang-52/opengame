@@ -1008,7 +1008,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
             return releaseCancelledResult({ jobId, state: 'cancelled', remoteId });
           }
         } else {
-          if (classifyGenerationFailure(errorCode, 'upstream', pollResult.error?.upstreamCode).failureCode === 'insufficient_balance') {
+          if (!spec.requireSignupGrant && classifyGenerationFailure(errorCode, 'upstream', pollResult.error?.upstreamCode).failureCode === 'insufficient_balance') {
             await tripMediaBalanceCircuit(workspaceId, { redis: deps.balanceCircuitRedis });
           }
           await publishProgress('failed', 'failed', 0, {
@@ -1315,7 +1315,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     }
 
     const finalPayload = { remoteId, libraryAssets: committedResult.libraryAssets };
-    await clearMediaBalanceCircuit(workspaceId, { redis: deps.balanceCircuitRedis });
+    if (!spec.requireSignupGrant) await clearMediaBalanceCircuit(workspaceId, { redis: deps.balanceCircuitRedis });
     await publishProgress('completed', 'completed', 100, { resultJson: finalPayload });
     emitMediaResult('completed', committedResult.libraryAssets.length);
     return { jobId, state: 'completed', ...finalPayload };
@@ -1440,7 +1440,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
                 ? (error.upstreamCode ?? (typeof error.status === 'number' ? `http_${error.status}` : undefined))
                 : undefined;
           const finalCode = pollTimedOut ? 'UPSTREAM_TIMEOUT' : errorCode;
-          if (classifyGenerationFailure(finalCode, currentStage, rawUpstreamCode).failureCode === 'insufficient_balance') {
+          if (!parsedSpec?.requireSignupGrant && classifyGenerationFailure(finalCode, currentStage, rawUpstreamCode).failureCode === 'insufficient_balance') {
             await tripMediaBalanceCircuit(workspaceId, { redis: deps.balanceCircuitRedis });
           }
           emitMediaResult('failed', 0, { errorCode: finalCode, errorMessage, stage: currentStage, upstreamErrorCode: rawUpstreamCode });

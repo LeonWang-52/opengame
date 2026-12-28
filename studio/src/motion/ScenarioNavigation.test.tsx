@@ -129,14 +129,14 @@ function sidebarButton(label: string) {
   )!;
 }
 
-it('selects only Short Drama Studio after leaving Motion Studio', async () => {
+it('selects only Film & Drama after leaving Motion Studio', async () => {
   const props = { currentPage: null, onOpenShortDrama: vi.fn() };
   await renderNav({ ...props, motionActive: true }, true);
   expect(sidebarButton('Motion Studio').getAttribute('aria-current')).toBe('page');
   await renderNav({ ...props, shortDramaActive: true }, true);
   const selected = container.querySelectorAll('.om-app-sidebar-item[data-active="true"]');
   expect(selected).toHaveLength(1);
-  expect(selected[0]).toBe(sidebarButton('Short Drama Studio'));
+  expect(selected[0]).toBe(sidebarButton('Film & Drama'));
   expect(sidebarButton('Motion Studio').hasAttribute('aria-current')).toBe(false);
 });
 
@@ -169,21 +169,21 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-const SIDEBAR_STUDIOS_EN = ['Game Studio', 'Marketing Studio', 'Motion Studio', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio'];
+const SIDEBAR_STUDIOS_EN = ['Marketing & Ads', 'Motion Studio', 'Game Studio', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio'];
 
-it('keeps Workflows and Design Studio out of the Studios list while exposing Marketing Studio (ads)', async () => {
+it('keeps Workflows and Design Studio out of the Studios list while exposing Marketing & Ads (ads)', async () => {
   await renderNav();
   expect(sidebarButton('Workflows')).toBeUndefined();
-  expect(sidebarButton('Marketing Studio')).toBeTruthy();
+  expect(sidebarButton('Marketing & Ads')).toBeTruthy();
   expect(sidebarButton('Design Studio')).toBeUndefined();
 });
 
-it('highlights Marketing Studio (ads) in the sidebar on scenario hub and active scenario routes', async () => {
+it('highlights Marketing & Ads (ads) in the sidebar on scenario hub and active scenario routes', async () => {
   await renderNav({ currentPage: null, scenarioActive: 'hub' });
-  expect(sidebarButton('Marketing Studio')?.getAttribute('aria-current')).toBe('page');
+  expect(sidebarButton('Marketing & Ads')?.getAttribute('aria-current')).toBe('page');
 
   await renderNav({ currentPage: null, scenarioActive: 'ai-influencer' as ScenarioId });
-  expect(sidebarButton('Marketing Studio')?.getAttribute('aria-current')).toBe('page');
+  expect(sidebarButton('Marketing & Ads')?.getAttribute('aria-current')).toBe('page');
 });
 
 it('lists the seven cloud studios including OpenAds in the collapsed Studios flyout without Workflows or Design Studio', async () => {
@@ -233,11 +233,40 @@ it('deduplicates recent runs per sub-workflow and caps the mega-menu recent stri
   expect(hiddenCount).toBe(2);
 });
 
-it('lists the cloud studios in order: Game, OpenAds, Motion, Cinema, Shorts, Marketing, Explainer', async () => {
+it('lists the cloud studios in order: Marketing & Ads, Motion, Game, Cinema, Shorts, Marketing, Explainer', async () => {
   await renderNav();
   const labels = [...container.querySelectorAll<HTMLElement>('.om-app-sidebar-sublist .om-app-sidebar-item-label')].map(el => el.textContent?.trim());
   expect(labels).toEqual(SIDEBAR_STUDIOS_EN);
   expect(labels).not.toContain('Design Studio');
+});
+
+it('localizes the workspace sidebar studios and Generate media order in zh-CN and en', async () => {
+  for (const [locale, expectedStudios, expectedMediaSection, expectedMedia] of [
+    ['en', ['Marketing & Ads', 'Film & Drama', 'Motion Studio', 'Design Studio', 'Game Studio'], 'Generate', ['Video', 'Image', 'Audio']],
+    ['zh-CN', ['营销广告', '影视漫剧', '视频工作室', '设计工作室', '游戏工作室'], '快速生成', ['视频', '图片', '音频']],
+  ] as const) {
+    await act(async () => {
+      root!.render(
+        <I18nProvider key={`workspace-${locale}`} initialLocale={locale}>
+          <WorkspaceChromeContext.Provider value={chromeValue}>
+            <AppSidebar {...baseProps({ onOpenShortDrama: vi.fn() })} workspaceOnly onCollapse={noop} />
+          </WorkspaceChromeContext.Provider>
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    const sections = [...container.querySelectorAll<HTMLElement>('.om-app-sidebar-section[role="group"]')];
+    const studiosLabels = [...sections[0].querySelectorAll<HTMLElement>('.om-app-sidebar-item-label')].map(el => el.textContent?.trim());
+    const mediaHeading = sections[1].querySelector<HTMLElement>('.om-app-sidebar-section-title')?.textContent?.trim();
+    const mediaLabelsRendered = [...sections[1].querySelectorAll<HTMLElement>('.om-app-sidebar-item-label')].map(el => el.textContent?.trim());
+    expect(studiosLabels, locale).toEqual([...expectedStudios]);
+    expect(mediaHeading, locale).toBe(expectedMediaSection);
+    expect(mediaLabelsRendered, locale).toEqual([...expectedMedia]);
+    expect(
+      [...sections[0].querySelectorAll('[data-badge]')].map(node => [node.getAttribute('data-studio'), node.getAttribute('data-badge')]),
+      locale,
+    ).toEqual([['short-drama', 'NEW']]);
+  }
 });
 
 it('localizes the sidebar studios including OpenAds and never lists Design Studio across all 11 supported locales', async () => {
@@ -257,7 +286,7 @@ it('localizes the sidebar studios including OpenAds and never lists Design Studi
     expect(labels, locale).toHaveLength(7);
     expect(labels, locale).not.toContain('Design Studio');
     if (locale === 'zh-CN') {
-      expect(labels).toEqual(['游戏工作室', '营销工作室', 'Motion 工作室', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室']);
+      expect(labels).toEqual(['营销广告', '视频工作室', '游戏工作室', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室']);
     }
     if (locale === 'en') expect(labels).toEqual(SIDEBAR_STUDIOS_EN);
   }
