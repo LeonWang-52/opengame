@@ -267,12 +267,14 @@ test('enforces trusted share URLs, Plus Private 402 gate, free quotas, S3 profil
   const h = await createHarness({ freeDailyDeployLimit: 1 });
   try {
     // Untrusted external shareUrl rejected
-    const badUrl = await h.app.request(apiUrl('html-community/submissions'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: 'om_session=test', 'x-test-user': 'user-free-1' },
-      body: JSON.stringify({ title: 'Phish', shareUrl: 'https://evil.example.net/steal' }),
-    });
-    assert.equal(badUrl.status, 400);
+    for (const shareUrl of ['https://evil.example.net/steal', '/\\evil.example.net/steal', '/\t/evil.example.net/steal']) {
+      const badUrl = await h.app.request(apiUrl('html-community/submissions'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: 'om_session=test', 'x-test-user': 'user-free-1' },
+        body: JSON.stringify({ title: 'Phish', shareUrl }),
+      });
+      assert.equal(badUrl.status, 400, JSON.stringify(shareUrl));
+    }
 
     // Free user requesting Private visibility gets 402 PLAN_UPGRADE_REQUIRED
     const privFree = await h.app.request(apiUrl('html-community/upload-deploy'), {

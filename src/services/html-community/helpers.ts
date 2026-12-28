@@ -127,8 +127,12 @@ export function normalizeHtmlExploreSeoSlug(rawSlug: string, fallbackTitle?: str
 export function isSafeHtmlCommunityUrl(raw: string, options: { allowRelative?: boolean } = {}): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 1024) return false;
-  if (options.allowRelative && trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return !/[\r\n\0]/.test(trimmed);
+  // Browsers read a backslash as a slash and drop tabs and newlines, so /\host can leave the site.
+  if (/[\\\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  if (options.allowRelative && trimmed.startsWith('/')) {
+    const base = 'https://relative.invalid';
+    const parsed = URL.parse(trimmed, base);
+    return parsed?.origin === base && !parsed.pathname.startsWith('//');
   }
-  return URL.parse(trimmed)?.protocol === 'https:';
+  return /^https:\/\//i.test(trimmed) && URL.parse(trimmed) !== null;
 }

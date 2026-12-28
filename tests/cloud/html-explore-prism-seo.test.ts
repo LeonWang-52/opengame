@@ -8,7 +8,7 @@ import {
   parseLocalizedHtmlCommunityPath,
   type HtmlCommunityLocale,
 } from '../../shared/localized-html-community.ts';
-import { normalizeHtmlExploreSeoSlug } from '../../src/services/html-community/helpers.ts';
+import { isSafeHtmlCommunityUrl, normalizeHtmlExploreSeoSlug } from '../../src/services/html-community/helpers.ts';
 import {
   HTML_COMMUNITY_PRISM_RESOURCE_ID,
   PrismHtmlCommunityCatalog,
@@ -175,6 +175,21 @@ describe('HTML Explore Prism 11-locale consumer, clean 2-level slugs, and /zh ro
     });
     assert.match(hubHtml, /<title>カスタム日本語タイトル \| OpenDesign Explore<\/title>/);
     assert.match(hubHtml, /<h1>カスタム見出し<\/h1>/);
+  });
+
+  it('rejects links that a browser would resolve to another site', () => {
+    const unsafe = [
+      '//evil.example', '/\\evil.example', '/\\/evil.example', '\\\\evil.example', '/\t/evil.example',
+      '/\n/evil.example', '/safe/..//evil.example', 'https:\\\\evil.example', 'https:evil.example',
+      'http://evil.example', 'javascript:alert(1)', 'data:text/html,x',
+    ];
+    for (const url of unsafe) {
+      assert.equal(isSafeHtmlCommunityUrl(url, { allowRelative: true }), false, JSON.stringify(url));
+    }
+    for (const url of ['/', '/share/html/demo/index.html?next=//a#top', 'https://open-design.ai/demo']) {
+      assert.equal(isSafeHtmlCommunityUrl(url, { allowRelative: true }), true, url);
+    }
+    assert.equal(isSafeHtmlCommunityUrl('/share/html/demo', { allowRelative: false }), false);
   });
 
   it('throws on cold-start Prism upstream outage and serves stale cache on warm 5xx', async () => {
