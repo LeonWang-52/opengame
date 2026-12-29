@@ -28,6 +28,7 @@ import { htmlCommunityClient, localizeHtmlItem } from './htmlCommunityClient';
 import { assignUniquePixelAvatars } from './htmlCommunityVisuals';
 import { useHtmlFeedNavigation } from './htmlFeedEngine';
 import { trackHtmlExploreAction } from './htmlExploreTracking';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -126,6 +127,7 @@ export function HtmlCommunityDetailModal({
   onSelectTopic: (topic: string) => void;
   onNotify?: (message: string, variant?: 'info' | 'error') => void;
 }) {
+  const layout = useHtmlCommunityLayout();
   const { t, locale } = useI18n();
   const communityLocale = useMemo(() => resolveCommunityLocale(locale), [locale]);
   const [internalId, setInternalId] = useState<string | null>(itemId);
@@ -490,7 +492,7 @@ export function HtmlCommunityDetailModal({
         }
       }}
     >
-      <Dialog.Portal>
+      <Dialog.Portal data-html-layout={layout}>
         <Dialog.Backdrop className="om-design-dialog-backdrop" />
         <Dialog.Popup
           className="om-html-detail-popup"
@@ -522,7 +524,7 @@ export function HtmlCommunityDetailModal({
           {asideOpen && (
             <HtmlDetailComments
               activeItem={activeItem} localizedTitle={localized.title} localizedDescription={localized.description}
-              communityLocale={communityLocale} shareUrl={shareUrlWithRef}
+              communityLocale={communityLocale} shareUrl={layout === 'workspace' ? shareUrlWithRef : fullShareUrl}
               loading={loading} comments={comments} relatedItems={relatedItems}
               commentAvatarMap={commentAvatarMap} viewer={viewer} copied={copied}
               commentInputRef={commentInputRef}

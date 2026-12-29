@@ -27,6 +27,7 @@ import {
   type ConfettiBurst,
   type ConfettiMode,
 } from './HtmlUploadResultPanel';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 type UploadStep = 1 | 2 | 3;
 type DeployRequestBody = Parameters<typeof htmlCommunityClient.uploadAndDeploy>[0];
@@ -134,6 +135,8 @@ export function HtmlCommunityUploadDialog({
   onOpenProfile: () => void;
   onNotify?: (message: string, variant?: 'info' | 'error') => void;
 }) {
+  const layout = useHtmlCommunityLayout();
+  const workspace = layout === 'workspace';
   const { t } = useI18n();
 
   const [step, setStep] = useState<UploadStep>(1);
@@ -279,10 +282,10 @@ export function HtmlCommunityUploadDialog({
     const trimmedInitialHtml = initialHtml?.trim() ? initialHtml : '';
     const hasInitialFiles = Boolean(initialFiles && initialFiles.length > 0);
     const nextTab: UploadSourceTab = trimmedInitialHtml ? 'paste' : (initialSourceTab ?? 'files');
-    resetSession(updatingItem, nextTab, trimmedInitialHtml, hasInitialFiles ? 2 : 1);
+    resetSession(updatingItem, nextTab, trimmedInitialHtml, workspace && hasInitialFiles ? 2 : 1);
 
     if (hasInitialFiles && initialFiles) {
-      void analyzeAndStageFiles(initialFiles, { keepStepOnError: true, isStale: () => cancelled });
+      void analyzeAndStageFiles(initialFiles, { keepStepOnError: workspace, isStale: () => cancelled });
     } else if (trimmedInitialHtml) {
       const analysis = normalizePastedHtmlDocument(trimmedInitialHtml);
       setLocalHtmlPreview(analysis.kind === 'jsx_warning' ? null : analysis.html);
@@ -311,7 +314,7 @@ export function HtmlCommunityUploadDialog({
     return () => {
       cancelled = true;
     };
-  }, [analyzeAndStageFiles, clearStageTimers, initialFiles, initialHtml, initialSourceTab, open, resetSession, updatingItem]);
+  }, [workspace, analyzeAndStageFiles, clearStageTimers, initialFiles, initialHtml, initialSourceTab, open, resetSession, updatingItem]);
 
   const totalBytes = useMemo(() => selectedFiles.reduce((sum, f) => sum + f.size, 0), [selectedFiles]);
   const selectedProject = useMemo(
@@ -466,7 +469,7 @@ export function HtmlCommunityUploadDialog({
 
   const nextVersionNum = updatingItem ? (updatingItem.webPublish?.version ?? 1) + 1 : null;
   const published = step === 3 && result !== null;
-  const dialogTitle = published
+  const dialogTitle = workspace && published
     ? t('Published successfully')
     : updatingItem ? t('Update Published Version') : t('Share Your Creation');
   const steps: Array<{ id: UploadStep; label: string }> = [
@@ -477,9 +480,9 @@ export function HtmlCommunityUploadDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !submitting) onClose(); }}>
-      <Dialog.Portal>
+      <Dialog.Portal data-html-layout={layout}>
         <Dialog.Backdrop className="om-design-dialog-backdrop" />
-        {!submitting && step === 2 && error && (
+        {workspace && !submitting && step === 2 && error && (
           <div className="om-html-step2-error-bar">
             <Alert
               variant="info"
@@ -511,7 +514,7 @@ export function HtmlCommunityUploadDialog({
                     {updatingItem && nextVersionNum ? t('Keeps live link · v{version}', { version: nextVersionNum }) : t('Free cloud hosting')}
                   </span>
                 </div>
-                {!published && (
+                {(!workspace || !published) && (
                   <Dialog.Description className="m-0 text-xs text-text-muted">
                     {updatingItem
                       ? t('Replace the bundle or HTML below without changing your live share URL.')
@@ -522,7 +525,7 @@ export function HtmlCommunityUploadDialog({
               <IconButton type="button" variant="ghost" aria-label={t('Close')} disabled={submitting} onClick={onClose} icon={<RemixIcon name="close-line" size={16} />} />
             </div>
 
-            {!published && (
+            {(!workspace || !published) && (
               <nav className="om-html-upload-steps" aria-label={t('Upload source')}>
                 {steps.map((item, idx) => {
                   const state = step > item.id ? 'done' : step === item.id ? 'active' : 'upcoming';
@@ -570,6 +573,7 @@ export function HtmlCommunityUploadDialog({
               <HtmlUploadMetadataForm
                 isFileSource={sourceTab === 'files'} selectedFiles={selectedFiles} sourceSummaryLabel={sourceSummaryLabel}
                 draftPreview={draftPreview} coverTab={coverTab} onSelectCoverTab={setCoverTab} draft={draft} onPatchDraft={patchDraft}
+                preparedBundle={preparedBundle} error={error} needsSignInPrompt={needsSignInPrompt}
                 analyzingBundle={analyzingBundle}
                 onReuploadFiles={files => void analyzeAndStageFiles(files, { replaceDraftMetadata: true })}
                 onSwitchSource={() => setStep(1)}
@@ -579,7 +583,44 @@ export function HtmlCommunityUploadDialog({
 
           {!submitting && (published || step === 2 || (step === 1 && sourceTab === 'paste')) && (
             <div className="om-html-upload-footer">
-              {published ? (
+              {!workspace ? (
+                <>
+                  {step === 3 && result ? (
+                    <>
+                      <Button type="button" size="sm" variant="ghost" onClick={resetWizard}>
+                        <RemixIcon name="upload-2-line" size={14} /><span>{t('Share another')}</span>
+                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" size="sm" variant="ghost" onClick={() => { onClose(); onOpenProfile(); }}>
+                          <RemixIcon name="user-3-line" size={14} /><span>{t('View in My Profile')}</span>
+                        </Button>
+                        <Button type="button" variant="plain" className="om-html-warm-cta" onClick={onClose}>{t('Done')}</Button>
+                      </div>
+                    </>
+                  ) : step === 2 ? (
+                    <>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setStep(1)}>
+                        <RemixIcon name="arrow-left-line" size={14} /><span>{t('Back')}</span>
+                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" variant="plain" className="om-html-warm-cta om-html-warm-cta-shimmer" onClick={() => void runDeploy()}>
+                          <RemixIcon name="sparkling-fill" size={15} />
+                          <span>{updatingItem ? t('Publish New Version') : t('Publish & Get Link')}</span>
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setSourceTab('files')}>
+                        <RemixIcon name="arrow-left-line" size={14} /><span>{t('Back')}</span>
+                      </Button>
+                      <Button type="button" variant="plain" className="om-html-warm-cta" onClick={handleProceedFromPaste}>
+                        <span>{t('Continue to Publish')}</span><RemixIcon name="arrow-right-line" size={14} />
+                      </Button>
+                    </>
+                  )}
+                </>
+              ) : published ? (
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                   <Button
                     type="button"

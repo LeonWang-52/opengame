@@ -184,7 +184,8 @@ describe('Studio UI layout regressions', () => {
     expect(feed).toContain('grid-template-columns: minmax(0, 1fr) var(--om-html-rail-w);');
     expect(feed).toContain('container: html-feed / inline-size;');
     expect(feed).toContain('width: calc(100% + var(--motion-space-24) + var(--om-html-rail-w));');
-    expect(responsive).toMatch(/\.om-html-layout:not\(\[data-workspace-rail\]\) \.om-html-rail\s*\{\s*grid-column: 1 \/ -1;/);
+    expect(responsive).toMatch(/@container \(max-width: 960px\)\s*\{[\s\S]*?:where\(\[data-html-layout="standalone"\]\) \.om-html-rail\s*\{\s*position: static;/);
+    expect(responsive).not.toMatch(/\[data-html-layout="workspace"\]\) \.om-html-rail\s*\{[^}]*position: static/);
     expect(responsive).not.toMatch(/\.om-html-hub\s*\{[^}]*--om-html-rail-w:/);
   });
 

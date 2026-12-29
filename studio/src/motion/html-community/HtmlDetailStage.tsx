@@ -23,6 +23,7 @@ import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { resolveHtmlCoverSrc } from './HtmlItemThumb';
 import { CATEGORY_VISUAL_META, formatCompactMetric } from './htmlCommunityVisuals';
 import type { HtmlFeedTransitionDirection } from './htmlFeedEngine';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 const WHEEL_SWITCH_COOLDOWN_MS = 550;
 const SWIPE_THRESHOLD_PX = 42;
@@ -88,7 +89,7 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function buildDetailShareOnXUrl(url: string, title: string): string {
+export function buildDetailShareOnXUrl(url: string, title: string): string {
   const text = title
     ? `Check out "${title}" built & hosted on ${HTML_COMMUNITY_BRAND_NAME}`
     : `Check out this live HTML creation on ${HTML_COMMUNITY_BRAND_NAME}`;
@@ -249,6 +250,7 @@ export function HtmlDetailStage(props: HtmlDetailStageProps) {
     isStageFullscreen, asideOpen, commentsCount, liked, bookmarked, copied, pin, feedNav,
     onClose, onToggleAside, onToggleFullscreen, onToggleLike, onToggleBookmark, onCopyShareUrl, onRecordShare, onRemix,
   } = props;
+  const layout = useHtmlCommunityLayout();
   const { t } = useI18n();
   const [iframeKey, setIframeKey] = useState(0);
   const [viewportMode, setViewportMode] = useState<StageViewportMode>('desktop');
@@ -581,34 +583,36 @@ export function HtmlDetailStage(props: HtmlDetailStageProps) {
               </Tooltip>
               {commentsCount > 0 && <span className="om-html-detail-rail-label" data-active={asideOpen || undefined}>{formatCompactMetric(commentsCount)}</span>}
             </div>
-            <div className="om-html-detail-rail-item" data-action="share">
-              <HtmlDetailSharePopover
-                open={shareOpen}
-                onOpenChange={setShareOpen}
-                disabled={!activeItem || !canCopyShareUrl}
-                shareUrl={shareUrl}
-                localizedTitle={localizedTitle}
-                copied={copied}
-                side="left"
-                align="end"
-                sideOffset={10}
-                onCopyShareUrl={onCopyShareUrl}
-                onRecordShare={onRecordShare}
-                trigger={
-                  <Button
-                    type="button"
-                    variant="plain"
-                    className="om-html-detail-rail-btn"
-                    aria-label={t('Share')}
-                    aria-expanded={shareOpen}
-                    disabled={!activeItem || !canCopyShareUrl}
-                  >
-                    <RemixIcon name="share-forward-line" size={17} />
-                  </Button>
-                }
-              />
-              {(activeItem?.stats.shares ?? 0) > 0 && <span className="om-html-detail-rail-label">{formatCompactMetric(activeItem!.stats.shares)}</span>}
-            </div>
+            {layout === 'workspace' && (
+              <div className="om-html-detail-rail-item" data-action="share">
+                <HtmlDetailSharePopover
+                  open={shareOpen}
+                  onOpenChange={setShareOpen}
+                  disabled={!activeItem || !canCopyShareUrl}
+                  shareUrl={shareUrl}
+                  localizedTitle={localizedTitle}
+                  copied={copied}
+                  side="left"
+                  align="end"
+                  sideOffset={10}
+                  onCopyShareUrl={onCopyShareUrl}
+                  onRecordShare={onRecordShare}
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="plain"
+                      className="om-html-detail-rail-btn"
+                      aria-label={t('Share')}
+                      aria-expanded={shareOpen}
+                      disabled={!activeItem || !canCopyShareUrl}
+                    >
+                      <RemixIcon name="share-forward-line" size={17} />
+                    </Button>
+                  }
+                />
+                {(activeItem?.stats.shares ?? 0) > 0 && <span className="om-html-detail-rail-label">{formatCompactMetric(activeItem!.stats.shares)}</span>}
+              </div>
+            )}
             {activeItem?.allowRemix && (
               <div className="om-html-detail-rail-item" data-action="remix">
                 <Tooltip label={t('Remix')} side="left">

@@ -170,7 +170,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     vi.restoreAllMocks();
   });
 
-  it.each([false, true])('searches for suggested titles and clears the query (workspace %s)', async workspaceRail => {
+  it('searches for suggested titles and clears the workspace query', async () => {
     vi.spyOn(tracking, 'trackHtmlExploreSearch').mockImplementation(() => {});
     const feed = vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([
       makeItem('1', 'Orbit Game', 'games', 'alice'),
@@ -179,7 +179,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     ], null, 3));
     root = createRoot(container);
     await act(async () => {
-      root!.render(<I18nProvider locale="en"><HtmlCommunityPage workspaceRail={workspaceRail}
+      root!.render(<I18nProvider locale="en"><HtmlCommunityPage workspaceRail
         onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} /></I18nProvider>);
     });
     const input = container.querySelector<HTMLInputElement>('[role="combobox"][aria-label="Search HTML works"]')!;
@@ -224,7 +224,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     const track = vi.spyOn(tracking, 'trackHtmlExploreAction').mockImplementation(() => {});
     root = createRoot(container);
     await act(async () => {
-      root!.render(<I18nProvider locale="en"><HtmlCommunityPage
+      root!.render(<I18nProvider locale="en"><HtmlCommunityPage workspaceRail
         onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} /></I18nProvider>);
     });
     const input = container.querySelector<HTMLInputElement>('.om-html-hero input[type="file"]')!;
@@ -279,12 +279,13 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     }
   });
 
-  it('persists both follow and unfollow for topics and creators across feed reloads', async () => {
+  it('persists both follow and unfollow for categories, topics and creators across feed reloads', async () => {
     const feed = makeFeedResponse([makeItem('orbit', 'Orbit', 'games', 'alice')], null, 1);
     feed.suggestedAuthors = [{ authorId: 'alice', authorName: 'Alice', primaryCategory: 'games', itemCount: 1, totalLikes: 1 }];
     vi.spyOn(htmlCommunityClient, 'fetchFeed').mockImplementation(async () => structuredClone(feed));
     const update = vi.spyOn(htmlCommunityClient, 'updateFollows').mockImplementation(async patch => {
       const follows = feed.viewer.follows;
+      if (patch.category) follows.categories = patch.on ? [patch.category] : [];
       if (patch.topic) follows.topics = patch.on ? [patch.topic] : [];
       if (patch.authorId) follows.authors = patch.on ? [patch.authorId] : [];
       return { follows: structuredClone(follows) };
@@ -306,9 +307,10 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     };
     for (const on of [true, false]) {
       await render(String(on));
+      await click('.om-html-filter-pill[data-kind="category"]');
       await click('.om-html-filter-pill[data-kind="topic"]');
       await click('.om-html-follow-btn');
-      expect(update.mock.calls.slice(-2)).toEqual([[{ topic: 'html5', on }], [{ authorId: 'alice', on }]]);
+      expect(update.mock.calls.slice(-3)).toEqual([[{ category: 'games', on }], [{ topic: 'html5', on }], [{ authorId: 'alice', on }]]);
     }
     await render('reloaded');
     expect(container.querySelector('.om-html-filter-pill[data-active], .om-html-follow-btn[data-following]')).toBeNull();
@@ -476,9 +478,9 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       await flushMicrotasks();
     });
 
-    // Switching category keeps existing cards mounted without flashing skeletons while the new feed loads.
-    expect(container.querySelectorAll('.om-html-card-skeleton').length).toBe(0);
-    expect(container.querySelector('.om-html-feed-stage')?.getAttribute('data-refreshing')).toBe('true');
+    // Switching category immediately shows filtered grid skeletons (6 cards, no spotlight skeleton).
+    expect(container.querySelectorAll('.om-html-spotlight-grid .om-html-card-skeleton').length).toBe(0);
+    expect(container.querySelectorAll('.om-html-grid .om-html-card-skeleton').length).toBe(6);
 
     await act(async () => {
       dStaleAppend.resolve(makeFeedResponse(stalePage2, null, 10));
@@ -552,6 +554,95 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     expect(filterBarButtons.some(btn => btn.textContent?.includes('Reset filters'))).toBe(false);
     expect(filterBarButtons.some(btn => btn.textContent?.includes('Follow topic'))).toBe(true);
 
+    // 2. Combine with a category click -> both chips and Reset filters appear.
+    const decksCatBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-html-cat-chip'))
+      .find(btn => btn.textContent?.includes('Decks & Reports'))!;
+    await act(async () => {
+      decksCatBtn.click();
+      await flushMicrotasks();
+    });
+
+    expect(container.querySelector('.om-html-filter-chip[data-kind="category"]')?.textContent).toContain('Decks & Reports');
+    expect(container.querySelector('.om-html-filter-chip[data-kind="topic"]')?.textContent).toContain('#slides');
+    expect(container.querySelector('.om-html-filter-reset')?.textContent).toContain('Reset filters');
+
+    // 3. Click inline remove on #slides -> only category remains and Reset filters hides again.
+    const clearTopicBtn = container.querySelector<HTMLButtonElement>('.om-html-filter-chip[data-kind="topic"] button[aria-label="Clear topic"]')!;
+    await act(async () => {
+      clearTopicBtn.click();
+      await flushMicrotasks();
+    });
+
+    expect(container.querySelector('.om-html-filter-chip[data-kind="topic"]')).toBeNull();
+    expect(container.querySelector('.om-html-filter-chip[data-kind="category"]')).not.toBeNull();
+    expect(container.querySelector('.om-html-filter-reset')).toBeNull();
+
+    // 4. Click inline remove on category chip -> filter bar closes cleanly.
+    const clearCategoryBtn = container.querySelector<HTMLButtonElement>('.om-html-filter-chip[data-kind="category"] button[aria-label="Clear category"]')!;
+    await act(async () => {
+      clearCategoryBtn.click();
+      await flushMicrotasks();
+    });
+
+    expect(container.querySelector('.om-html-active-filters-shell')?.getAttribute('data-open')).toBeNull();
+  });
+
+  it('keeps only topic and search chips above the workspace feed', async () => {
+    const slideItem: HtmlCommunityItem = {
+      ...makeItem('s1', 'Deck Alpha', 'decks-reports', 'alice'),
+      tags: ['slides', 'html5'],
+    };
+    const initialResp: HtmlCommunityFeedResponse = {
+      ...makeFeedResponse([slideItem], null, 26),
+      hotTopics: [
+        { tag: 'slides', count: 26 },
+        { tag: 'casual', count: 12 },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(initialResp);
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityPage workspaceRail onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+    });
+
+    // No active filter bar at rest.
+    expect(container.querySelector('.om-html-active-filters-shell')?.getAttribute('data-open')).toBeNull();
+
+    // 1. Click #slides in workspace topics.
+    const slidesSidebarBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-html-topic-pill'))
+      .find(btn => btn.textContent?.includes('#slides'))!;
+    expect(slidesSidebarBtn).toBeDefined();
+
+    await act(async () => {
+      slidesSidebarBtn.click();
+      await flushMicrotasks();
+    });
+
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ topic: 'slides' }));
+    expect(slidesSidebarBtn.getAttribute('data-active')).toBe('true');
+    expect(slidesSidebarBtn.getAttribute('aria-pressed')).toBe('true');
+
+    const activeBarShell = container.querySelector('.om-html-active-filters-shell');
+    expect(activeBarShell?.getAttribute('data-open')).toBe('true');
+    const topicChip = container.querySelector('.om-html-filter-chip[data-kind="topic"]');
+    expect(topicChip).not.toBeNull();
+    expect(topicChip?.textContent).toContain('#slides');
+    expect(topicChip?.querySelector('button[aria-label="Clear topic"]')).not.toBeNull();
+    expect(container.querySelector('.om-html-filter-count')?.textContent).toBe('26 works');
+
+    // No separate "Clear topic" text button and no "Reset filters" when only 1 condition is active.
+    const filterBarButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-html-active-filters button'));
+    expect(filterBarButtons.some(btn => btn.textContent?.trim() === 'Clear topic')).toBe(false);
+    expect(filterBarButtons.some(btn => btn.textContent?.includes('Reset filters'))).toBe(false);
+    expect(filterBarButtons.some(btn => btn.textContent?.includes('Follow topic'))).toBe(true);
+
     // 2. Selecting a category does NOT render a redundant category chip or Follow category pill in the filter bar.
     const decksCatBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-html-cat-chip'))
       .find(btn => btn.textContent?.includes('Decks & Reports'))!;
@@ -598,7 +689,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityPage onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+          <HtmlCommunityPage workspaceRail onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
         </I18nProvider>,
       );
       await flushMicrotasks();
@@ -659,7 +750,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     expect(scrollPane.getAttribute('data-topnav-hidden')).toBeNull();
   });
 
-  it('renders expanded inline sort tabs in the top spotlight header row without a collapsed sidebar dropdown', async () => {
+  it('renders workspace sort tabs in the top spotlight header row without a collapsed sidebar dropdown', async () => {
     const items = Array.from({ length: 8 }, (_, idx) => makeItem(`sort-${idx}`, `Work ${idx}`, 'games', `author-${idx}`));
     const fetchMock = vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse(items, null, items.length));
 
@@ -667,7 +758,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityPage onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+          <HtmlCommunityPage workspaceRail onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
         </I18nProvider>,
       );
       await flushMicrotasks();
@@ -693,12 +784,11 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     expect(sortTabs[1]?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it.each([
-    { workspaceRail: true, layout: 'horizontal' },
-    { workspaceRail: false, layout: 'vertical' },
-  ])('places categories $layout when workspaceRail is $workspaceRail', async ({ workspaceRail, layout }) => {
-    vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([], null, 0));
-
+  it.each([false, true])('keeps the hero and discovery controls specific to the entry (workspace %s)', async workspaceRail => {
+    vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([
+      makeItem('1', 'Orbit Game', 'games', 'alice'),
+    ], null, 1));
+    vi.spyOn(htmlCommunityClient, 'fetchWorkspaceProjects').mockResolvedValue({ projects: [] });
     await act(async () => {
       root = createRoot(container);
       root.render(
@@ -709,13 +799,22 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       await flushMicrotasks();
     });
 
-    const docks = container.querySelectorAll('.om-html-dock-wrap');
-    expect(docks.length).toBe(1);
-    expect(docks[0]!.getAttribute('data-layout')).toBe(layout);
-    // Workspace categories live in the main column directly above the sort tabs; standalone keeps the left column.
-    expect(docks[0]!.nextElementSibling?.className).toBe(workspaceRail ? 'om-html-main-head' : 'om-html-main');
-    const searchRow = container.querySelector(workspaceRail ? '.om-html-dock' : '.om-html-main-head');
+    expect(container.querySelectorAll('.om-html-dock-wrap')).toHaveLength(1);
     expect(container.querySelectorAll('.om-html-search-shell')).toHaveLength(1);
-    expect(searchRow?.lastElementChild?.matches('.om-html-search-shell')).toBe(true);
+    if (workspaceRail) {
+      expect(container.querySelector('.om-html-main > .om-html-dock-wrap[data-layout="horizontal"] + .om-html-main-head')).not.toBeNull();
+      expect(container.querySelector('.om-html-dock > .om-html-search-shell:last-child')).not.toBeNull();
+      expect(container.querySelector('.om-html-hero-drop-wrap')).not.toBeNull();
+      expect(container.querySelector('.om-html-hero-actions, .om-html-seo-guide, .om-html-card-tags, .om-html-topic-wrap')).toBeNull();
+    } else {
+      expect(container.querySelector('.om-html-hub > .om-html-dock-wrap + .om-html-layout')).not.toBeNull();
+      expect(container.querySelector('.om-html-dock-utils .om-html-sort-trigger')).not.toBeNull();
+      expect(container.querySelector('.om-html-rail .om-html-topic-wrap')).not.toBeNull();
+      expect(container.querySelector('.om-html-card-tags')).not.toBeNull();
+      expect(container.querySelector('.om-html-seo-guide')).not.toBeNull();
+      expect(container.querySelector('.om-html-hero-drop-wrap, .om-html-main-head')).toBeNull();
+      await act(async () => { container.querySelector<HTMLButtonElement>('.om-html-hero-cta')!.click(); });
+      expect(document.querySelector('[data-html-layout="standalone"] .om-html-upload-popup[data-step="1"]')).not.toBeNull();
+    }
   });
 });

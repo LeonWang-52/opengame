@@ -1,4 +1,3 @@
-import { useHtmlCommunityWrite } from './useHtmlCommunityWrite';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,17 +13,14 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import {
   HtmlCardSkeleton,
   HtmlCommunityCard,
+  HtmlWorkspaceCard,
   HtmlFeedLoadingSkeleton,
   partitionSpotlightItems,
 } from './HtmlCommunityCard';
 import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
-import {
-  HtmlActiveFilterBar,
-  HtmlCommunityDock,
-  HtmlCommunitySearchInput,
-  HtmlCommunitySortTabs,
-  HtmlCommunityTopicsBar,
-} from './HtmlCommunityDock';
+import { HtmlActiveFilterBar, HtmlCommunityDock } from './HtmlCommunityDock';
+import { HtmlCommunitySearchInput, HtmlCommunitySortTabs, HtmlCommunityTopicsBar, HtmlWorkspaceDock } from './HtmlWorkspaceDock';
+import { HtmlCommunityLayout } from './htmlCommunityLayout';
 import { HtmlCommunityHero } from './HtmlCommunityHero';
 import { HtmlCommunitySidebar } from './HtmlCommunitySidebar';
 import { HtmlCommunityUploadDialog } from './HtmlCommunityUploadDialog';
@@ -36,11 +32,28 @@ import {
   trackHtmlExploreAction,
   trackHtmlExploreSearch,
 } from './htmlExploreTracking';
+import { useHtmlCommunityWrite } from './useHtmlCommunityWrite';
 import './htmlCommunity.css';
 
 const HTML_FEED_PAGE_SIZE = 21;
 const INITIAL_SKELETON_COUNT = 6;
 const APPEND_SKELETON_COUNT = 3;
+
+const SEO_GUIDE_CARDS: ReadonlyArray<{ title: string; body: string }> = [
+  {
+    title: 'Free HTML Hosting in One Click',
+    body: 'Drop .html, folder, or .zip here',
+  },
+  {
+    title: 'Live HTML Viewer & Visual Pin Review',
+    body: 'Preview interactive HTML prototypes, PRDs, slide decks, and WebGL demos right in the browser. Click anywhere on the canvas to pin feedback for teammates without switching tools.',
+  },
+  {
+    title: 'Open-Source HTML Showcase & AI Remix',
+    body: 'Browse curated open-source HTML creations with full author attribution and GitHub repository links, or launch any work into OpenDesign to remix and customize it.',
+  },
+];
+
 const TOPNAV_HIDE_MIN_SCROLL_TOP = 56;
 const TOPNAV_SHOW_AT_TOP = 16;
 const TOPNAV_HIDE_DELTA = 10;
@@ -92,7 +105,10 @@ export function HtmlCommunityPage({
   const write = useHtmlCommunityWrite(guest, onNotify);
   const [commentsRequested, setCommentsRequested] = useState(false);
   const [items, setItems] = useState<HtmlCommunityItem[]>([]);
-  const searchTitles = useMemo(() => [...new Set(items.map(item => item.title))], [items]);
+  const searchTitles = useMemo(
+    () => workspaceRail ? [...new Set(items.map(item => item.title))] : [],
+    [items, workspaceRail],
+  );
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -116,7 +132,6 @@ export function HtmlCommunityPage({
   const loadingMoreRef = useRef(false);
   const inFlightCursorRef = useRef<string | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
-  const directUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [feedSessionSeed] = useState(() => createHtmlFeedSessionSeed());
 
   const clearDragState = useCallback(() => {
@@ -127,8 +142,9 @@ export function HtmlCommunityPage({
 
   useEffect(() => { setDetailIdState(initialItemId ?? null); }, [initialItemId]);
 
-  // Temporarily hide the global top navigation bar while scrolling down the feed, and restore on upward scroll or near top.
+  // Only workspace Explore hides its header while the feed scrolls.
   useEffect(() => {
+    if (!workspaceRail) return;
     const scrollEl = scrollRef.current;
     if (!scrollEl) return;
 
@@ -215,7 +231,7 @@ export function HtmlCommunityPage({
       ro?.disconnect();
       scrollEl.removeEventListener('scroll', onScroll);
     };
-  }, []);
+  }, [workspaceRail]);
 
   useEffect(() => {
     if (detailId) return;
@@ -353,10 +369,11 @@ export function HtmlCommunityPage({
     };
   }, [feed?.nextCursor, handleLoadMore, items.length, loadMoreError, loading, loadingMore]);
 
-  const toggleFollow = async (field: 'topics' | 'authors', value: string) => {
-    const on = !feed?.viewer.follows[field]?.includes(value);
+  const toggleFollow = async (field: 'topics' | 'authors' | 'categories', value: string) => {
+    const on = !(feed?.viewer.follows[field] as string[] | undefined)?.includes(value);
     const res = await write(() => htmlCommunityClient.updateFollows(
-      field === 'topics' ? { topic: value, on } : { authorId: value, on },
+      field === 'topics' ? { topic: value, on } : field === 'authors' ? { authorId: value, on }
+        : { category: value as HtmlCommunityCategory, on },
     ));
     if (!res) return;
     setFeed(prev => prev ? { ...prev, viewer: { ...prev.viewer, follows: res.follows } } : prev);
@@ -402,8 +419,11 @@ export function HtmlCommunityPage({
   };
 
   const openFreshUpload = () => {
+    setUploadSourceTab('files');
     trackHtmlExploreAction('create', { page: 'explore', area: 'explore_tabs', target: 'html_upload' });
-    directUploadInputRef.current?.click();
+    setDroppedFiles(null);
+    setPastedHtml(null);
+    setUploadOpen(true);
   };
   const openPasteUpload = () => {
     trackHtmlExploreAction('create', { page: 'explore', area: 'explore_tabs', target: 'html_paste_upload' });
@@ -414,7 +434,6 @@ export function HtmlCommunityPage({
   };
   const openUploadWithFiles = useCallback((files: File[], source?: 'drop' | 'picker') => {
     if (files.length === 0) return;
-    // The dock already tracks the click that opens its picker.
     if (source) {
       trackHtmlExploreAction('create', {
         page: 'explore', area: 'explore_feed', target: source === 'drop' ? 'html_drop_upload' : 'html_upload',
@@ -477,15 +496,17 @@ export function HtmlCommunityPage({
     [feed?.suggestedAuthors, feedItems, spotlightItems],
   );
 
+  const followedCategories = new Set(feed?.viewer.follows.categories ?? []);
   const followedTopics = new Set(feed?.viewer.follows.topics ?? []);
   const followedAuthors = new Set(feed?.viewer.follows.authors ?? []);
   const likedIds = new Set(feed?.viewer.likedIds ?? []);
   const bookmarkedIds = new Set(feed?.viewer.bookmarkedIds ?? []);
   const hasModalOpen = uploadOpen || Boolean(detailId) || mcpModalOpen;
-  const search = <HtmlCommunitySearchInput query={query} onQueryChange={setQuery} titles={searchTitles} />;
+  const Card = workspaceRail ? HtmlWorkspaceCard : HtmlCommunityCard;
+  const layout = workspaceRail ? 'workspace' : 'standalone';
 
   const renderCard = (item: HtmlCommunityItem, variant: 'spotlight' | 'feed') => (
-    <HtmlCommunityCard
+    <Card
       key={item.id}
       item={item}
       variant={variant}
@@ -517,12 +538,12 @@ export function HtmlCommunityPage({
     el.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   };
 
-  return (
-    <>
+  const content = (
     <div
       ref={scrollRef}
       className="om-html-scroll"
-      data-topnav-hidden={topnavHidden || undefined}
+      data-html-layout={layout}
+      data-topnav-hidden={(workspaceRail && topnavHidden) || undefined}
       onDragEnter={e => {
         if (hasModalOpen || !hasDragFiles(e.dataTransfer)) return;
         e.preventDefault();
@@ -544,7 +565,7 @@ export function HtmlCommunityPage({
         handleDropFiles(e.dataTransfer);
       }}
     >
-      {pageDragging && !draggingHero && (
+      {pageDragging && (!workspaceRail || !draggingHero) && (
         <div className="om-html-drop-curtain" aria-hidden="true">
           <div className="om-html-drop-curtain-card">
             <span className="om-html-drop-medallion"><RemixIcon name="upload-2-line" size={28} /></span>
@@ -563,6 +584,7 @@ export function HtmlCommunityPage({
         onDropFiles={handleDropFiles}
         onSelectFiles={openUploadWithFiles}
         onOpenUpload={openFreshUpload}
+        onOpenProfile={onOpenProfile}
         onOpenPasteUpload={openPasteUpload}
         onOpenMcpModal={() => setMcpModalOpen(true)}
         onCloseMcpModal={() => setMcpModalOpen(false)}
@@ -576,43 +598,46 @@ export function HtmlCommunityPage({
             <a href={localizedHtmlCommunityPath(locale)}>{t('HTML Hub', undefined, 'home nav')}</a>
           </div>
         )}
-        <div className="om-html-layout" data-workspace-rail={workspaceRail || undefined}>
-          {/* Inside the workspace the app sidebar already owns the left edge, so categories sit above the sort tabs. */}
-          {!workspaceRail && (
-            <HtmlCommunityDock
-              scrollRef={scrollRef}
-              mode="vertical"
-              category={category}
-              onSelectCategory={setCategory}
-              onOpenUpload={openFreshUpload}
-            />
-          )}
+        {!workspaceRail && (
+          <HtmlCommunityDock
+            scrollRef={scrollRef}
+            category={category}
+            onSelectCategory={setCategory}
+            sort={sort}
+            onSelectSort={setSort}
+            query={query}
+            onQueryChange={setQuery}
+            onOpenUpload={openFreshUpload}
+          />
+        )}
 
+        <div className="om-html-layout" data-workspace-rail={workspaceRail || undefined}>
           <div className="om-html-main">
             {workspaceRail && (
-              <HtmlCommunityDock
-                scrollRef={scrollRef}
-                mode="horizontal"
-                category={category}
-                onSelectCategory={setCategory}
-                search={search}
-              />
+              <>
+                <HtmlWorkspaceDock
+                  category={category}
+                  onSelectCategory={setCategory}
+                  search={<HtmlCommunitySearchInput query={query} onQueryChange={setQuery} titles={searchTitles} />}
+                />
+                <div className="om-html-main-head">
+                  <HtmlCommunitySortTabs sort={sort} onSelectSort={setSort} />
+                </div>
+                <HtmlCommunityTopicsBar
+                  loadingInitial={loading && !feed}
+                  hotTopics={feed?.hotTopics ?? []}
+                  activeTopic={topic}
+                  followedTopics={followedTopics}
+                  onToggleTopic={tag => setTopic(prev => (prev === tag ? '' : tag))}
+                />
+              </>
             )}
 
-            <div className="om-html-main-head">
-              <HtmlCommunitySortTabs sort={sort} onSelectSort={setSort} />
-              {!workspaceRail && search}
-            </div>
-
-            <HtmlCommunityTopicsBar
-              loadingInitial={loading && !feed}
-              hotTopics={feed?.hotTopics ?? []}
-              activeTopic={topic}
-              followedTopics={followedTopics}
-              onToggleTopic={tag => setTopic(prev => (prev === tag ? '' : tag))}
-            />
-
             <HtmlActiveFilterBar
+              category={workspaceRail ? 'all' : category}
+              onClearCategory={() => setCategory('all')}
+              followedCategories={followedCategories}
+              onToggleFollowCategory={cat => void toggleFollow('categories', cat)}
               activeTopic={topic}
               onClearTopic={() => setTopic('')}
               query={query}
@@ -622,10 +647,10 @@ export function HtmlCommunityPage({
               totalCount={loading ? undefined : (feed?.total ?? items.length)}
               onResetAll={resetAllFilters}
             />
-            {loading && items.length === 0 ? (
+            {loading && (!workspaceRail || items.length === 0) ? (
               <HtmlFeedLoadingSkeleton
                 showSpotlight={category === 'all' && !topic && !debouncedQuery && sort !== 'following'}
-                hideSpotlightHeading
+                hideSpotlightHeading={workspaceRail}
                 gridCount={INITIAL_SKELETON_COUNT}
               />
             ) : loadError && items.length === 0 ? (
@@ -648,12 +673,21 @@ export function HtmlCommunityPage({
               </div>
             ) : (
               <div
+                key={workspaceRail ? undefined : `${category}:${sort}:${topic}:${debouncedQuery}`}
                 className="om-html-feed-stage"
                 data-refreshing={loading || undefined}
                 aria-busy={loading || undefined}
               >
                 {spotlightItems.length > 0 && (
                   <section className="om-html-spotlight" aria-label={t('Community Spotlight')}>
+                    {!workspaceRail && (
+                      <div className="om-html-section-head">
+                        <h2 className="om-html-section-title">
+                          <RemixIcon name="sparkling-line" size={16} />
+                          <span>{t('Community Spotlight')}</span>
+                        </h2>
+                      </div>
+                    )}
                     <div className="om-html-spotlight-grid">
                       {spotlightItems.map(item => renderCard(item, 'spotlight'))}
                     </div>
@@ -699,6 +733,10 @@ export function HtmlCommunityPage({
             loadingInitial={loading && !feed}
             hotItems7d={feed?.hotItems7d ?? []}
             hotItems30d={feed?.hotItems30d ?? []}
+            hotTopics={feed?.hotTopics ?? []}
+            activeTopic={topic}
+            followedTopics={followedTopics}
+            onToggleTopic={tag => setTopic(prev => (prev === tag ? '' : tag))}
             suggestedAuthors={feed?.suggestedAuthors ?? []}
             followedAuthors={followedAuthors}
             avatarMap={pageAvatarMap}
@@ -707,19 +745,18 @@ export function HtmlCommunityPage({
           />
         </div>
 
-        <input
-          ref={directUploadInputRef}
-          type="file"
-          accept=".html,.htm,.zip,text/html,application/zip"
-          multiple
-          hidden
-          data-testid="html-direct-upload-input"
-          onChange={e => {
-            const files = e.target.files ? Array.from(e.target.files) : [];
-            e.currentTarget.value = '';
-            if (files.length > 0) openUploadWithFiles(files);
-          }}
-        />
+        {!workspaceRail && (
+          <section className="om-html-seo-guide" aria-label={t('Free HTML Hosting & Review Guide')}>
+            <div className="om-html-seo-guide-grid">
+              {SEO_GUIDE_CARDS.map(card => (
+                <article key={card.title} className="om-html-seo-guide-card">
+                  <h2>{t(card.title)}</h2>
+                  <p>{t(card.body)}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         <HtmlCommunityUploadDialog
           open={uploadOpen}
@@ -749,24 +786,31 @@ export function HtmlCommunityPage({
         />
       </div>
     </div>
+  );
 
-    <div
-      className="om-html-dock-quick-shell"
-      data-visible={backToTopVisible || undefined}
-      aria-hidden={!backToTopVisible || undefined}
-    >
-      <div className="om-html-dock-quick">
-        <IconButton
-          type="button"
-          variant="plain"
-          className="om-html-dock-top-btn"
-          tabIndex={backToTopVisible ? 0 : -1}
-          aria-label={t('Back to top')}
-          onClick={scrollToTop}
-          icon={<RemixIcon name="arrow-up-line" size={15} />}
-        />
-      </div>
-    </div>
-    </>
+  return (
+    <HtmlCommunityLayout.Provider value={layout}>
+      {content}
+      {workspaceRail && (
+        <div
+          data-html-layout={layout}
+          className="om-html-dock-quick-shell"
+          data-visible={backToTopVisible || undefined}
+          aria-hidden={!backToTopVisible || undefined}
+        >
+          <div className="om-html-dock-quick">
+            <IconButton
+              type="button"
+              variant="plain"
+              className="om-html-dock-top-btn"
+              tabIndex={backToTopVisible ? 0 : -1}
+              aria-label={t('Back to top')}
+              onClick={scrollToTop}
+              icon={<RemixIcon name="arrow-up-line" size={15} />}
+            />
+          </div>
+        </div>
+      )}
+    </HtmlCommunityLayout.Provider>
   );
 }

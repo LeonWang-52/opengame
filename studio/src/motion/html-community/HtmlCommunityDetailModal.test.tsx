@@ -6,6 +6,7 @@ import { apiUrl } from '../../../../shared/api-paths';
 import type { HtmlCommunityCategory, HtmlCommunityComment, HtmlCommunityItem } from '../../../../shared/html-community';
 import { ensureLocaleNamespaces, I18nProvider } from '../../i18n/I18n';
 import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
+import { HtmlCommunityLayout } from './htmlCommunityLayout';
 import { subscribeEntitlementModal } from '../entitlementModalBus';
 import { HtmlCommunityApiError, htmlCommunityClient } from './htmlCommunityClient';
 
@@ -140,6 +141,8 @@ describe('HtmlCommunityDetailModal', () => {
         itemId="item-1" poolItems={SAMPLE_ITEMS} onClose={() => {}} onRemix={() => {}}
         onItemUpdated={() => {}} onSelectTopic={() => {}} /></I18nProvider>);
     });
+    expect(document.querySelector('[data-action="share"]')).toBeNull();
+    expect(document.querySelector('.om-html-detail-share-row a[href^="https://x.com/intent/tweet"]')).not.toBeNull();
     const copy = document.querySelector('.om-html-detail-seo-fold')?.textContent;
     expect(copy).toContain('作品介绍与常见问题');
     expect(copy).toContain('做同款');
@@ -659,14 +662,16 @@ describe('HtmlCommunityDetailModal', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityDetailModal
-            itemId="item-1"
-            poolItems={SAMPLE_ITEMS}
-            onClose={() => {}}
-            onRemix={() => {}}
-            onItemUpdated={() => {}}
-            onSelectTopic={() => {}}
-          />
+          <HtmlCommunityLayout.Provider value="workspace">
+            <HtmlCommunityDetailModal
+              itemId="item-1"
+              poolItems={SAMPLE_ITEMS}
+              onClose={() => {}}
+              onRemix={() => {}}
+              onItemUpdated={() => {}}
+              onSelectTopic={() => {}}
+            />
+          </HtmlCommunityLayout.Provider>
         </I18nProvider>,
       );
       await flushMicrotasks();

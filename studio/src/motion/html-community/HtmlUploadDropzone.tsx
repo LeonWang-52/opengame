@@ -8,6 +8,7 @@ import { useIntegrationInfo } from '../useIntegrationInfo';
 import { buildHtmlCommunityMcpSnippets, type HtmlMcpTabId } from './htmlCommunityMcp';
 import { extractDroppedFiles, type normalizePastedHtmlDocument } from './htmlDropIngestion';
 import { LiveCoverFrame } from './HtmlUploadMetadataForm';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 export type UploadSourceTab = 'files' | 'paste' | 'project' | 'mcp';
 
@@ -177,6 +178,7 @@ export function HtmlUploadDropzone({
   error: string | null;
 }) {
   const { t } = useI18n();
+  const layout = useHtmlCommunityLayout();
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -185,7 +187,7 @@ export function HtmlUploadDropzone({
     if (list && list.length > 0) onFilesSelected(Array.from(list));
   };
 
-  const isPasteMode = sourceTab === 'paste';
+  const isPasteMode = layout === 'workspace' && sourceTab === 'paste';
 
   return (
     <div key={isPasteMode ? 'step-1-paste' : 'step-1'} className="grid min-w-0 grid-cols-1 gap-3 om-html-stage-enter">

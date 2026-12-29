@@ -9,6 +9,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { buildShareOnXUrl } from './htmlDropIngestion';
 import { HtmlHoloCard } from './HtmlHoloCard';
 import { CoverPreviewShowcase, LiveCoverFrame, type CoverPreviewTab } from './HtmlUploadMetadataForm';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 export type ConfettiMode = 'celebrate' | 'share' | 'micro';
 export type ConfettiBurst = { id: number; mode: ConfettiMode };
@@ -241,10 +242,15 @@ export function HtmlUploadResultPanel({
   onViewProfile: () => void;
 }) {
   const { t } = useI18n();
+  const layout = useHtmlCommunityLayout();
   const [copied, setCopied] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [justShared, setJustShared] = useState(false);
 
   useEffect(() => {
     setCopied(false);
+    setShareFeedback(null);
+    setJustShared(false);
   }, [item.id, item.shareUrl]);
 
   const fullShareUrl = item.shareUrl
@@ -266,11 +272,17 @@ export function HtmlUploadResultPanel({
     ? buildShareOnXUrl(fullShareUrl, item.title)
     : null;
 
+  const markShared = (feedback: string) => {
+    setJustShared(true);
+    setShareFeedback(feedback);
+    onFireConfetti('share');
+  };
+
   const copyShareUrl = async () => {
     if (!fullShareUrl) return;
     await copyTextToClipboard(fullShareUrl);
     setCopied(true);
-    onFireConfetti('share');
+    markShared(t('Link copied! Paste it in a chat or post to show it off'));
     setTimeout(() => setCopied(false), 2200);
   };
 
@@ -282,8 +294,143 @@ export function HtmlUploadResultPanel({
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-    onFireConfetti('share');
+    markShared(t('QR code saved! Ready to drop into chats or slides'));
   };
+
+  if (layout === 'standalone') {
+    return (
+      <div key="step-3" className="om-html-celebrate om-html-stage-enter">
+        <div className="om-html-celebrate-hero" data-reveal="1">
+          <div className="om-html-celebrate-hero-main">
+            <Button
+              type="button"
+              variant="plain"
+              className="om-html-celebrate-emblem-btn"
+              aria-label={t('Pop confetti')}
+              onClick={() => onFireConfetti('celebrate')}
+            >
+              <RemixIcon name="sparkling-fill" size={20} />
+            </Button>
+            <div className="grid min-w-0 gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="m-0 text-sm font-bold text-text-0">
+                  {updatingItem
+                    ? t('Updated to v{version}!', { version: item.webPublish?.version ?? nextVersionNum ?? 2 })
+                    : t('Woohoo! Your page is live')}
+                </h3>
+                {item.webPublish?.version && (
+                  <span className="om-html-status-pill" data-tone="neutral">v{item.webPublish.version}</span>
+                )}
+                <span
+                  className="om-html-status-pill shrink-0"
+                  data-tone={item.moderationStatus === 'pending' ? 'warning' : 'success'}
+                >
+                  {item.deploymentMode === 'cloud' && <span className="om-html-live-beacon" aria-hidden="true" />}
+                  {item.moderationStatus === 'pending'
+                    ? t('Pending community review')
+                    : item.deploymentMode === 'cloud'
+                      ? t('Live on Cloud')
+                      : t('Local preview ready')}
+                </span>
+              </div>
+              <span className="truncate text-xs text-text-muted">
+                {updatingItem
+                  ? t('Your existing share link now serves the latest version.')
+                  : t('Copy your link below and send it to friends — it works right away!')}
+              </span>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="plain"
+            className="om-html-warm-soft-btn shrink-0"
+            onClick={() => onFireConfetti('celebrate')}
+          >
+            <RemixIcon name="sparkling-fill" size={13} />
+            <span>{t('Pop confetti')}</span>
+          </Button>
+        </div>
+
+        <div className="om-html-celebrate-grid">
+          <CoverPreviewShowcase
+            coverTab={coverTab}
+            onSelectTab={onSelectCoverTab}
+            src={resultPreview.src}
+            srcDoc={resultPreview.srcDoc}
+            title={item.title}
+            description={item.description}
+            category={item.category}
+            displayUrl={fullShareUrl}
+            showSheen
+            revealIndex={2}
+          />
+
+          <div className="om-html-share-panel" data-reveal="3">
+            <div className="om-html-link-box" data-just-copied={copied || undefined}>
+              <strong className="truncate text-xs font-semibold text-text-0">{item.title}</strong>
+              <div className="om-html-link-url-row">
+                <RemixIcon name="link" size={14} />
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-text-0" title={fullShareUrl}>
+                  {fullShareUrl}
+                </span>
+              </div>
+              <div className="om-html-link-actions">
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="om-html-warm-cta om-html-warm-cta-shimmer"
+                  onClick={() => void copyShareUrl()}
+                >
+                  <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
+                  <span>{t(copied ? 'Copied' : 'Copy link')}</span>
+                </Button>
+                <a href={fullShareUrl} target="_blank" rel="noopener noreferrer" className="om-html-warm-soft-btn om-html-link-anchor">
+                  <RemixIcon name="external-link-line" size={14} />
+                  <span>{t('Open')}</span>
+                </a>
+              </div>
+              <div className="om-html-share-actions">
+                {shareOnXHref && (
+                  <a
+                    href={shareOnXHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="om-html-warm-soft-btn om-html-link-anchor"
+                    onClick={() => markShared(t('Share composer opened — your creation is ready for the spotlight!'))}
+                  >
+                    <RemixIcon name="share-forward-line" size={14} />
+                    <span>{t('Share on X')}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="om-html-share-momentum" data-shared={justShared || undefined} role="status" aria-live="polite">
+              <RemixIcon name={justShared ? 'checkbox-circle-fill' : 'fire-line'} size={15} />
+              <span>{shareFeedback || t('Your page is live — share it with friends to collect likes & feedback!')}</span>
+            </div>
+
+            {qrUrl && (
+              <div className="om-html-qr-card">
+                <img src={qrUrl} alt={t('Share QR code')} width={76} height={76} className="rounded-lg" />
+                <div className="om-html-qr-copy">
+                  <div className="grid gap-0.5">
+                    <strong className="text-xs text-text-0">{t('Scan on your phone')}</strong>
+                    <span className="text-xs text-text-muted">{t('Open right away on mobile or share in chat')}</span>
+                  </div>
+                  <Button type="button" size="sm" variant="plain" className="om-html-warm-soft-btn" onClick={saveQrImage}>
+                    <RemixIcon name="download-2-line" size={13} />
+                    <span>{t('Save QR')}</span>
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div key="step-3" className="om-html-celebrate om-html-stage-enter">

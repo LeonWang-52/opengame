@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useState } from 'react';
+import { act, useState, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiUrl } from '../../../../shared/api-paths';
@@ -7,9 +7,18 @@ import { readZipEntries } from '../../../../shared/browser-zip';
 import type { HtmlCommunityItem } from '../../../../shared/html-community';
 import { I18nProvider } from '../../i18n/I18n';
 import { HtmlCommunityUploadDialog } from './HtmlCommunityUploadDialog';
+import { HtmlCommunityLayout } from './htmlCommunityLayout';
 import { HtmlCommunityApiError, htmlCommunityClient } from './htmlCommunityClient';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function WorkspaceUploadDialog(props: ComponentProps<typeof HtmlCommunityUploadDialog>) {
+  return (
+    <HtmlCommunityLayout.Provider value="workspace">
+      <HtmlCommunityUploadDialog {...props} />
+    </HtmlCommunityLayout.Provider>
+  );
+}
 
 function makeDeployedItem(): HtmlCommunityItem {
   return {
@@ -91,6 +100,22 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     vi.restoreAllMocks();
   });
 
+  it('retains the standalone publish and back buttons for pasted HTML', async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<I18nProvider locale="en">
+        <HtmlCommunityUploadDialog open initialHtml="<!doctype html><title>Sample</title><main>Example</main>"
+          onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
+      </I18nProvider>);
+    });
+    const next = Array.from(document.querySelectorAll('button')).find(btn => btn.textContent?.includes('Continue to Publish'));
+    await act(async () => { next!.click(); });
+    const footer = document.querySelector('.om-html-upload-footer');
+    expect(footer?.textContent).toContain('Publish & Get Link');
+    expect(footer?.textContent).toContain('Back');
+    expect(document.querySelector('.om-html-step2-publish-cta')).toBeNull();
+  });
+
   it('creates a separate publication after sharing an updated version', async () => {
     const original = makeDeployedItem();
     const creations = new Map([[original.id, original]]);
@@ -102,7 +127,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     });
     function ProfileUpload() {
       const [target, setTarget] = useState<HtmlCommunityItem | null>(original);
-      return <HtmlCommunityUploadDialog open updatingItem={target} onShareAnother={() => setTarget(null)}
+      return <WorkspaceUploadDialog open updatingItem={target} onShareAnother={() => setTarget(null)}
         onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />;
     }
     await act(async () => {
@@ -141,7 +166,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     await act(async () => {
       root = createRoot(container);
       root.render(<I18nProvider locale="en">
-        <HtmlCommunityUploadDialog open onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
+        <WorkspaceUploadDialog open onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
       </I18nProvider>);
     });
     const click = async (label: string) => {
@@ -172,7 +197,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityUploadDialog open initialHtml="<!doctype html><title>Sample</title><main>Example</main>"
+          <WorkspaceUploadDialog open initialHtml="<!doctype html><title>Sample</title><main>Example</main>"
             onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
         </I18nProvider>,
       );
@@ -207,7 +232,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityUploadDialog
+          <WorkspaceUploadDialog
             open
             initialHtml="<!doctype html><title>Sample</title><main>Example</main>"
             onClose={() => {}}
@@ -256,7 +281,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
         root = createRoot(container);
         root.render(
           <I18nProvider locale="en">
-            <HtmlCommunityUploadDialog
+            <WorkspaceUploadDialog
               open
               onClose={() => {}}
               onUploaded={() => {}}
@@ -349,7 +374,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       root = createRoot(container);
       root.render(
         <I18nProvider locale="en">
-          <HtmlCommunityUploadDialog open initialFiles={[file]} onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
+          <WorkspaceUploadDialog open initialFiles={[file]} onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
         </I18nProvider>,
       );
     });
@@ -438,7 +463,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
         root = createRoot(container);
         root.render(
           <I18nProvider locale="en">
-            <HtmlCommunityUploadDialog
+            <WorkspaceUploadDialog
               open
               initialFiles={initialFiles}
               onClose={() => {}}

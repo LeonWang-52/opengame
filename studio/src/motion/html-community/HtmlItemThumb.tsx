@@ -6,6 +6,7 @@ import { ScaledPreviewThumb } from '../../design/ScaledPreviewThumb';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { apiUrl } from '../../../../shared/api-paths';
 import { CATEGORY_VISUAL_META } from './htmlCommunityVisuals';
+import { useHtmlCommunityLayout } from './htmlCommunityLayout';
 
 const MAX_LIVE_EMBED_SLOTS = 3;
 const HOVER_EMBED_DELAY_MS = 220;
@@ -159,6 +160,7 @@ function MutedVideoThumb({
   muted: boolean;
   onFallback: () => void;
 }) {
+  const layout = useHtmlCommunityLayout();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mutedRef = useRef(muted);
@@ -251,7 +253,7 @@ function MutedVideoThumb({
           data-unmuted={!muted || undefined}
           aria-hidden="true"
         >
-          <RemixIcon name={muted ? 'volume-mute-line' : 'volume-up-line'} size={14} />
+          <RemixIcon name={muted ? 'volume-mute-line' : 'volume-up-line'} size={layout === 'workspace' ? 14 : 11} />
         </span>
       )}
     </div>
