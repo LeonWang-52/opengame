@@ -212,6 +212,13 @@ async function prepareZipUploadBundle(
   decoder: TextDecoder,
   entryPath?: string,
 ): Promise<PreparedClientUploadBundle> {
+  if (zipFile.size > MAX_CLIENT_SCAN_BYTES) {
+    return emptyPreparedBundle('zip', 'ZIP archive is too large to process (max 200 MB).', {
+      originalFileCount: 1,
+      originalBytes: zipFile.size,
+    });
+  }
+
   const skippedUnsupported: Array<{ path: string; size: number }> = [];
   const rawInputPaths: string[] = [];
   let extracted: Map<string, Uint8Array>;
@@ -345,7 +352,7 @@ export async function prepareOptimizedUploadBundle(
       continue;
     }
     totalScannedBytes += file.size;
-    if (lazyEntries.size >= MAX_CLIENT_SCAN_FILES) {
+    if (lazyEntries.size >= MAX_CLIENT_SCAN_FILES || totalScannedBytes > MAX_CLIENT_SCAN_BYTES) {
       return emptyPreparedBundle('folder', 'Upload exceeds 5000 scanned files or 200 MB scan limit', {
         originalFileCount: lazyEntries.size + skippedUnsupported.length,
         originalBytes: totalScannedBytes,

@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { campaignPricingUrl, newCampaignEntryId, studioFreeGateSource } from '../campaignAttribution';
 import { CATEGORY_VISUAL_META } from './htmlCommunityVisuals';
-import { formatByteSize } from './htmlDropIngestion';
+import { formatByteSize, relativePathOf } from './htmlDropIngestion';
 
 export type CoverPreviewTab = 'desktop' | 'mobile' | 'card';
 
@@ -252,7 +252,7 @@ export function HtmlUploadMetadataForm({
     return () => ro?.disconnect();
   }, [draft.privateRequested, syncFormOverflow]);
 
-  const isFolderSelection = selectedFiles.some(file => Boolean(file.webkitRelativePath));
+  const isFolderSelection = selectedFiles.some(file => relativePathOf(file).includes('/'));
   const handleReuploadClick = () => {
     if (isFileSource && onReuploadFiles) {
       if (isFolderSelection) reuploadFolderInputRef.current?.click();

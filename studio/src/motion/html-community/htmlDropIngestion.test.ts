@@ -180,6 +180,18 @@ describe('htmlDropIngestion', () => {
     expect(shareX).toContain(encodeURIComponent('https://open-design.app/artifact/1/2'));
   });
 
+  it('rejects oversized ZIPs and folders before reading file contents', async () => {
+    const oversized = (name: string) => {
+      const file = new File([], name);
+      Object.defineProperty(file, 'size', { value: 200 * 1024 * 1024 + 1 });
+      return file;
+    };
+    const archive = await prepareOptimizedUploadBundle([oversized('site.zip')]);
+    expect(archive.blockingErrorKey).toBe('ZIP archive is too large to process (max 200 MB).');
+    const folder = await prepareOptimizedUploadBundle([new File(['<main>Hi</main>'], 'index.html'), oversized('photo.png')]);
+    expect(folder.blockingErrorKey).toBe('Upload exceeds 5000 scanned files or 200 MB scan limit');
+  });
+
   it('prunes unreferenced folder files before packing into a deflated ZIP upload', async () => {
     const htmlFile = Object.defineProperty(
       new File(['<!doctype html><title>Pruned Folder</title><script src="./app.js"></script>'], 'index.html', { type: 'text/html' }),

@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { HTML_COMMUNITY_BRAND_NAME } from '../../../../shared/html-community';
 import { MCP_STATUS_API, type McpHttpStatus } from '../../../../shared/mcp-http';
 import { FileDropPhysics } from '../../components/ui/file-drop-physics';
@@ -46,9 +46,8 @@ type HtmlCommunityHeroProps = {
   mcpModalOpen: boolean;
   onDragOver: () => void;
   onDragLeave: () => void;
-  onClearDragState?: () => void;
   onDropFiles: (dataTransfer: DataTransfer | null) => void;
-  onSelectFiles: (files: File[]) => void;
+  onSelectFiles: (files: File[], source?: 'drop' | 'picker') => void;
   onOpenUpload: () => void;
   onOpenPasteUpload?: () => void;
   onOpenMcpModal: () => void;
@@ -62,7 +61,6 @@ export function HtmlCommunityHero({
   mcpModalOpen,
   onDragOver,
   onDragLeave,
-  onClearDragState,
   onDropFiles,
   onSelectFiles,
   onOpenUpload,
@@ -77,11 +75,6 @@ export function HtmlCommunityHero({
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [mcpStatus, setMcpStatus] = useState<McpHttpStatus | null>(null);
   const { info: integrationInfo } = useIntegrationInfo();
-
-  const handleBatchComplete = useCallback((files: File[]) => {
-    onClearDragState?.();
-    onSelectFiles(files);
-  }, [onClearDragState, onSelectFiles]);
 
   const dropLabels = useMemo(() => ({
     dropIdle: t('Drop .html, folder, or .zip here'),
@@ -162,7 +155,7 @@ export function HtmlCommunityHero({
                 else onDragLeave();
               }}
               immediateHandoff
-              onBatchComplete={handleBatchComplete}
+              onBatchComplete={onSelectFiles}
               footer={(
                 <div className="om-html-hero-strip">
                   <Button type="button" variant="plain" className="om-html-hero-strip-btn" onClick={onOpenPasteUpload ?? onOpenUpload}>

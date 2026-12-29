@@ -30,7 +30,7 @@ export interface FileDropPhysicsProps {
   /** Optional custom extractor for dropped DataTransfer items (e.g. folders). */
   extractDroppedFiles?: (dataTransfer: DataTransfer) => Promise<File[]> | File[]
   /** Optional callback fired once all files from a drop/select batch succeed. */
-  onBatchComplete?: (files: File[]) => void
+  onBatchComplete?: (files: File[], source?: "drop" | "picker") => void
   /** Skip rendering an inline file list and hand selected/dropped files directly to `onBatchComplete`. */
   immediateHandoff?: boolean
   /** Optional callback fired when drag-over state changes. */
@@ -236,13 +236,13 @@ export function FileDropPhysics({
   )
 
   const add = React.useCallback(
-    (list: FileList | File[] | null) => {
+    (list: FileList | File[] | null, source: "drop" | "picker") => {
       if (!list) return
       const files = Array.from(list)
       if (files.length === 0) return
       if (immediateHandoff) {
         setNote("")
-        onBatchComplete?.(files)
+        onBatchComplete?.(files, source)
         return
       }
       const okType = (f: File) =>
@@ -298,7 +298,7 @@ export function FileDropPhysics({
         void Promise.all(batchPromises).then((completed) => {
           if (!alive.current) return
           const succeeded = completed.filter((f): f is File => f !== null)
-          if (succeeded.length > 0) onBatchComplete(succeeded)
+          if (succeeded.length > 0) onBatchComplete(succeeded, source)
         })
       }
     },
@@ -355,10 +355,10 @@ export function FileDropPhysics({
           updateOver(false)
           if (extractDroppedFiles) {
             void Promise.resolve(extractDroppedFiles(e.dataTransfer)).then((extracted) => {
-              add(extracted)
+              add(extracted, "drop")
             })
           } else {
-            add(e.dataTransfer.files)
+            add(e.dataTransfer.files, "drop")
           }
         }}
         style={{
@@ -461,7 +461,7 @@ export function FileDropPhysics({
           accept={accept}
           hidden
           onChange={(e) => {
-            add(e.target.files)
+            add(e.target.files, "picker")
             e.target.value = ""
           }}
         />

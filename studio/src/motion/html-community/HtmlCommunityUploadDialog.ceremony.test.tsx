@@ -333,6 +333,53 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     }
   });
 
+  async function openWithFile(file: File) {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityUploadDialog open initialFiles={[file]} onClose={() => {}} onUploaded={() => {}} onOpenProfile={() => {}} />
+        </I18nProvider>,
+      );
+    });
+  }
+
+  it.each([
+    ['index.html', false],
+    ['site.zip', false],
+    ['site/index.html', true],
+  ] as const)('opens the correct replacement picker for a dropped %s', async (path, folder) => {
+    const file = new File(['<!doctype html><title>Demo</title>'], path.split('/').pop()!);
+    Object.defineProperty(file, 'webkitRelativePath', { value: path });
+    await openWithFile(file);
+    const source = document.body.querySelector('.om-html-step2-source')!;
+    const pickFiles = vi.spyOn(source.querySelector<HTMLInputElement>('input[accept]')!, 'click').mockImplementation(() => {});
+    const pickFolder = vi.spyOn(source.querySelector<HTMLInputElement>('input[webkitdirectory]')!, 'click').mockImplementation(() => {});
+    const replace = Array.from(source.querySelectorAll('button')).find(btn => btn.textContent === 'Re-upload')!;
+    await act(async () => { replace.click(); });
+    expect(pickFiles).toHaveBeenCalledTimes(folder ? 0 : 1);
+    expect(pickFolder).toHaveBeenCalledTimes(folder ? 1 : 0);
+  });
+
+  it('waits for file analysis and respects the category selected while it is running', async () => {
+    const file = new File([], 'index.html');
+    let finish!: (bytes: ArrayBuffer) => void;
+    const pending = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+    const read = vi.spyOn(file, 'arrayBuffer').mockReturnValue(pending);
+    await openWithFile(file);
+    const publish = document.body.querySelector<HTMLButtonElement>('.om-html-step2-publish-cta')!;
+    expect(publish.disabled).toBe(true);
+    const category = document.body.querySelector<HTMLButtonElement>('.om-html-cat-chip[data-category="games"]')!;
+    await act(async () => {
+      category.click();
+      publish.click();
+    });
+    await act(async () => { finish(new TextEncoder().encode('<!doctype html><title>Pitch deck</title>').buffer); });
+    expect(category.getAttribute('aria-pressed')).toBe('true');
+    expect(publish.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('prunes unreferenced folder assets in Step 2 and uploads a deflated ZIP of referenced files only', async () => {
     const uploadSpy = vi.spyOn(htmlCommunityClient, 'uploadAndDeploy').mockResolvedValue({
       item: makeDeployedItem(),

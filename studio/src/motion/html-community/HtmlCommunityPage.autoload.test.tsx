@@ -9,6 +9,7 @@ import type {
 } from '../../../../shared/html-community';
 import { I18nProvider } from '../../i18n/I18n';
 import { HtmlCommunityPage } from './HtmlCommunityPage';
+import * as tracking from './htmlExploreTracking';
 import { subscribeEntitlementModal } from '../entitlementModalBus';
 import { htmlCommunityClient } from './htmlCommunityClient';
 
@@ -167,6 +168,34 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     globalThis.IntersectionObserver = originalIO;
     if (originalRO) globalThis.ResizeObserver = originalRO;
     vi.restoreAllMocks();
+  });
+
+  it.each(['drop', 'picker'])('tracks one create action for a hero upload via %s', async source => {
+    vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([], null, 0));
+    vi.spyOn(htmlCommunityClient, 'fetchWorkspaceProjects').mockResolvedValue({ projects: [] });
+    const track = vi.spyOn(tracking, 'trackHtmlExploreAction').mockImplementation(() => {});
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<I18nProvider locale="en"><HtmlCommunityPage
+        onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} /></I18nProvider>);
+    });
+    const input = container.querySelector<HTMLInputElement>('.om-html-hero input[type="file"]')!;
+    const files = [new File(['<!doctype html><title>Demo</title>'], 'index.html')];
+    await act(async () => {
+      if (source === 'drop') {
+        const drop = new Event('drop', { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, 'dataTransfer', { value: { files, types: ['Files'] } });
+        input.closest('section')!.dispatchEvent(drop);
+      } else {
+        Object.defineProperty(input, 'files', { value: files });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    expect(document.body.querySelector('.om-html-step2-source')).not.toBeNull();
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('create', expect.objectContaining({
+      target: source === 'drop' ? 'html_drop_upload' : 'html_upload',
+    }));
   });
 
   it('opens sign-in before guest writes, links the creator and expands comments from the card', async () => {

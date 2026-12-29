@@ -410,8 +410,14 @@ export function HtmlCommunityPage({
     setPastedHtml(null);
     setUploadOpen(true);
   };
-  const openUploadWithFiles = useCallback((files: File[]) => {
+  const openUploadWithFiles = useCallback((files: File[], source?: 'drop' | 'picker') => {
     if (files.length === 0) return;
+    // The dock already tracks the click that opens its picker.
+    if (source) {
+      trackHtmlExploreAction('create', {
+        page: 'explore', area: 'explore_feed', target: source === 'drop' ? 'html_drop_upload' : 'html_upload',
+      });
+    }
     clearDragState();
     setUploadSourceTab('files');
     setPastedHtml(null);
@@ -422,11 +428,7 @@ export function HtmlCommunityPage({
 
   const handleDropFiles = (dataTransfer: DataTransfer | null) => {
     clearDragState();
-    void extractDroppedFiles(dataTransfer).then(files => {
-      if (files.length === 0) return;
-      trackHtmlExploreAction('create', { page: 'explore', area: 'explore_feed', target: 'html_drop_upload' });
-      openUploadWithFiles(files);
-    });
+    void extractDroppedFiles(dataTransfer).then(files => openUploadWithFiles(files, 'drop'));
   };
 
   useEffect(() => {
@@ -555,7 +557,6 @@ export function HtmlCommunityPage({
         mcpModalOpen={mcpModalOpen}
         onDragOver={() => setDraggingHero(true)}
         onDragLeave={() => setDraggingHero(false)}
-        onClearDragState={clearDragState}
         onDropFiles={handleDropFiles}
         onSelectFiles={openUploadWithFiles}
         onOpenUpload={openFreshUpload}

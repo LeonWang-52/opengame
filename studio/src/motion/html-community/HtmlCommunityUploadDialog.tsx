@@ -95,11 +95,11 @@ async function buildDeployRequestBody(params: {
   }
 
   if (selectedFiles.length === 0) return { ok: false, error: t('Select an HTML file, folder, or ZIP archive first.') };
-  const prepared = preparedBundle?.ok ? preparedBundle : await prepareOptimizedUploadBundle(selectedFiles);
-  if (!prepared.ok) {
+  const prepared = preparedBundle;
+  if (!prepared?.ok) {
     return {
       ok: false,
-      error: prepared.blockingErrorKey ? t(prepared.blockingErrorKey, prepared.blockingErrorParams) : t('Could not publish HTML package.'),
+      error: prepared?.blockingErrorKey ? t(prepared.blockingErrorKey, prepared.blockingErrorParams) : t('Could not publish HTML package.'),
     };
   }
   const packed = await packPreparedBundleForUpload(prepared);
@@ -158,15 +158,18 @@ export function HtmlCommunityUploadDialog({
 
   const stageTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const analysisSeqRef = useRef(0);
+  const analysisEdits = useRef<Partial<UploadDraftState>>({});
   const updatingItemRef = useRef(updatingItem);
   updatingItemRef.current = updatingItem;
   const tRef = useRef(t);
   tRef.current = t;
 
+  const canPublish = sourceTab !== 'files' || (!analyzingBundle && preparedBundle?.ok === true);
   const patchDraft = useCallback((patch: Partial<UploadDraftState>) => {
+    if (analyzingBundle) Object.assign(analysisEdits.current, patch);
     setDraft(prev => ({ ...prev, ...patch }));
-    setError(prev => (prev && !needsSignInPrompt ? null : prev));
-  }, [needsSignInPrompt]);
+    if (canPublish && !needsSignInPrompt) setError(null);
+  }, [analyzingBundle, canPublish, needsSignInPrompt]);
 
   const fireConfetti = useCallback((mode: ConfettiMode) => {
     setConfettiBurst(prev => ({ id: (prev?.id ?? 0) + 1, mode }));
@@ -223,6 +226,8 @@ export function HtmlCommunityUploadDialog({
     const seq = ++analysisSeqRef.current;
     const isStale = () => seq !== analysisSeqRef.current || Boolean(options?.isStale?.());
 
+    analysisEdits.current = {};
+    setLocalHtmlPreview(null);
     setSelectedFiles(files);
     setSourceTab('files');
     setPreparedBundle(null);
@@ -235,7 +240,6 @@ export function HtmlCommunityUploadDialog({
 
       setPreparedBundle(prepared);
       if (!prepared.ok) {
-        setLocalHtmlPreview(null);
         if (!options?.replaceDraftMetadata && !options?.keepStepOnError) setStep(1);
         if (prepared.blockingErrorKey) setError(tRef.current(prepared.blockingErrorKey, prepared.blockingErrorParams));
         return;
@@ -244,6 +248,7 @@ export function HtmlCommunityUploadDialog({
       setLocalHtmlPreview(prepared.previewSrcDoc);
       if (!updatingItemRef.current) {
         const nextTitle = prepared.inferredTitle || '';
+        const edits = analysisEdits.current;
         setDraft(prev => ({
           ...prev,
           title: options?.replaceDraftMetadata ? (nextTitle || prev.title) : (prev.title || nextTitle),
@@ -251,10 +256,13 @@ export function HtmlCommunityUploadDialog({
             ? (prepared.inferredDescription || '')
             : (prev.description || prepared.inferredDescription || ''),
           category: inferHtmlCategoryFromMetadata({ title: nextTitle, description: prepared.inferredDescription }),
+          ...edits,
         }));
       }
       setStep(2);
       if (options?.fireMicroConfetti) fireConfetti('micro');
+    } catch {
+      if (!isStale()) setError(tRef.current('Could not publish HTML package.'));
     } finally {
       if (seq === analysisSeqRef.current) setAnalyzingBundle(false);
     }
@@ -393,7 +401,7 @@ export function HtmlCommunityUploadDialog({
   };
 
   const runDeploy = async () => {
-    if (submitting) return;
+    if (submitting || !canPublish) return;
     clearStageTimers();
     setSubmitting(true);
     setPublishStage(0);
@@ -560,6 +568,7 @@ export function HtmlCommunityUploadDialog({
                   wide
                   icon={<RiSparklingFill />}
                   className="om-html-step2-publish-cta w-full"
+                  disabled={!canPublish}
                   onClick={() => void runDeploy()}
                 >
                   {updatingItem ? t('Publish New Version') : t('Publish Now')}
