@@ -714,5 +714,8 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     expect(docks[0]!.getAttribute('data-layout')).toBe(layout);
     // Workspace categories live in the main column directly above the sort tabs; standalone keeps the left column.
     expect(docks[0]!.nextElementSibling?.className).toBe(workspaceRail ? 'om-html-main-head' : 'om-html-main');
+    const searchRow = container.querySelector(workspaceRail ? '.om-html-dock' : '.om-html-main-head');
+    expect(container.querySelectorAll('.om-html-search-shell')).toHaveLength(1);
+    expect(searchRow?.lastElementChild?.matches('.om-html-search-shell')).toBe(true);
   });
 });

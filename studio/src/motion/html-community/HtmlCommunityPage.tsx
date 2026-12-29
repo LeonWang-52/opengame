@@ -21,6 +21,7 @@ import { HtmlCommunityDetailModal } from './HtmlCommunityDetailModal';
 import {
   HtmlActiveFilterBar,
   HtmlCommunityDock,
+  HtmlCommunitySearchInput,
   HtmlCommunitySortTabs,
   HtmlCommunityTopicsBar,
 } from './HtmlCommunityDock';
@@ -481,6 +482,7 @@ export function HtmlCommunityPage({
   const likedIds = new Set(feed?.viewer.likedIds ?? []);
   const bookmarkedIds = new Set(feed?.viewer.bookmarkedIds ?? []);
   const hasModalOpen = uploadOpen || Boolean(detailId) || mcpModalOpen;
+  const search = <HtmlCommunitySearchInput query={query} onQueryChange={setQuery} titles={searchTitles} />;
 
   const renderCard = (item: HtmlCommunityItem, variant: 'spotlight' | 'feed') => (
     <HtmlCommunityCard
@@ -582,9 +584,6 @@ export function HtmlCommunityPage({
               mode="vertical"
               category={category}
               onSelectCategory={setCategory}
-              query={query}
-              searchTitles={searchTitles}
-              onQueryChange={setQuery}
               onOpenUpload={openFreshUpload}
             />
           )}
@@ -596,14 +595,13 @@ export function HtmlCommunityPage({
                 mode="horizontal"
                 category={category}
                 onSelectCategory={setCategory}
-                query={query}
-                searchTitles={searchTitles}
-                onQueryChange={setQuery}
+                search={search}
               />
             )}
 
             <div className="om-html-main-head">
               <HtmlCommunitySortTabs sort={sort} onSelectSort={setSort} />
+              {!workspaceRail && search}
             </div>
 
             <HtmlCommunityTopicsBar

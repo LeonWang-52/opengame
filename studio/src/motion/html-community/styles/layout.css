@@ -557,12 +557,6 @@
   display: none;
 }
 
-.om-html-scroll[data-topnav-hidden="true"] .om-html-dock-wrap:not([data-layout="horizontal"]) {
-  top: var(--motion-space-16);
-  height: calc(100cqh - var(--motion-space-16));
-  max-height: calc(100cqh - var(--motion-space-16));
-}
-
 .om-html-dock {
   position: relative;
   isolation: isolate;
@@ -649,10 +643,6 @@
 
 .om-html-dock-wrap[data-layout="horizontal"] .om-html-cat-arrow-shell {
   display: grid;
-}
-
-.om-html-dock-wrap[data-layout="horizontal"] .om-html-search-shell {
-  --om-html-search-width: clamp(160px, 16vw, 220px);
 }
 
 .om-html-cat-rail::-webkit-scrollbar {
@@ -955,9 +945,13 @@
   min-width: 0;
 }
 
-/* Animate the flex item so the categories yield space while the search icon stays put. */
+/* Expand toward the start of the row, keeping the search icon anchored at the end. */
+.om-html-main-head .om-html-search-shell {
+  --om-html-search-width: clamp(120px, 35%, 220px);
+}
+
 .om-html-search-shell {
-  width: var(--om-html-search-width, 100%);
+  width: var(--om-html-search-width, clamp(160px, 16vw, 220px));
   margin-inline-start: auto;
   flex-shrink: 0;
   min-width: 0;
@@ -971,6 +965,12 @@
   .om-html-search-shell {
     transition: width var(--motion-duration-normal) var(--motion-ease-out);
   }
+}
+
+/* Keep the shell hover treatment off the editable part of the combobox. */
+.om-html-search-shell input {
+  background-color: transparent !important;
+  text-overflow: ellipsis;
 }
 
 /* Cascader owns the focus ring. */

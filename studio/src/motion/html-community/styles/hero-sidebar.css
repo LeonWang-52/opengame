@@ -402,12 +402,6 @@
   }
 }
 
-@container html-feed (width < 368px) {
-  .om-html-main-head [data-slot="tabs-trigger"] svg {
-    display: none;
-  }
-}
-
 /* On narrow screens the fixed-width discovery rail stays reachable to the right. */
 .om-html-scroll:has(.om-html-layout[data-workspace-rail]) {
   overflow-x: auto;
@@ -443,14 +437,40 @@
 .om-html-main-head {
   display: flex;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--motion-space-8) var(--motion-space-12);
+  gap: var(--motion-space-12);
   min-height: var(--motion-control);
   margin-bottom: var(--motion-space-12);
+}
+
+/* Only the tabs scroll so search stays visible and its suggestions can overflow. */
+.om-html-feed-sort-sliding {
+  container: html-sort / inline-size;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.om-html-feed-sort-sliding [data-slot="tabs"] {
+  width: max-content;
+}
+
+@container html-sort (width < 368px) {
+  .om-html-main-head [data-slot="tabs-trigger"] svg {
+    display: none;
+  }
+}
+
+@container html-sort (width < 288px) {
+  .om-html-main-head [data-slot="tabs-trigger"] {
+    padding-inline: var(--motion-space-8);
+  }
+}
+
+@container html-sort (width < 250px) {
+  .om-html-main-head [data-slot="tabs-trigger"] {
+    padding-inline: var(--motion-space-4);
+  }
 }
 
 .om-html-main-topics {

@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
   type WheelEvent,
 } from 'react';
@@ -79,7 +80,7 @@ export function HtmlCommunitySortTabs({
       label={t('Feed sort')}
       defaultValue={mountState.initialValue}
       items={items}
-      className="[&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
+      className="om-html-feed-sort-sliding [&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
       onValueChange={next => {
         const nextSort = next as HtmlCommunitySortMode;
         lastSelectedRef.current = nextSort;
@@ -204,9 +205,7 @@ type HtmlCommunityDockProps = {
   mode?: 'vertical' | 'horizontal';
   category: HtmlCommunityCategory | 'all';
   onSelectCategory: (next: HtmlCommunityCategory | 'all') => void;
-  query?: string;
-  searchTitles?: readonly string[];
-  onQueryChange?: (next: string) => void;
+  search?: ReactNode;
   onOpenUpload?: () => void;
 };
 
@@ -215,9 +214,7 @@ export function HtmlCommunityDock({
   mode = 'vertical',
   category,
   onSelectCategory,
-  query,
-  searchTitles = [],
-  onQueryChange,
+  search,
   onOpenUpload,
 }: HtmlCommunityDockProps) {
   const isHorizontal = mode === 'horizontal';
@@ -383,10 +380,6 @@ export function HtmlCommunityDock({
       }}
     >
       <div ref={dockRef} className="om-html-dock">
-        {!isHorizontal && onQueryChange && (
-          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} />
-        )}
-
         <div
           ref={railShellRef}
           className="om-html-cat-rail-shell [--rail-selected:light-dark(var(--motion-hover),var(--motion-nav-hover))] [--od-nav-hover:color-mix(in_srgb,var(--color-text-1)_6%,transparent)]"
@@ -467,9 +460,7 @@ export function HtmlCommunityDock({
           </div>
         )}
 
-        {isHorizontal && onQueryChange && (
-          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} />
-        )}
+        {search}
       </div>
     </nav>
   );
