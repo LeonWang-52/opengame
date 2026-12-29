@@ -7,7 +7,7 @@ import {
 export const MAX_CLIENT_UPLOAD_FILES = 500;
 export const MAX_CLIENT_SCAN_FILES = 5000;
 export const MAX_CLIENT_UPLOAD_BYTES = 50 * 1024 * 1024;
-export const MAX_CLIENT_SCAN_BYTES = 200 * 1024 * 1024;
+export const MAX_CLIENT_SCAN_BYTES = Number.POSITIVE_INFINITY;
 export const WARN_BUNDLE_BYTES = 15 * 1024 * 1024;
 
 const IGNORED_PATH_SEGMENTS = new Set([

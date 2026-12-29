@@ -778,6 +778,31 @@ button.om-app-brand {
   overflow: hidden;
 }
 
+.om-explore-module-tabs-bar {
+  position: relative;
+  z-index: 15;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--motion-space-4) var(--motion-space-24) var(--motion-space-8);
+  background: var(--motion-bg);
+}
+
+.om-app-stage-body:has(> .om-explore-module-tabs-bar) > .motion-workspace {
+  margin-block-start: 0;
+  padding-block-start: 0;
+}
+
+.om-app-stage-body:has(> .om-explore-module-tabs-bar) :is(.om-explore, .om-game-scroll, .om-mcp-page:not([data-in-settings])):not([hidden], [hidden] *) {
+  padding-block-start: 0;
+  scroll-padding-block-start: 0;
+}
+
+.om-app-stage-body:has(> .om-explore-module-tabs-bar) .om-home-landing {
+  padding-top: var(--motion-space-8);
+}
+
 /* Top-right controls float over the stage; each page reserves only its own inner clearance. */
 .om-app-stage-body:has(> .om-stage-top-right-bar) {
   --stage-inset: 48px;

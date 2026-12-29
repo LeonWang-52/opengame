@@ -1,32 +1,6 @@
-:root[data-motion-ui][data-motion-studio] .om-html-dock-upload-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--motion-space-5);
-  height: var(--motion-control);
-  min-height: var(--motion-control);
-  padding: 0 var(--motion-space-12);
-  border: 0;
-  border-radius: var(--motion-radius-full);
-  background: var(--motion-action);
-  color: var(--motion-on-action);
-  font-size: var(--motion-text-sm);
-  font-weight: var(--motion-weight-semibold);
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-duration-fast) var(--motion-ease-out),
-    transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-motion-ui][data-motion-studio] .om-html-dock-upload-btn:hover {
-  background: var(--motion-action-hover);
-  color: var(--motion-on-action);
-}
-
-:root[data-motion-ui][data-motion-studio] .om-html-dock-upload-btn:active {
-  transform: scale(0.97);
+.om-html-dock-upload-btn {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-dock-top-btn {
@@ -35,14 +9,16 @@
   justify-content: center;
   padding: 0;
   line-height: 1;
-  width: var(--motion-control);
-  height: var(--motion-control);
+  width: calc(var(--motion-control) + var(--motion-space-4));
+  height: calc(var(--motion-control) + var(--motion-space-4));
   min-width: 0;
   min-height: 0;
   border: 0;
   border-radius: var(--motion-radius-full);
-  background: transparent;
+  background: var(--motion-raised);
+  box-shadow: var(--motion-shadow-md), inset 0 0 0 1px var(--motion-border-subtle);
   color: var(--motion-muted);
+  cursor: pointer;
   transition:
     background-color var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out),
@@ -50,7 +26,7 @@
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-dock-top-btn:hover {
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  background: var(--motion-hover);
   color: var(--motion-text);
 }
 
@@ -59,6 +35,8 @@
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-dock-top-btn svg {
+  display: block;
+  flex-shrink: 0;
   transition: transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -154,7 +132,7 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transform: translate3d(0, calc(var(--motion-space-6) * -1), 0);
-  margin-bottom: calc(var(--motion-space-24) * -1);
+  margin-bottom: 0;
   pointer-events: none;
   overflow: hidden;
   transition:
@@ -168,7 +146,7 @@
   grid-template-rows: 1fr;
   opacity: 1;
   transform: translate3d(0, 0, 0);
-  margin-bottom: 0;
+  margin-bottom: var(--motion-space-16);
   pointer-events: auto;
 }
 
@@ -390,32 +368,116 @@
 
 .om-html-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--om-html-rail-w);
+  grid-template-columns: var(--om-html-nav-w) minmax(0, 1fr) var(--om-html-rail-w);
   align-items: start;
-  gap: var(--motion-space-32);
-  min-width: 0;
-}
-
-.om-html-main {
-  display: grid;
   gap: var(--motion-space-24);
   min-width: 0;
 }
 
-.om-html-feed-stage {
-  display: grid;
-  gap: var(--motion-space-32);
-  min-width: 0;
-  animation: omHtmlFeedEnter var(--motion-duration-slow) cubic-bezier(0.22, 1, 0.36, 1);
+.om-html-layout[data-workspace-rail="true"] {
+  grid-template-columns: minmax(0, 1fr) var(--om-html-rail-w);
 }
 
-.om-html-card:not(.om-html-card-skeleton) {
-  animation: omHtmlFadeIn var(--motion-duration-normal) var(--motion-ease-out);
+.om-html-main {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.om-html-main-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8) var(--motion-space-12);
+  min-height: var(--motion-control);
+  margin-bottom: var(--motion-space-12);
+}
+
+.om-html-main-topics {
+  display: grid;
+  gap: var(--motion-space-8);
+  min-width: 0;
+  margin-bottom: var(--motion-space-24);
+}
+
+.om-html-feed-sort-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-2);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: var(--motion-space-2);
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-text) 6%, transparent);
+}
+
+.om-html-feed-sort-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-feed-sort-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-6);
+  height: var(--motion-control-sm);
+  min-height: var(--motion-control-sm);
+  padding: 0 var(--motion-space-12);
+  border: 0;
+  box-shadow: none;
+  border-radius: var(--motion-radius-full);
+  background: transparent;
+  color: var(--motion-muted);
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-feed-sort-tab:hover {
+  border: 0;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  color: var(--motion-text);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-feed-sort-tab:active {
+  transform: scale(0.96);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-feed-sort-tab[data-active="true"],
+:root[data-motion-ui][data-motion-studio] .om-html-feed-sort-tab[data-active="true"]:hover {
+  border: 0;
+  background: var(--motion-raised);
+  color: var(--motion-strong);
+  font-weight: var(--motion-weight-semibold);
+  box-shadow: var(--motion-shadow-xs);
+}
+
+.om-html-feed-stage {
+  display: grid;
+  gap: var(--motion-space-24);
+  min-width: 0;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-html-feed-stage[data-refreshing="true"] {
+  opacity: 0.72;
+  transition-delay: 120ms;
 }
 
 .om-html-spotlight {
   display: grid;
-  gap: var(--motion-space-14);
+  gap: var(--motion-space-16);
   min-width: 0;
 }
 
@@ -440,8 +502,7 @@
 .om-html-spotlight-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: var(--motion-space-24);
-  row-gap: var(--motion-space-24);
+  gap: var(--motion-space-16);
   min-width: 0;
 }
 
@@ -484,19 +545,18 @@
 
 .om-html-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  column-gap: var(--motion-space-24);
-  row-gap: var(--motion-space-28);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--motion-space-16);
   min-width: 0;
 }
 
 .om-html-thumb-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 0;
-  border-radius: var(--motion-radius-step-14);
+  border-radius: var(--motion-radius-step-16);
   background: var(--motion-inset);
   transition:
     transform var(--motion-duration-normal) cubic-bezier(0.22, 1, 0.36, 1),
@@ -521,6 +581,7 @@
 
 .om-html-thumb-stage .om-design-card-thumb {
   height: 100%;
+  aspect-ratio: 16 / 9;
   border-bottom: 0;
 }
 
@@ -579,12 +640,30 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--motion-space-24);
-  height: var(--motion-space-24);
+  width: var(--motion-control-sm);
+  height: var(--motion-control-sm);
   border-radius: var(--motion-radius-full);
-  background: var(--motion-panel);
-  color: var(--motion-text);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent);
   pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-html-live-indicator[data-unmuted="true"] {
+  background: var(--motion-overlay-ink);
+  color: var(--motion-video-ink);
+  box-shadow: var(--motion-shadow-sm);
+}
+
+:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within, [data-menu-open="true"]) .om-html-live-indicator {
+  opacity: 0;
+}
+
+@media (hover: none) {
+  .om-html-live-indicator {
+    opacity: 0;
+  }
 }
 
 :is(.om-html-card, .om-html-spotlight-card):hover :is(.om-html-thumb-img, .om-html-thumb-video) {
@@ -812,8 +891,8 @@
 
 .om-html-card-thumb-overlay {
   position: absolute;
-  inset-block-start: var(--motion-space-10);
-  inset-inline: var(--motion-space-10);
+  inset-block-start: var(--motion-space-8);
+  inset-inline: var(--motion-space-8);
   z-index: 4;
   display: flex;
   align-items: center;
@@ -827,9 +906,31 @@
     transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within) .om-html-card-thumb-overlay {
+.om-html-card-thumb-overlay-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  margin-inline-start: auto;
+}
+
+:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within, [data-menu-open="true"]) .om-html-card-thumb-overlay {
   opacity: 1;
   transform: translateY(0);
+}
+
+:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within, [data-menu-open="true"]) .om-html-card-thumb-overlay :is(button, a) {
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .om-html-card-thumb-overlay {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .om-html-card-thumb-overlay :is(button, a) {
+    pointer-events: auto;
+  }
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-card-head-btn {
@@ -891,11 +992,11 @@
   flex: 1 1 auto;
   gap: var(--motion-space-8);
   min-width: 0;
-  padding: var(--motion-space-12) var(--motion-space-2) var(--motion-space-2);
+  padding: var(--motion-space-16) var(--motion-space-2) var(--motion-space-2);
 }
 
 .om-html-spotlight-card .om-html-card-body {
-  padding: var(--motion-space-12) var(--motion-space-2) var(--motion-space-2);
+  padding: var(--motion-space-16) var(--motion-space-2) var(--motion-space-2);
 }
 
 .om-html-avatar-wrap {

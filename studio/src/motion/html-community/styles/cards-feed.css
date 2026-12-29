@@ -146,6 +146,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--motion-space-8);
+  margin-top: auto;
   min-width: 0;
 }
 
@@ -192,22 +193,95 @@
 }
 
 .om-html-card-actions {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  z-index: 4;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--motion-space-4);
-  margin-top: auto;
-  padding-top: 0;
-  border-top: 0;
+  padding: var(--motion-space-24) var(--motion-space-8) var(--motion-space-8);
+  background: linear-gradient(transparent, var(--motion-video-overlay));
   min-width: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(var(--motion-space-4));
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within) .om-html-card-actions,
+.om-html-card-actions[data-menu-open="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+:is(.om-html-card, .om-html-spotlight-card):is(:hover, :focus-within) .om-html-card-actions :is(button, a),
+.om-html-card-actions[data-menu-open="true"] :is(button, a) {
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .om-html-card-actions {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .om-html-card-actions :is(button, a) {
+    pointer-events: auto;
+  }
 }
 
 .om-html-card-metrics {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--motion-space-2);
+  gap: var(--motion-space-4);
   flex-shrink: 0;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 1;
+  width: var(--motion-control-sm);
+  height: var(--motion-control-sm);
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent);
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-sound-btn:is(:hover, :focus-visible, [data-highlighted]) {
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 24%, transparent);
+  background-color: color-mix(in srgb, var(--motion-video-overlay) 82%, var(--motion-overlay-ink));
+  color: var(--motion-overlay-ink);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-sound-btn:active {
+  transform: scale(0.94);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-sound-btn[data-active="true"],
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-sound-btn[data-active="true"]:is(:hover, :focus-visible, [data-highlighted]) {
+  border: 0;
+  box-shadow: var(--motion-shadow-sm);
+  background-color: var(--motion-overlay-ink);
+  color: var(--motion-video-ink);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-stat-btn {
@@ -218,12 +292,12 @@
   gap: var(--motion-space-4);
   height: var(--motion-control-sm);
   min-height: 0;
-  padding: 0 var(--motion-space-6);
+  padding: 0 var(--motion-space-8);
   border: 0;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent);
   border-radius: var(--motion-radius-full);
-  background: transparent;
-  color: var(--motion-muted);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -236,21 +310,22 @@
     transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-stat-btn:hover {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-stat-btn:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  color: var(--motion-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 24%, transparent);
+  background-color: color-mix(in srgb, var(--motion-video-overlay) 82%, var(--motion-overlay-ink));
+  color: var(--motion-overlay-ink);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-stat-btn:active {
   transform: scale(0.95);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-stat-btn[data-kind="like"][data-active="true"] {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-stat-btn[data-kind="like"][data-active="true"],
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-stat-btn[data-kind="like"][data-active="true"]:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-badge-top-fg) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-badge-top-fg) 35%, transparent);
+  background-color: var(--motion-video-overlay);
   color: var(--motion-badge-top-fg);
 }
 
@@ -275,10 +350,10 @@
   min-width: 0;
   min-height: 0;
   border: 0;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent);
   border-radius: var(--motion-radius-full);
-  background: transparent;
-  color: var(--motion-muted);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
   flex-shrink: 0;
   cursor: pointer;
   transition:
@@ -287,25 +362,27 @@
     transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-bookmark-btn:hover {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-thumb-overlay button.om-html-bookmark-btn:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  color: var(--motion-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 24%, transparent);
+  background-color: color-mix(in srgb, var(--motion-video-overlay) 82%, var(--motion-overlay-ink));
+  color: var(--motion-overlay-ink);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-bookmark-btn:active {
   transform: scale(0.94);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-bookmark-btn[data-active="true"] {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-thumb-overlay button.om-html-bookmark-btn[data-active="true"],
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-thumb-overlay button.om-html-bookmark-btn[data-active="true"]:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-gold) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-gold) 35%, transparent);
+  background-color: var(--motion-video-overlay);
   color: var(--motion-gold);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-card-remix-btn {
+:root[data-motion-ui][data-motion-studio] .om-html-card-remix-btn,
+:root[data-motion-ui][data-motion-studio] .om-html-card-actions .om-html-card-primary-btn {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -313,12 +390,12 @@
   gap: var(--motion-space-4);
   height: var(--motion-control-sm);
   min-height: var(--motion-control-sm);
-  padding: 0 var(--motion-space-12);
+  padding: 0 var(--motion-space-10);
   border: 0;
-  box-shadow: none;
+  box-shadow: var(--motion-shadow-sm);
   border-radius: var(--motion-radius-full);
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  color: var(--motion-strong);
+  background: var(--motion-overlay-ink);
+  color: var(--motion-video-ink);
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-semibold);
   white-space: nowrap;
@@ -329,13 +406,16 @@
     transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-card-remix-btn:hover {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-card-remix-btn:is(:hover, :focus-visible, [data-highlighted]),
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-card-primary-btn:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-text) 14%, transparent);
+  box-shadow: var(--motion-shadow-sm);
+  background-color: var(--motion-yearend-arcade-white);
+  color: var(--motion-video-ink);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-card-remix-btn:active {
+:root[data-motion-ui][data-motion-studio] .om-html-card-remix-btn:active,
+:root[data-motion-ui][data-motion-studio] .om-html-card-actions .om-html-card-primary-btn:active {
   transform: scale(0.96);
 }
 
@@ -350,10 +430,10 @@
   min-width: 0;
   min-height: 0;
   border: 0;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 14%, transparent);
   border-radius: var(--motion-radius-full);
-  background: transparent;
-  color: var(--motion-muted);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
   flex-shrink: 0;
   cursor: pointer;
   transition:
@@ -362,11 +442,11 @@
     transform var(--motion-duration-fast) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-motion-ui][data-motion-studio] .om-html-card-more-btn:hover {
+:root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hub .om-html-layout .om-html-main .om-html-thumb-stage .om-html-card-actions button.om-html-card-more-btn:is(:hover, :focus-visible, [data-highlighted]) {
   border: 0;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  color: var(--motion-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--motion-overlay-ink) 24%, transparent);
+  background-color: color-mix(in srgb, var(--motion-video-overlay) 82%, var(--motion-overlay-ink));
+  color: var(--motion-overlay-ink);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-card-more-btn:active {
@@ -384,10 +464,10 @@
 
 .om-html-rail {
   position: sticky;
-  top: var(--motion-space-12);
+  top: var(--motion-space-16);
   display: flex;
   flex-direction: column;
-  gap: var(--motion-space-28);
+  gap: var(--motion-space-24);
   min-width: 0;
   max-height: calc(100dvh - var(--motion-space-64) * 2);
   overflow-y: auto;
@@ -423,6 +503,10 @@
   box-shadow: none;
 }
 
+.om-html-rail-card:has(.om-html-hot-list) {
+  gap: var(--motion-space-8);
+}
+
 .om-html-rail-card + .om-html-rail-card {
   padding-top: 0;
   border-top: 0;
@@ -452,7 +536,7 @@
 
 .om-html-hot-list {
   display: grid;
-  gap: var(--motion-space-2);
+  gap: var(--motion-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -465,14 +549,14 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--motion-space-8);
-  width: calc(100% + var(--motion-space-16));
-  margin-inline: calc(var(--motion-space-8) * -1);
+  width: 100%;
+  margin-inline: 0;
   height: auto;
   min-height: var(--motion-space-44);
-  padding: var(--motion-space-6) var(--motion-space-8);
+  padding: var(--motion-space-6) var(--motion-space-4);
   border: 0;
   box-shadow: none;
-  border-radius: var(--motion-radius-lg);
+  border-radius: var(--motion-radius-step-16);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -515,8 +599,8 @@
 .om-html-hot-thumb {
   display: inline-grid;
   place-items: center;
-  width: var(--motion-space-44);
-  height: var(--motion-space-32);
+  width: var(--motion-space-48);
+  aspect-ratio: 16 / 9;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: var(--motion-radius-md);
@@ -658,6 +742,32 @@
   box-shadow: none;
   background: var(--motion-strong);
   color: var(--motion-bg);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-main-topics .om-html-topic-pill {
+  background: transparent;
+  color: var(--motion-muted);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-main-topics .om-html-topic-pill:hover {
+  background: color-mix(in srgb, var(--motion-text) 6%, transparent);
+  color: var(--motion-text);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-main-topics .om-html-topic-pill[data-active="true"] {
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  color: var(--motion-text);
+  font-weight: var(--motion-weight-medium);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-main-topics .om-html-topic-pill[data-active="true"]:hover {
+  background: color-mix(in srgb, var(--motion-text) 12%, transparent);
+  color: var(--motion-strong);
+}
+
+.om-html-author-list {
+  display: grid;
+  gap: var(--motion-space-16);
 }
 
 .om-html-author-row {
@@ -813,7 +923,7 @@
 .om-html-detail-bar-right {
   display: inline-flex;
   align-items: center;
-  gap: var(--motion-space-6);
+  gap: var(--motion-space-8);
   min-width: 0;
 }
 

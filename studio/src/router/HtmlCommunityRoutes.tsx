@@ -134,7 +134,8 @@ export function HtmlCommunityRoutes({
             <LazyHtmlCommunityPage
               initialItemId={page.htmlCommunityItem}
               initialTopic={page.htmlCommunityTopic}
-              onItemRouteChange={(itemId) => navigatePage({ htmlCommunity: true, htmlCommunityItem: itemId }, true)}
+              workspaceRail={Boolean(page.workspaceRail)}
+              onItemRouteChange={(itemId) => navigatePage({ htmlCommunity: true, htmlCommunityItem: itemId, ...(page.workspaceRail ? { workspaceRail: true } : {}) }, true)}
               onRemixItem={handleRemix}
               onOpenProfile={() => navigatePage({ profile: true, profileTab: 'links', settings: null, templates: false })}
               onOpenMcp={() => openMcp(undefined, undefined, true)}

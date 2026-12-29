@@ -881,7 +881,7 @@ export function AppSidebar({
     t(SIDEBAR_STUDIO_LABELS[studio.id] ?? studio.title, undefined, 'sidebar');
 
   const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive && !motionActive && specialty?.id !== 'game' && specialty?.id !== 'ads' && !scenarioActive;
-  const isExploreActive = currentPage === 'explore' && !settings && !assetsOpen;
+  const isExploreActive = (currentPage === 'explore' || (workspaceOnly && currentPage === 'html-community')) && !settings && !assetsOpen;
   const createLabel = t('Create', undefined, 'sidebar');
   const createMenuLabel = `${createLabel} · ${t('Features')}`;
   const createButtonContent = (

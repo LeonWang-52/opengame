@@ -177,7 +177,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
     : studioKind ? { ...studioDestination(studioKind, extendedSoundTab?.backingScene ?? sceneId, model, capabilities), ...(home ? { home: true as const } : {}), ...(isAudioTab ? { mediaTab: true as const } : {}) } : null;
   const templates = query.get('templates') === '1';
   const workspaceRail = query.get('entry') === 'workspace'
-    && (templates || page === 'explore' || page === 'model-hub' || page === 'skills' || page === 'mcp' || cinemaLanding || studio?.studio.surface === 'media');
+    && (templates || page === 'explore' || page === 'html' || page === 'model-hub' || page === 'skills' || page === 'mcp' || cinemaLanding || studio?.studio.surface === 'media');
   if (studio && workspaceRail) {
     studio.workspaceRail = true;
   }
@@ -310,9 +310,9 @@ export function workspacePageHref(
     // The logo opens standalone Explore. Only explicit sidebar links opt Explore into the workspace.
     const fromWorkspace = patch.workspaceRail || currentSearchPage === 'agent' || current.workspaceRail;
     page.workspaceRail = Boolean(
-      ((page.explore || (patch.settings === 'mcp' && !patch.mcpInSettings)) && patch.workspaceRail)
+      ((page.explore || page.htmlCommunity || (patch.settings === 'mcp' && !patch.mcpInSettings)) && patch.workspaceRail)
       || patch.studio?.workspaceRail
-      || (fromWorkspace && (patch.modelHub || patch.cinemaLanding || patch.skills || patch.studio?.studio.surface === 'media')),
+      || (fromWorkspace && (page.htmlCommunity || patch.modelHub || patch.cinemaLanding || patch.skills || patch.studio?.studio.surface === 'media')),
     );
     page.scenarioHub = Boolean(patch.scenarioHub);
     page.scenarioCategory = patch.scenarioHub ? (patch.scenarioCategory ?? null) : null;
@@ -413,7 +413,7 @@ export function workspacePageHref(
     if (patch.entryFrom) url.searchParams.set('entry_from', patch.entryFrom);
     else url.searchParams.delete('entry_from');
   }
-  if (page.workspaceRail && (page.templates || page.explore || page.modelHub || page.skills || page.settings === 'mcp' || page.cinemaLanding || page.studio)) {
+  if (page.workspaceRail && (page.templates || page.explore || page.htmlCommunity || page.modelHub || page.skills || page.settings === 'mcp' || page.cinemaLanding || page.studio)) {
     url.searchParams.set('entry', 'workspace');
   }
   if (page.notFound) {

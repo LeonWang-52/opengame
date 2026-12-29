@@ -3,7 +3,6 @@ import { useState } from 'react';
 import type {
   HtmlCommunityCategory,
   HtmlCommunityHotBoardItem,
-  HtmlCommunityHotTopic,
   HtmlCommunityItem,
   HtmlCommunitySuggestedAuthor,
 } from '../../../../shared/html-community';
@@ -47,14 +46,10 @@ type HtmlCommunitySidebarProps = {
   loadingInitial: boolean;
   hotItems7d: readonly HtmlCommunityHotBoardItem[];
   hotItems30d: readonly HtmlCommunityHotBoardItem[];
-  hotTopics: readonly HtmlCommunityHotTopic[];
   suggestedAuthors: readonly HtmlCommunitySuggestedAuthor[];
-  activeTopic: string;
-  followedTopics: ReadonlySet<string>;
   followedAuthors: ReadonlySet<string>;
   avatarMap: ReadonlyMap<string, PixelAvatarSpec>;
   onSelectItem: (id: string) => void;
-  onToggleTopic: (tag: string) => void;
   onToggleFollowAuthor: (authorId: string) => void;
 };
 
@@ -62,14 +57,10 @@ export function HtmlCommunitySidebar({
   loadingInitial,
   hotItems7d,
   hotItems30d,
-  hotTopics,
   suggestedAuthors,
-  activeTopic,
-  followedTopics,
   followedAuthors,
   avatarMap,
   onSelectItem,
-  onToggleTopic,
   onToggleFollowAuthor,
 }: HtmlCommunitySidebarProps) {
   const { t, locale } = useI18n();
@@ -159,46 +150,11 @@ export function HtmlCommunitySidebar({
       <section className="om-html-rail-card">
         <div className="om-html-rail-head">
           <h2 className="om-html-rail-title">
-            <RemixIcon name="sparkling-line" size={15} className="om-html-rail-head-icon" />
-            <span>{t('Topics to Follow')}</span>
-          </h2>
-        </div>
-        <div className="om-html-topic-wrap" aria-busy={loadingInitial ? true : undefined}>
-          {loadingInitial
-            ? Array.from({ length: 10 }, (_, idx) => (
-                <Skeleton key={`sk-topic-${idx}`} className="om-html-skeleton-topic-pill" />
-              ))
-            : hotTopics.map(tp => {
-                const followed = followedTopics.has(tp.tag);
-                const active = activeTopic === tp.tag;
-                return (
-                  <Button
-                    key={tp.tag}
-                    type="button"
-                    variant="plain"
-                    className="om-html-topic-pill"
-                    data-followed={followed || undefined}
-                    data-active={active || undefined}
-                    aria-pressed={active}
-                    onClick={() => onToggleTopic(tp.tag)}
-                  >
-                    {followed && <RemixIcon name="check-line" size={11} />}
-                    <span>#{tp.tag}</span>
-                    {active && <RemixIcon name="close-line" size={11} />}
-                  </Button>
-                );
-              })}
-        </div>
-      </section>
-
-      <section className="om-html-rail-card">
-        <div className="om-html-rail-head">
-          <h2 className="om-html-rail-title">
             <RemixIcon name="group-line" size={15} className="om-html-rail-head-icon" />
             <span>{t('Creators')}</span>
           </h2>
         </div>
-        <div className="grid gap-2" aria-busy={loadingInitial ? true : undefined}>
+        <div className="om-html-author-list" aria-busy={loadingInitial ? true : undefined}>
           {loadingInitial
             ? Array.from({ length: 5 }, (_, idx) => (
                 <div key={`sk-author-${idx}`} className="om-html-skeleton-author-row" aria-hidden="true">

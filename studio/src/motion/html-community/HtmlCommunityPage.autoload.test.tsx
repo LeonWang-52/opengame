@@ -202,13 +202,12 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     }
   });
 
-  it('persists both follow and unfollow for categories, topics and creators across feed reloads', async () => {
+  it('persists both follow and unfollow for topics and creators across feed reloads', async () => {
     const feed = makeFeedResponse([makeItem('orbit', 'Orbit', 'games', 'alice')], null, 1);
     feed.suggestedAuthors = [{ authorId: 'alice', authorName: 'Alice', primaryCategory: 'games', itemCount: 1, totalLikes: 1 }];
     vi.spyOn(htmlCommunityClient, 'fetchFeed').mockImplementation(async () => structuredClone(feed));
     const update = vi.spyOn(htmlCommunityClient, 'updateFollows').mockImplementation(async patch => {
       const follows = feed.viewer.follows;
-      if (patch.category) follows.categories = patch.on ? [patch.category] : [];
       if (patch.topic) follows.topics = patch.on ? [patch.topic] : [];
       if (patch.authorId) follows.authors = patch.on ? [patch.authorId] : [];
       return { follows: structuredClone(follows) };
@@ -230,10 +229,9 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     };
     for (const on of [true, false]) {
       await render(String(on));
-      await click('.om-html-filter-pill[data-kind="category"]');
       await click('.om-html-filter-pill[data-kind="topic"]');
       await click('.om-html-follow-btn');
-      expect(update.mock.calls.slice(-3)).toEqual([[{ category: 'games', on }], [{ topic: 'html5', on }], [{ authorId: 'alice', on }]]);
+      expect(update.mock.calls.slice(-2)).toEqual([[{ topic: 'html5', on }], [{ authorId: 'alice', on }]]);
     }
     await render('reloaded');
     expect(container.querySelector('.om-html-filter-pill[data-active], .om-html-follow-btn[data-following]')).toBeNull();
@@ -401,9 +399,9 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       await flushMicrotasks();
     });
 
-    // Switching category immediately shows filtered grid skeletons (6 cards, no spotlight skeleton).
-    expect(container.querySelectorAll('.om-html-spotlight-grid .om-html-card-skeleton').length).toBe(0);
-    expect(container.querySelectorAll('.om-html-grid .om-html-card-skeleton').length).toBe(6);
+    // Switching category keeps existing cards mounted without flashing skeletons while the new feed loads.
+    expect(container.querySelectorAll('.om-html-card-skeleton').length).toBe(0);
+    expect(container.querySelector('.om-html-feed-stage')?.getAttribute('data-refreshing')).toBe('true');
 
     await act(async () => {
       dStaleAppend.resolve(makeFeedResponse(stalePage2, null, 10));
@@ -477,7 +475,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     expect(filterBarButtons.some(btn => btn.textContent?.includes('Reset filters'))).toBe(false);
     expect(filterBarButtons.some(btn => btn.textContent?.includes('Follow topic'))).toBe(true);
 
-    // 2. Combine with a category click -> both chips and Reset filters appear.
+    // 2. Selecting a category does NOT render a redundant category chip or Follow category pill in the filter bar.
     const decksCatBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-html-cat-chip'))
       .find(btn => btn.textContent?.includes('Decks & Reports'))!;
     await act(async () => {
@@ -485,11 +483,11 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       await flushMicrotasks();
     });
 
-    expect(container.querySelector('.om-html-filter-chip[data-kind="category"]')?.textContent).toContain('Decks & Reports');
+    expect(container.querySelector('.om-html-filter-chip[data-kind="category"]')).toBeNull();
+    expect(container.querySelector('.om-html-filter-pill[data-kind="category"]')).toBeNull();
     expect(container.querySelector('.om-html-filter-chip[data-kind="topic"]')?.textContent).toContain('#slides');
-    expect(container.querySelector('.om-html-filter-reset')?.textContent).toContain('Reset filters');
 
-    // 3. Click inline remove on #slides -> only category remains and Reset filters hides again.
+    // 3. Click inline remove on #slides -> filter bar closes cleanly even with category selected.
     const clearTopicBtn = container.querySelector<HTMLButtonElement>('.om-html-filter-chip[data-kind="topic"] button[aria-label="Clear topic"]')!;
     await act(async () => {
       clearTopicBtn.click();
@@ -497,16 +495,147 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     });
 
     expect(container.querySelector('.om-html-filter-chip[data-kind="topic"]')).toBeNull();
-    expect(container.querySelector('.om-html-filter-chip[data-kind="category"]')).not.toBeNull();
-    expect(container.querySelector('.om-html-filter-reset')).toBeNull();
+    expect(container.querySelector('.om-html-active-filters-shell')?.getAttribute('data-open')).toBeNull();
+  });
 
-    // 4. Click inline remove on category chip -> filter bar closes cleanly.
-    const clearCategoryBtn = container.querySelector<HTMLButtonElement>('.om-html-filter-chip[data-kind="category"] button[aria-label="Clear category"]')!;
+  it('temporarily hides the top navigation bar while scrolling down and restores it on upward scroll or near top', async () => {
+    const items = Array.from({ length: 8 }, (_, idx) => makeItem(`scroll-${idx}`, `Work ${idx}`, 'games', `author-${idx}`));
+    vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse(items, null, items.length));
+
+    let now = 1_000;
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const flushRaf = () => {
+      while (rafQueue.length > 0) {
+        const cb = rafQueue.shift()!;
+        cb(now);
+      }
+    };
+
     await act(async () => {
-      clearCategoryBtn.click();
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityPage onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+      flushRaf();
+    });
+
+    const scrollPane = container.querySelector<HTMLElement>('.om-html-scroll')!;
+    Object.defineProperty(scrollPane, 'clientHeight', { value: 700, configurable: true });
+    Object.defineProperty(scrollPane, 'scrollHeight', { value: 2400, configurable: true });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBeNull();
+
+    // First scroll down past threshold hides the topnav.
+    await act(async () => {
+      scrollPane.scrollTop = 120;
+      scrollPane.dispatchEvent(new Event('scroll'));
+      flushRaf();
+      await flushMicrotasks();
+    });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBe('true');
+
+    // Immediate upward jitter during transition lock does not bounce topnav back.
+    await act(async () => {
+      now += 100;
+      scrollPane.scrollTop = 90;
+      scrollPane.dispatchEvent(new Event('scroll'));
+      flushRaf();
+      await flushMicrotasks();
+    });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBe('true');
+
+    // Intentional upward scroll after lock window restores the topnav.
+    await act(async () => {
+      now += 400;
+      scrollPane.scrollTop = 60;
+      scrollPane.dispatchEvent(new Event('scroll'));
+      flushRaf();
+      await flushMicrotasks();
+    });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBeNull();
+
+    // Scrolling down again hides it, and scrolling back near top restores it immediately even inside lock window.
+    await act(async () => {
+      now += 400;
+      scrollPane.scrollTop = 180;
+      scrollPane.dispatchEvent(new Event('scroll'));
+      flushRaf();
+      await flushMicrotasks();
+    });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBe('true');
+
+    await act(async () => {
+      now += 50;
+      scrollPane.scrollTop = 0;
+      scrollPane.dispatchEvent(new Event('scroll'));
+      flushRaf();
+      await flushMicrotasks();
+    });
+    expect(scrollPane.getAttribute('data-topnav-hidden')).toBeNull();
+  });
+
+  it('renders expanded inline sort tabs in the top spotlight header row without a collapsed sidebar dropdown', async () => {
+    const items = Array.from({ length: 8 }, (_, idx) => makeItem(`sort-${idx}`, `Work ${idx}`, 'games', `author-${idx}`));
+    const fetchMock = vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse(items, null, items.length));
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityPage onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+        </I18nProvider>,
+      );
       await flushMicrotasks();
     });
 
-    expect(container.querySelector('.om-html-active-filters-shell')?.getAttribute('data-open')).toBeNull();
+    // No collapsed sort dropdown in the sidebar dock.
+    expect(container.querySelector('.om-html-dock .om-html-sort-trigger')).toBeNull();
+
+    // All 4 sort options are expanded in the top header row using TabsSliding without the Community Spotlight heading.
+    const mainHead = container.querySelector('.om-html-main-head');
+    expect(mainHead).not.toBeNull();
+    expect(mainHead?.querySelector('.om-html-section-title')).toBeNull();
+    const sortTabs = Array.from(mainHead!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(sortTabs.map(tab => tab.textContent?.trim())).toEqual(['For You', 'Trending', 'Latest', 'Following']);
+    expect(sortTabs[0]?.getAttribute('aria-selected')).toBe('true');
+
+    // Clicking "Trending" switches sort inline.
+    await act(async () => {
+      sortTabs[1]!.click();
+      await flushMicrotasks();
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'trending' }));
+    expect(sortTabs[1]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it.each([
+    { workspaceRail: true, layout: 'horizontal' },
+    { workspaceRail: false, layout: 'vertical' },
+  ])('places categories $layout when workspaceRail is $workspaceRail', async ({ workspaceRail, layout }) => {
+    vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([], null, 0));
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityPage workspaceRail={workspaceRail} onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+    });
+
+    const docks = container.querySelectorAll('.om-html-dock-wrap');
+    expect(docks.length).toBe(1);
+    expect(docks[0]!.getAttribute('data-layout')).toBe(layout);
+    // Workspace categories live in the main column directly above the sort tabs; standalone keeps the left column.
+    expect(docks[0]!.nextElementSibling?.className).toBe(workspaceRail ? 'om-html-main-head' : 'om-html-main');
   });
 });

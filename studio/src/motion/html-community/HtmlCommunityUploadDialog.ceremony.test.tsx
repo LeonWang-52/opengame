@@ -118,7 +118,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       await click('Paste HTML');
       await click('Load sample page');
       await click('Continue to Publish');
-      await click(document.body.textContent?.includes('Publish New Version') ? 'Publish New Version' : 'Publish & Get Link');
+      await click(document.body.textContent?.includes('Publish New Version') ? 'Publish New Version' : 'Publish Now');
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
     };
     await publish();
@@ -184,15 +184,48 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     });
     expect(upload).not.toHaveBeenCalled();
     await act(async () => {
-      button('Publish & Get Link')!.click();
+      button('Publish Now')!.click();
       await new Promise(resolve => setTimeout(resolve, 60));
     });
+    expect(document.body.querySelector('.om-html-step2-error-bar [role="alert"]')?.textContent).toContain('Sign in to publish');
+    expect(document.body.querySelector('.om-html-step2-form [role="alert"]')).toBeNull();
     expect(button('Sign in to Cloud')).toBeDefined();
     expect(button('Save local preview')).toBeUndefined();
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
-  it('animates step connector, launches full-viewport confetti, and activates share momentum on Copy link', async () => {
+  it('surfaces deploy errors in the top Step 2 Alert without firing a duplicate toast', async () => {
+    const onNotify = vi.fn();
+    vi.spyOn(htmlCommunityClient, 'uploadAndDeploy')
+      .mockRejectedValue(new HtmlCommunityApiError('index.html contains a password input field.', 400, 'SAFETY_CHECK_FAILED'));
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <I18nProvider locale="en">
+          <HtmlCommunityUploadDialog
+            open
+            initialHtml="<!doctype html><title>Sample</title><main>Example</main>"
+            onClose={() => {}}
+            onUploaded={() => {}}
+            onOpenProfile={() => {}}
+            onNotify={onNotify}
+          />
+        </I18nProvider>,
+      );
+    });
+    const button = (label: string) => Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes(label));
+    await act(async () => { button('Continue to Publish')!.click(); });
+    await act(async () => {
+      button('Publish Now')!.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+    });
+    const errorBar = document.body.querySelector('.om-html-step2-error-bar [role="alert"]');
+    expect(errorBar).not.toBeNull();
+    expect(errorBar!.textContent).toContain('password input field');
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it('animates step connector, launches full-viewport confetti, and fires share confetti on Copy link', async () => {
     vi.spyOn(htmlCommunityClient, 'uploadAndDeploy').mockResolvedValue({
       item: makeDeployedItem(),
       deployment: null,
@@ -258,7 +291,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="micro"]')).not.toBeNull();
 
       // Publish & reach Step 3 celebration
-      const publishBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Publish & Get Link'));
+      const publishBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Publish Now'));
       expect(publishBtn).toBeDefined();
       await act(async () => {
         publishBtn!.click();
@@ -266,7 +299,8 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
         await flushMicrotasks(12);
       });
 
-      // Step 3 celebration renders full-viewport celebrate confetti, sheen, Save QR, and unshared momentum prompt
+      // Step 3 celebration hides the top stepper bar and renders full-viewport celebrate confetti, sheen, and Save QR
+      expect(document.body.querySelector('.om-html-upload-steps')).toBeNull();
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="celebrate"]')).not.toBeNull();
       expect(document.body.querySelector('.om-html-cover-sheen')).not.toBeNull();
       expect(document.body.querySelector('.om-html-live-beacon')).not.toBeNull();
@@ -274,11 +308,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       const saveQrBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Save QR'));
       expect(saveQrBtn).toBeDefined();
 
-      const momentum = document.body.querySelector('.om-html-share-momentum');
-      expect(momentum).not.toBeNull();
-      expect(momentum!.getAttribute('data-shared')).toBeNull();
-
-      // Clicking Copy link triggers clipboard write, updates momentum banner, and fires share confetti
+      // Clicking Copy link triggers clipboard write, confirms on the button, and fires share confetti
       const copyBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Copy link'));
       expect(copyBtn).toBeDefined();
       expect(document.body.textContent).not.toContain('Copy embed code');
@@ -288,8 +318,7 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       });
 
       expect(clipboardWrite).toHaveBeenCalledWith('https://open-design.app/artifact/proj-1/slug-1');
-      expect(momentum!.getAttribute('data-shared')).toBe('true');
-      expect(momentum!.textContent).toContain('Link copied!');
+      expect(copyBtn!.textContent).toContain('Copied');
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="share"]')).not.toBeNull();
 
       // Pop confetti button fires full celebrate burst again
@@ -365,13 +394,15 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
         await flushMicrotasks(12);
       });
 
-      const summaryText = document.body.textContent ?? '';
-      expect(summaryText).toContain('Smart package: kept 2 of 4 files');
-      expect(summaryText).toContain('skipped 2 unused');
+      const readyRows = Array.from(document.body.querySelectorAll('.om-html-ready-banner'));
+      expect(readyRows.length).toBe(4);
+      const summaryText = readyRows.map(el => el.textContent ?? '').join(' ');
+      expect(summaryText).toContain('index.html');
+      expect(summaryText).toContain('app.js');
       expect(summaryText).toContain('unused.png');
       expect(summaryText).toContain('README.md');
 
-      const publishBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Publish & Get Link'));
+      const publishBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Publish Now'));
       expect(publishBtn).toBeDefined();
       await act(async () => {
         publishBtn!.click();

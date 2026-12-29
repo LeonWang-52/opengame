@@ -24,6 +24,21 @@ type LiveWaiter = {
 const activeLiveSlots = new Map<string, LiveSlotEntry>();
 const waitingLiveSlots = new Map<string, LiveWaiter>();
 
+let activeAudioOwner: { id: string; mute: () => void } | null = null;
+
+export function claimHtmlCardAudio(id: string, mute: () => void): void {
+  if (activeAudioOwner && activeAudioOwner.id !== id) {
+    activeAudioOwner.mute();
+  }
+  activeAudioOwner = { id, mute };
+}
+
+export function releaseHtmlCardAudio(id: string): void {
+  if (activeAudioOwner?.id === id) {
+    activeAudioOwner = null;
+  }
+}
+
 function requestLiveEmbedSlot(id: string, priority: boolean, onGrant: () => void, onEvict: () => void): void {
   const existing = activeLiveSlots.get(id);
   if (existing) {
@@ -86,7 +101,7 @@ function isVideoPreviewUrl(url?: string | null): boolean {
   return /^(?:\/|https:\/\/)/i.test(url.trim()) && /\.(?:mp4|webm|mov|m4v)(?:[?#]|$)/i.test(url.trim());
 }
 
-function resolveHtmlVideoSrc(
+export function resolveHtmlVideoSrc(
   item: Pick<HtmlCommunityItem, 'previewVideoUrl' | 'previewUrl'>,
 ): string | null {
   if (isVideoPreviewUrl(item.previewVideoUrl)) return item.previewVideoUrl!.trim();
@@ -135,21 +150,36 @@ function MutedVideoThumb({
   videoSrc,
   posterSrc,
   title,
+  muted,
   onFallback,
 }: {
   videoSrc: string;
   posterSrc: string | null;
   title: string;
+  muted: boolean;
   onFallback: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mutedRef = useRef(muted);
   const [playing, setPlaying] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
+
+  mutedRef.current = muted;
 
   useEffect(() => {
     setMediaReady(Boolean(videoRef.current && videoRef.current.readyState >= 2));
   }, [videoSrc]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = muted;
+    if (!muted && video.paused) {
+      // fail-open: browser may restrict unmuted playback if outside user gesture
+      void video.play().catch(() => {});
+    }
+  }, [muted]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -159,8 +189,8 @@ function MutedVideoThumb({
     let inView = false;
     const syncPlayback = () => {
       if (inView && !document.hidden) {
-        video.muted = true;
-        // fail-open: browser autoplay policy may block muted playback until user interaction
+        video.muted = mutedRef.current;
+        // fail-open: browser autoplay policy may block playback until user interaction
         void video.play().catch(() => {});
       } else {
         video.pause();
@@ -199,7 +229,7 @@ function MutedVideoThumb({
         ref={videoRef}
         src={videoSrc}
         poster={posterSrc ?? undefined}
-        muted
+        muted={muted}
         loop
         playsInline
         preload="metadata"
@@ -216,8 +246,12 @@ function MutedVideoThumb({
         onError={onFallback}
       />
       {playing && (
-        <span className="om-html-live-indicator" aria-hidden="true">
-          <RemixIcon name="volume-mute-line" size={11} />
+        <span
+          className="om-html-live-indicator"
+          data-unmuted={!muted || undefined}
+          aria-hidden="true"
+        >
+          <RemixIcon name={muted ? 'volume-mute-line' : 'volume-up-line'} size={14} />
         </span>
       )}
     </div>
@@ -347,9 +381,13 @@ function LiveCoverThumb({
 export function HtmlItemThumb({
   item,
   title,
+  muted = true,
+  onVideoUnavailable,
 }: {
   item: HtmlCommunityItem;
   title: string;
+  muted?: boolean;
+  onVideoUnavailable?: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -362,7 +400,11 @@ export function HtmlItemThumb({
         videoSrc={videoSrc}
         posterSrc={coverSrc}
         title={title}
-        onFallback={() => setVideoFailed(true)}
+        muted={muted}
+        onFallback={() => {
+          setVideoFailed(true);
+          onVideoUnavailable?.();
+        }}
       />
     );
   }

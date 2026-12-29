@@ -20,6 +20,8 @@ import { parseProjectIdFromHash } from '../utils/projectRouting';
 import type { WorkspaceRoute } from './workspaceRouting';
 import isMobile from 'ismobilejs';
 import { IconButton } from 'open-design-ui/icon-button';
+import { TabsSliding } from 'open-design-ui-prompt/tabs-sliding';
+import { htmlCommunityAvailable } from '../utils/htmlCommunityAvailable';
 import type { SkillCategory } from './skillCategories';
 import { useProjectArchives } from './ProjectArchives';
 import type { GalleryTemplate } from '../../../shared/catalog';
@@ -122,6 +124,48 @@ const AUTO_RESUME_RETRY_DELAYS_MS = [1_000, 3_000, 6_000] as const;
 type WorkspaceFrameProps = {
   children: ReactNode; waitForSaves: () => Promise<void>; projectId?: string; sessionId?: string; blocked?: boolean; message?: string; saveState?: string; onLibraryClose?: () => void; onNavigate?: (targetHref?: string, opened?: WorkspaceRoute) => void; onInvalidProject?: (projectId: string) => void;
 };
+
+function ExploreModuleTabs({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: 'community' | 'featured';
+  onSelectTab: (tab: 'community' | 'featured') => void;
+}) {
+  const { t } = useI18n();
+  const lastSelectedRef = useRef(activeTab);
+  const [mountState, setMountState] = useState<{ key: number; initialValue: 'community' | 'featured' }>({
+    key: 0,
+    initialValue: activeTab,
+  });
+
+  useEffect(() => {
+    if (activeTab !== lastSelectedRef.current) {
+      lastSelectedRef.current = activeTab;
+      setMountState(prev => ({ key: prev.key + 1, initialValue: activeTab }));
+    }
+  }, [activeTab]);
+
+  return (
+    <div className="om-explore-module-tabs-bar">
+      <TabsSliding
+        key={mountState.key}
+        label={t('Explore')}
+        defaultValue={mountState.initialValue}
+        className="[&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
+        items={[
+          { value: 'featured', label: 'Featured By OpenDesign', content: null },
+          { value: 'community', label: 'OpenDesign Community', content: null },
+        ]}
+        onValueChange={next => {
+          const nextTab = next as 'community' | 'featured';
+          lastSelectedRef.current = nextTab;
+          onSelectTab(nextTab);
+        }}
+      />
+    </div>
+  );
+}
 
 export function WorkspaceFrame(props: WorkspaceFrameProps) {
   const inRouter = useInRouterContext();
@@ -1250,6 +1294,25 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const showCollapsedWorkspaceBar = dockWorkspaceRail && !appSidebarOpen;
   const showTopHeader = showMobileNavigation || showCollapsedWorkspaceBar;
   const communityHeader = navPage.workspaceRail && routerLocation.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH;
+  const showExploreModuleTabs = htmlCommunityAvailable()
+    && navPage.workspaceRail
+    && !navTemplatesPage
+    && !navSettings
+    && (navPage.explore || navPage.htmlCommunity)
+    && !communityHeader
+    && !showHomeTopNav;
+  const exploreModuleTabs = showExploreModuleTabs ? (
+    <ExploreModuleTabs
+      activeTab={navPage.htmlCommunity ? 'community' : 'featured'}
+      onSelectTab={nextTab => {
+        if (nextTab === 'community') {
+          navigatePage({ htmlCommunity: true, htmlCommunityItem: null, htmlCommunityTopic: null, workspaceRail: true, settings: null, templates: false, template: null });
+        } else {
+          navigatePage({ explore: true, workspaceRail: true, community: null, medium: null, settings: null, templates: false, template: null });
+        }
+      }}
+    />
+  ) : null;
   const mediaTabs = (isMediaToolPage || communityHeader) && !showHomeTopNav ? <div data-media-tabs ref={setMediaTabsHost} /> : null;
   const gamePreviewHeader = !hostChrome && !navSettings && !navTemplatesPage && navPage.specialty?.id === 'game' && Boolean(navPage.gameId);
   const sessionHeader = gamePreviewHeader || (!hostChrome && navSuperAgentActive && Boolean(navPage.superAgentChat));
@@ -1457,6 +1520,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
                   pageTitle={collapsedPageTitle}
                 />
               )}
+              {exploreModuleTabs}
               <div className="motion-workspace">
                 {cloudWeb && !hostChrome && !presentation.embedded && !navPage.workflowApps && (!dockWorkspaceRail || !appSidebarOpen || narrow) && <div className="om-app-floating-login-bonus">
                   <SidebarLoginBonusCard page={navTrackingPage} guest={hostedAccount?.state === 'signed-out'} oneTapSettled={oneTapSettled && !campaignModalOpen} suppressed={campaignModalOpen} onActivateFreeImage={openFreeImageStudio} />

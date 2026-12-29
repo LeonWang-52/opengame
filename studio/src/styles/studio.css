@@ -15,7 +15,12 @@
 @source "../../../node_modules/open-design-ui-studio/dist/chunks/*.js";
 @source "../../../node_modules/open-design-ui/dist/chunks/*.js";
 @source "../../../node_modules/open-design-ui-tabs/dist/chunks/chunk-262S4MWX.js";
+@source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-4CHVPSFI.js";
+@source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-4EVNCMWJ.js";
 @source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-DNDZJBNJ.js";
+@source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-MPAHDM46.js";
+@source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-NGS57CPF.js";
+@source "../../../node_modules/open-design-ui-prompt/dist/chunks/chunk-QNFLNWP6.js";
 @source "../../index.html";
 
 /* Tailwind v4 preflight no longer gives enabled buttons a pointer cursor. */

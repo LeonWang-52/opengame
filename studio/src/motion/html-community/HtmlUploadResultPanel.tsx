@@ -232,19 +232,15 @@ export function HtmlUploadResultPanel({
   updatingItem?: HtmlCommunityItem | null;
   nextVersionNum: number | null;
   resultPreview: { src: string | null; srcDoc: string | null };
-  coverTab: CoverPreviewTab;
-  onSelectCoverTab: (tab: CoverPreviewTab) => void;
+  coverTab?: CoverPreviewTab;
+  onSelectCoverTab?: (tab: CoverPreviewTab) => void;
   onFireConfetti: (mode: ConfettiMode) => void;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
-  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
-  const [justShared, setJustShared] = useState(false);
 
   useEffect(() => {
     setCopied(false);
-    setShareFeedback(null);
-    setJustShared(false);
   }, [item.id, item.shareUrl]);
 
   const fullShareUrl = item.shareUrl
@@ -266,17 +262,11 @@ export function HtmlUploadResultPanel({
     ? buildShareOnXUrl(fullShareUrl, item.title)
     : null;
 
-  const markShared = (feedback: string) => {
-    setJustShared(true);
-    setShareFeedback(feedback);
-    onFireConfetti('share');
-  };
-
   const copyShareUrl = async () => {
     if (!fullShareUrl) return;
     await copyTextToClipboard(fullShareUrl);
     setCopied(true);
-    markShared(t('Link copied! Paste it in a chat or post to show it off'));
+    onFireConfetti('share');
     setTimeout(() => setCopied(false), 2200);
   };
 
@@ -288,7 +278,7 @@ export function HtmlUploadResultPanel({
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-    markShared(t('QR code saved! Ready to drop into chats or slides'));
+    onFireConfetti('share');
   };
 
   return (
@@ -390,18 +380,13 @@ export function HtmlUploadResultPanel({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="om-html-warm-soft-btn om-html-link-anchor"
-                  onClick={() => markShared(t('Share composer opened — your creation is ready for the spotlight!'))}
+                  onClick={() => onFireConfetti('share')}
                 >
                   <RemixIcon name="share-forward-line" size={14} />
                   <span>{t('Share on X')}</span>
                 </a>
               )}
             </div>
-          </div>
-
-          <div className="om-html-share-momentum" data-shared={justShared || undefined} role="status" aria-live="polite">
-            <RemixIcon name={justShared ? 'checkbox-circle-fill' : 'fire-line'} size={15} />
-            <span>{shareFeedback || t('Your page is live — share it with friends to collect likes & feedback!')}</span>
           </div>
 
           {qrUrl && (
