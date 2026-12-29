@@ -778,32 +778,18 @@ button.om-app-brand {
   overflow: hidden;
 }
 
-/* Keep the workspace controls in their own row when the Explore switcher is visible. */
-.om-app-stage-body:has(> .om-explore-module-tabs-bar) > :is(.om-stage-top-right-bar, .om-app-collapsed-bar[data-variant='bar']) {
+/* Keep the workspace controls above the first row of Explore cards. */
+.om-app-stage-body[data-workspace-explore] > :is(.om-stage-top-right-bar, .om-app-collapsed-bar[data-variant='bar']) {
   position: relative;
   flex-shrink: 0;
   inset: auto;
 }
 
-.om-explore-module-tabs-bar {
-  position: relative;
-  z-index: 15;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  padding: var(--motion-space-4) var(--motion-space-8) var(--motion-space-8);
-  overflow-x: auto;
-  scrollbar-width: none;
-  justify-content: safe center;
-  background: var(--motion-bg);
-}
-
-/* The tab row already reserves space above either Explore scroller. */
-.om-explore-module-tabs-bar + .motion-workspace {
+.om-app-stage-body[data-workspace-explore] > .motion-workspace {
   --stage-inset: 0px;
 }
 
-.om-app-stage-body:has(> .om-explore-module-tabs-bar) .om-home-landing {
+.om-app-stage-body[data-workspace-explore] .om-home-landing {
   padding-top: var(--motion-space-8);
 }
 

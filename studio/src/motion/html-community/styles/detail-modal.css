@@ -807,15 +807,13 @@
 @container (max-width: 1240px) {
   .om-html-hub {
     --om-html-nav-w: 188px;
+  }
+
+  .om-html-layout:not([data-workspace-rail]) {
     --om-html-rail-w: 244px;
   }
 
-  .om-html-layout {
-    gap: var(--motion-space-24);
-  }
-
-  .om-html-spotlight-grid,
-  .om-html-grid {
+  .om-html-layout:not([data-workspace-rail]) :is(.om-html-spotlight-grid, .om-html-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -847,15 +845,11 @@
     white-space: normal;
   }
 
-  .om-html-layout {
+  .om-html-layout:not([data-workspace-rail]) {
     grid-template-columns: var(--om-html-nav-w) minmax(0, 1fr);
   }
 
-  .om-html-layout[data-workspace-rail="true"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .om-html-rail {
+  .om-html-layout:not([data-workspace-rail]) .om-html-rail {
     grid-column: 1 / -1;
     position: static;
     max-height: none;
@@ -869,7 +863,7 @@
 }
 
 @container (max-width: 760px) {
-  .om-html-layout {
+  .om-html-layout:not([data-workspace-rail]) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -948,8 +942,7 @@
 }
 
 @container (max-width: 640px) {
-  .om-html-spotlight-grid,
-  .om-html-grid {
+  .om-html-layout:not([data-workspace-rail]) :is(.om-html-spotlight-grid, .om-html-grid) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

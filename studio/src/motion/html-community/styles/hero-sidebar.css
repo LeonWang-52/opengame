@@ -378,6 +378,67 @@
   grid-template-columns: minmax(0, 1fr) var(--om-html-rail-w);
 }
 
+/* Size workspace cards against the feed, independently of both sidebars. */
+.om-html-layout[data-workspace-rail] .om-html-main {
+  container: html-feed / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container html-feed (width < 896px) {
+  .om-html-main :is(.om-html-spotlight-grid, .om-html-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container html-feed (width < 592px) {
+  .om-html-main :is(.om-html-spotlight-grid, .om-html-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container html-feed (width < 480px) {
+  .om-html-dock-wrap[data-layout="horizontal"] .om-html-dock {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .om-html-dock-wrap[data-layout="horizontal"] .om-html-search-shell {
+    width: 100%;
+  }
+}
+
+@container html-feed (width < 368px) {
+  .om-html-main-head [data-slot="tabs-trigger"] svg {
+    display: none;
+  }
+}
+
+/* On narrow screens the fixed-width discovery rail stays reachable to the right. */
+.om-html-scroll:has(.om-html-layout[data-workspace-rail]) {
+  overflow-x: auto;
+  scroll-padding-inline: var(--om-html-page-gutter);
+  scroll-snap-type: x proximity;
+}
+
+@container (max-width: 600px) {
+  .om-html-scroll:has(.om-html-layout[data-workspace-rail]) > .om-html-hero {
+    position: sticky;
+    inset-inline-start: var(--om-html-page-gutter);
+  }
+
+  .om-html-hub:has(.om-html-layout[data-workspace-rail]) {
+    width: calc(100% + var(--motion-space-24) + var(--om-html-rail-w));
+  }
+
+  .om-html-layout[data-workspace-rail] .om-html-main {
+    scroll-snap-align: none start;
+  }
+
+  .om-html-layout[data-workspace-rail] .om-html-rail {
+    scroll-snap-align: none end;
+  }
+}
+
 .om-html-main {
   display: grid;
   gap: 0;
@@ -386,6 +447,9 @@
 
 .om-html-main-head {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;

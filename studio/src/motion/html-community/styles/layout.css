@@ -629,6 +629,7 @@
 .om-html-dock-wrap[data-layout="horizontal"] .om-html-dock {
   flex: 0 0 auto;
   flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--motion-space-12);
