@@ -891,7 +891,7 @@ function enqueueV2Event(
   const { locale, timezone, utcOffsetMinutes } = readBrowserLocaleAndTz();
   const testRunId = resolveActiveTestRunId();
   const traceId = sanitizeV2EntityId(options?.ctx?.traceId);
-
+  const useActivePage = activePage && (properties.page === undefined || properties.page === activePage);
   const packet: V2ClientPacket = {
     event_id: options?.eventId ?? generateRandomUuid(),
     event_name: eventName,
@@ -904,8 +904,8 @@ function enqueueV2Event(
     app_commit: sanitizeAppCommit(runtimeConfigState?.appCommit),
     ...(testRunId ? { test_run_id: testRunId } : {}),
     ...(traceId ? { trace_id: traceId } : {}),
-    studio: options?.ctx?.studio || !activePage || !activeStudio || (properties.page !== undefined && properties.page !== activePage) ? normalizeStudio(options?.ctx?.studio) : activeStudio,
-    work_type: normalizeWorkType(options?.ctx?.workType),
+    studio: normalizeStudio(options?.ctx?.studio || (useActivePage ? activeStudio : undefined)),
+    work_type: normalizeWorkType(options?.ctx?.workType ?? (useActivePage ? activeWorkType : undefined)),
     device_id: deviceId,
     visit_id: visitId,
     locale,

@@ -18,6 +18,7 @@ import { formatTime } from '../utils/formatTime';
 import type { useAssetBrowser } from './AssetBrowser';
 import { AssetsGuestEmptyState } from './EntitlementTouchpointCards';
 import { openEntitlementModal } from './entitlementModalBus';
+import { asPrefilled, recordSubmission } from './studioDraftContent';
 import type { AssetDraft } from './AssetComposer';
 import type { StudioCreation } from './CreativeWorkspace';
 import { emptyParameters, type ParameterDraft } from './GenerationParameters';
@@ -43,9 +44,7 @@ import {
   findResolvedSoundTab,
   findSoundTab,
   isSfxModel,
-  type SoundLiveTabId,
-  type SoundTabDefinition,
-  type SoundTabId,
+  type SoundLiveTabId, type SoundTabDefinition, type SoundTabId,
 } from './soundTabs';
 import { ComingSoonGuide } from './ComingSoonGuide';
 import { dayKey } from './generationLabels';
@@ -863,13 +862,9 @@ export function SoundStudioWorkspace({
       }));
     }
 
-    const nextDraft: AssetDraft = {
-      modality: 'audio',
-      prompt,
-      model: matchedModel?.id ?? modelId,
-      parameters: sanitizedParams,
-      references: [],
-    };
+    const nextDraft = asPrefilled({
+      modality: 'audio', prompt, model: matchedModel?.id ?? modelId, parameters: sanitizedParams, references: [],
+    });
 
     if (targetTab !== activeTab && studio.selectSoundTab) {
       studio.selectSoundTab(targetTab, nextDraft, matchedModel?.id ?? null);
@@ -886,11 +881,9 @@ export function SoundStudioWorkspace({
     }
 
     if (matchedModel) studio.chooseModel(matchedModel.id);
-    setDraft(current => ({
-      ...current,
-      prompt,
-      model: matchedModel?.id ?? current.model,
-      parameters: sanitizedParams,
+    setDraft(current => asPrefilled({
+      ...current, prompt, model: matchedModel?.id ?? current.model,
+      parameters: sanitizedParams, chosenParameterKeys: undefined,
     }));
     setMobileView('create');
     requestAnimationFrame(() => promptRef.current?.focus());
@@ -1210,7 +1203,7 @@ export function SoundStudioWorkspace({
               voicePreview={voicePreview}
               onPickReference={guestLibrary ? requestLibrarySignIn : onPickReference}
               onUploadReference={guestLibrary ? requestLibrarySignIn : onUploadReference}
-              onCreated={handleCreated}
+              onCreated={job => { recordSubmission(setDraft, draft, job); handleCreated(job); }}
               onError={onError}
             />
           </ResizablePane>

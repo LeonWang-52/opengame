@@ -2,12 +2,12 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useRef, type ChangeEvent, type DragEvent } from 'react';
 import type { Model, ProviderState } from '../../../shared/gateway';
-import type { activeSignupGrant } from '../../../shared/signup-grant';
 import type { DramaAdCostEstimate, WorkflowAppRunMode } from '../../../shared/workflow-apps';
 import { Checkbox } from '../components/ui/Checkbox';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { Tab, Tabs, TabsList } from '../components/ui/Tabs';
 import { Tooltip } from '../components/ui/Tooltip';
+import { useUnsentContent } from '../motion/unsentContent';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { CloudAccountSummary } from '../motion/AccountSettings';
@@ -31,7 +31,6 @@ interface DramaAdIntakePanelProps {
   readonly catalogProviders: readonly ProviderState[];
   readonly unifiedCloudOnly: boolean;
   readonly accountPrompt: 'sign-in' | 'upgrade' | undefined;
-  readonly activeGrant: ReturnType<typeof activeSignupGrant>;
   readonly account: CloudAccountSummary | null;
   readonly modelProvidersEnabled: boolean;
   readonly adaptationNote: string;
@@ -74,7 +73,6 @@ export function DramaAdIntakePanel({
   catalogProviders,
   unifiedCloudOnly,
   accountPrompt,
-  activeGrant,
   account,
   modelProvidersEnabled,
   adaptationNote,
@@ -101,6 +99,7 @@ export function DramaAdIntakePanel({
 }: DramaAdIntakePanelProps) {
   const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  useUnsentContent(() => Boolean(adaptationNote.trim()) || drafts.some(item => item.script.trim() || item.title.trim()));
   const noteAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeDraftMeta = activeDraft
@@ -262,8 +261,7 @@ export function DramaAdIntakePanel({
                 models={[...pickerImageModels]}
                 providers={[...catalogProviders]}
                 selected={selectedImageModel}
-                runnableModels={previewCatalogNeeded ? [...liveImageModels] : undefined}
-                signupOffer={activeGrant}
+                runnableModels={unifiedCloudOnly ? liveImageModels : undefined}
                 account={account}
                 appearance="boxed"
                 hideProvider={unifiedCloudOnly}

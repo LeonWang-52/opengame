@@ -4,7 +4,7 @@ import { createGameApi } from '../api/index.ts';
 import { apiUrl } from '../api/paths.ts';
 import { readStorage, writeStorage } from '../storage/boundary.ts';
 import { openEntitlementModal } from '../billing/upgrade.ts';
-import { draftKey, hasWorkspaceIntent, restoreDraft } from './draft.ts';
+import { canAccessGuestDraft, draftKey, hasWorkspaceIntent, restoreDraft, useGuestSendPermission } from './draft.ts';
 import { currentReturnToPath, reportAuthFailure } from './index.ts';
 import { requestInteractionSignIn, resumeGameInteraction } from './prompt.ts';
 import { SIGN_IN_TIMEOUT_MS } from './signIn.ts';
@@ -44,6 +44,21 @@ test('only a live session intent restores a composer draft on redirect or guest 
     assert.equal(readStorage('session', draftKey), null);
     abort();
   }
+});
+
+test('a shell draft can restore text but cannot grant a Studio auto-send', async t => {
+  const guest = await mount(t);
+  send();
+  await settle();
+  const intent = guest.state.intent;
+  intent.data.draft = JSON.stringify({ text: 'Build a game', autoSend: true, idempotencyKey: 'entry' });
+  guest.abort();
+  const { state } = await mount(t, signedIn());
+  state.intent = intent;
+  await restoreDraft();
+  assert.equal(canAccessGuestDraft(), true);
+  assert.equal(readStorage('session', draftKey), intent.data.draft);
+  assert.equal(useGuestSendPermission(), null);
 });
 
 test('a late community intent wakes the home composer only for its current session', async t => {

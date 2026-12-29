@@ -137,10 +137,11 @@ export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackT
               const scenePrompt = t(scene.prompt);
               if (cloudGuest || chrome?.guestMode || isKnownCloudGuest()) {
                 const returnTo = currentReturnToPath();
+                const pendingRedirectDraft = { action: 'create_brief' as const, instruction: scenePrompt };
                 const persistDraft = () => saveAuthPendingDraft({
-                  action: 'create_brief',
-                  instruction: scenePrompt,
+                  ...pendingRedirectDraft,
                   returnTo,
+                  autoResume: true,
                 });
                 if (!hasEntitlementModalListeners() && chrome?.startGuestSignIn) {
                   chrome.startGuestSignIn({ action: 'create_brief', instruction: scenePrompt, hookId: 'studio_generate' });
@@ -152,6 +153,7 @@ export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackT
                   hookId: 'studio_generate',
                   returnTo,
                   preferPopup: true,
+                  pendingRedirectDraft,
                   attribution: { studioId: 'motion' },
                   onBeforeAuthRedirect: persistDraft,
                 });

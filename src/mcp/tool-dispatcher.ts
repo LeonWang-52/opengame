@@ -278,7 +278,7 @@ export class McpToolDispatcher {
   }
 
   get supportsGameCustomize() { return Boolean(this.ports.customizeGame); }
-  get supportsHtmlCommunity() { return this.config.HTML_COMMUNITY_ENABLED !== false && Boolean(this.ports.htmlCommunity); }
+  get supportsHtmlCommunity() { return this.config.HTML_COMMUNITY_ENABLED === true && Boolean(this.ports.htmlCommunity); }
   get supportsHtmlAgent() { return this.supportsHtmlCommunity && Boolean(this.ports.htmlAgent); }
   get supportsWechatPublish() { return Boolean(this.ports.wechatPublish); }
 
@@ -439,7 +439,7 @@ export class McpToolDispatcher {
     };
     const execute = async (): Promise<McpToolCallResponse> => {
       if (definition && isHtmlCommunityPublishCall(name, argsObj)) {
-        if (this.config.HTML_COMMUNITY_ENABLED === false) {
+        if (this.config.HTML_COMMUNITY_ENABLED !== true) {
           throw new CloudError('NOT_FOUND', 'MCP_TOOL_NOT_EXPOSED: opendesign_publish', { status: 404, applied: false });
         }
         const service = this.ports.htmlCommunity;

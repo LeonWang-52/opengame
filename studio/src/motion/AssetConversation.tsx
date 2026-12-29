@@ -7,9 +7,11 @@ import type { GenerationJob } from '../../../shared/gateway';
 import { RiArrowDownSLine, RiArrowRightUpLine, RiArrowUpLine, RiCheckLine, RiCheckboxBlankFill, RiEqualizerLine, RiErrorWarningLine, RiLoader4Line, RiPlugLine, RiRefreshLine, RiRobotLine, RiShieldCheckLine, RiSparklingFill, RiStackLine } from 'open-design-ui-studio/icons';
 import { ModelAvatar } from './ModelArtwork';
 import { AssetGenerationCard, CreationEmblem, WorkingIndicator, creationKinds, creationIcons } from './AssetCreationVisuals';
+import { GenerationWaitUpsellBar } from './monetization/GenerationWaitUpsellBar';
 import type { AssetReference } from '../../../shared/asset-library';
 import { gatewayRequest } from './gatewayClient';
 import { useLocalAgents, openAgentSettings } from './useLocalAgents';
+import { useUnsentContent } from '../gameHostBoundary/availability';
 import { useI18n } from '../i18n/I18n';
 import { Popover, PopoverTrigger, PopoverContent } from 'open-design-ui-studio/popover';
 import { SkeletonBlock as Skeleton } from 'open-design-ui-studio/skeleton';
@@ -19,6 +21,7 @@ export function AssetConversation({ conversationId, onChanged, onStarted, onSend
   const { t } = useI18n(), { openConnections } = useWorkspaceChrome(), agents = useLocalAgents();
   const codex = agents.data?.agents.find(a => a.id === 'codex');
   const [chat, setChat] = useState<AssetChat>(), [text, setText] = useState(''), [model, setModel] = useState('default'), [sending, setSending] = useState(false), [reasoning, setReasoning] = useState('default');
+  useUnsentContent(() => references.length > 0 || Boolean(text.trim() && !creationKinds.some(kind => text === t('Agent ' + kind.id + ' prompt'))));
   const efforts = codex?.models.find(m => m.id === model)?.reasoning ?? [];
   const listRef = useRef<HTMLDivElement>(null), follow = useRef(true);
   const busy = chat?.state === 'running' || chat?.state === 'waiting';
@@ -71,6 +74,7 @@ export function AssetConversation({ conversationId, onChanged, onStarted, onSend
       {chat?.messages.map(message => message.role === 'tool' ? <details className="om-creation-tool" key={message.id}><summary><span className="inline-flex shrink-0"><RiStackLine size={14} /></span><span>{t(toolLabel(message.text))}</span><RiArrowDownSLine size={14} /></summary><pre className="overflow-auto whitespace-pre-wrap break-words bg-(--od-inset) p-3 rounded-(--od-radius-lg) text-(--od-strong)">{message.text}</pre></details>
         : <div className="om-asset-chat-message om-creation-message" data-role={message.role} key={message.id}>{message.role === 'assistant' && <span className="om-creation-message-avatar"><RiSparklingFill size={17} /></span>}<div><span className="om-asset-caption">{t(message.role === 'user' ? 'You' : 'Creative Agent')}</span><p>{message.text}</p></div></div>)}
       {conversationJobs.map(job => <AssetGenerationCard key={job.id} job={job} onCancel={onCancel} onView={onView} onRetrySave={onRetrySave} onResume={onResume} onRetryJob={onRetryJob} />)}
+      {active && conversationJobs.length > 0 && <GenerationWaitUpsellBar jobs={conversationJobs} pageName="assets" />}
       {busy && !chat?.approvals.length && <div className="om-creation-thinking" role="status"><WorkingIndicator /><span>{t('Agent is working…')}</span><span className="om-asset-caption">{t('Exploring the possibilities')}</span></div>}
       {chat?.error && <div className="rounded-(--od-radius-lg) bg-(--od-inset) om-asset-chat-message" role="status"><RiErrorWarningLine size={20} /><p>{chat.error}</p><span className="text-(--od-muted)">{t('Send a new message to continue. Generation jobs keep their own status.')}</span></div>}
       {chat?.approvals.map(approval => <section className="om-creation-approval" key={approval.id}><div className="om-creation-row"><span className="inline-flex shrink-0"><RiShieldCheckLine size={20} /></span><div><h3 className="text-[length:var(--od-text-heading)] font-medium text-(--od-strong)">{t(approval.title)}</h3><p className="text-(--od-muted)">{t('Review the plan before it runs.')}</p></div></div><ApprovalDetail detail={approval.detail} generation={approval.kind === 'generation'} /><div className="om-asset-actions"><Button variant="outline" disabled={sending} onClick={() => void action('approve', { approvalId: approval.id, accepted: false })}>{t('Decline')}</Button><Button variant="primary" data-primary disabled={sending} onClick={() => void action('approve', { approvalId: approval.id, accepted: true })}><RiCheckLine size={16} />{t('Approve')}</Button></div></section>)}

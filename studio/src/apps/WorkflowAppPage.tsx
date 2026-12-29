@@ -116,7 +116,6 @@ export function WorkflowAppPage({ slug }: WorkflowAppPageProps) {
             catalogProviders={wb.catalogProviders}
             unifiedCloudOnly={wb.unifiedCloudOnly}
             accountPrompt={wb.accountPrompt}
-            activeGrant={wb.activeGrant}
             account={wb.account}
             modelProvidersEnabled={wb.modelProvidersEnabled}
             adaptationNote={wb.adaptationNote}

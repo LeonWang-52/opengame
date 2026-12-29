@@ -660,6 +660,39 @@ describe('OPEND-8056 & OPEND-8135: Image param compat, preflight guidance, cross
     await clearMediaBalanceCircuit(WID_A, { redis: sharedRedis });
   });
 
+  it('keeps grant submission failures, poll failures and success isolated from the paid balance circuit', async (t) => {
+    resetMediaBalanceCircuitForTests();
+    t.after(resetMediaBalanceCircuitForTests);
+    const redis = new FakeSharedRedis();
+    for (const outcome of ['submit-denied', 'poll-denied', 'success']) {
+      const row = makeJobRow();
+      Object.assign(row.inputPayload as Record<string, unknown>, { requireSignupGrant: true });
+      const gateway = Object.assign(new MockModelGateway(), {
+        submitTask: async () => {
+          if (outcome === 'submit-denied') throw new GatewayError('INSUFFICIENT_BALANCE', 'No grant', { status: 402 });
+          return { remoteTaskId: 'grant-only' };
+        },
+        pollTask: async () => outcome === 'success'
+          ? { remoteTaskId: 'grant-only', status: 'succeeded' as const,
+              outputs: [{ inlineBytes: generateDeterministicPng('grant.png'), mimeType: 'image/png' }] }
+          : { remoteTaskId: 'grant-only', status: 'failed' as const,
+              error: { code: 'INSUFFICIENT_BALANCE', message: 'No grant', retryable: false } },
+        listMediaModels: async () => makeCatalog(),
+      });
+      if (outcome === 'success') await tripMediaBalanceCircuit(WID_A, { redis });
+      const run = processMediaGenerateJob({
+        db: createWorkerJobHarness(row), storage: new InMemoryStorage(),
+        eventBus: { publish: async () => 0, subscribe: async () => async () => undefined },
+        workerId: 'grant-worker', gateway, logger: SILENT_LOGGER,
+        library: new FakeLibraryFileStore(), balanceCircuitRedis: redis, pollIntervalMs: 1,
+      }, 'generate_media', { jobId: JID_A, workspaceId: WID_A });
+      if (outcome === 'success') await run;
+      else await assert.rejects(run);
+      assert.equal(row.state, outcome === 'success' ? 'completed' : 'failed');
+      assert.equal(await isMediaBalanceCircuitOpen(WID_A, { redis }), outcome === 'success', outcome);
+    }
+  });
+
   it('replays an accepted request during the balance cooldown without re-enqueueing or masking a payload conflict', async () => {
     resetMediaBalanceCircuitForTests();
     const api = createLightweightCloudApi();

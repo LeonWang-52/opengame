@@ -24,7 +24,7 @@ import { useCloudDisklessMode } from '../../utils/cloudRuntime';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { openEntitlementModal, useCloudWebMode, type EntitlementHookId } from '../entitlementModalBus';
-import { currentReturnToPath } from '../authRecoveryStore';
+import { usePendingGameRemix, type CloudGameSignInModalRequest } from './usePendingGameRemix';
 import { markHostedAccountSignedOut, upgradePlan, useAccountSignIn } from '../AccountSettings';
 import {
   YEAR_END_CAMPAIGN,
@@ -713,30 +713,16 @@ export function GameStudio({
     () => (chrome?.openSubscriptionSettings ?? chrome?.openAccountSettings ?? chrome?.openModelSettings)?.(),
     [chrome],
   );
+  const openCloudGameSignInModalRef = useRef<((request: CloudGameSignInModalRequest) => void) | null>(null);
   const requestSignIn = useCallback((request: Omit<GameAuthRequest, 'reauth'> & { reauth?: boolean }) => {
     const safeGameId = safeGameAttributionId(request.gameId);
     if (safeGameId) rememberActiveTemplateAttribution({ gameId: safeGameId, hookOrigin: request.hookId });
-    if (cloud) {
-      openEntitlementModal({
-        mode: 'guest', hookId: request.hookId, returnTo: currentReturnToPath(), preferPopup: true,
-        attribution: gameStudioAttribution(safeGameId),
-        ...(request.onSignedIn ? { onAuthSuccess: async () => { if (studioMountedRef.current) await request.onSignedIn?.(); } } : {}),
-      });
-      return;
-    }
+    if (cloud) { openCloudGameSignInModalRef.current?.({ ...request, safeGameId }); return; }
     setAuthRequest({ ...request, reauth: request.reauth ?? account?.state === 'reauth-required' });
   }, [account?.state, cloud]);
-
-  // Handles HTTP 401/402/403 auth & entitlement errors returned by Cloud/gateway proxies on /motion-api/games/*.
   const handleActionError = useCallback((
     error: unknown,
-    options: {
-      action: GameAuthAction;
-      modality?: 'all' | 'video';
-      gameId?: string;
-      workGameId?: string;
-      onRetry?: () => void | Promise<unknown>;
-    },
+    options: { action: GameAuthAction; modality?: 'all' | 'video'; gameId?: string; workGameId?: string; onRetry?: () => void | Promise<unknown> },
   ): boolean => {
     const safeGameId = safeGameAttributionId(options.gameId);
     const safeWorkGameId = safeGameAttributionId(options.workGameId);
@@ -857,6 +843,11 @@ export function GameStudio({
     ? applyCloudInteractionPatches([rawOpened], cloudInteractions)[0]!
     : rawOpened;
   const openedId = opened?.id, openedSource = opened?.source, openedRemixOf = opened?.remixOf;
+  const { openCloudGameSignInModal } = usePendingGameRemix({
+    cloud, deferred, guestNeedsSignIn, signedIn: account?.state === 'signed-in',
+    opened, all, externalPlayableGames, studioMountedRef, remix,
+  });
+  openCloudGameSignInModalRef.current = openCloudGameSignInModal;
   useEffect(() => { syncOpenedGameAttribution(openedId, openedSource, openedRemixOf); }, [openedId, openedSource, openedRemixOf]);
   useEffect(() => {
     if (

@@ -11,6 +11,7 @@ import { isBrowserTrackingSuppressed } from './tracking';
 import { appendV2AuthHandoffParams } from './trackingV2';
 import { hostedPopupApi } from '../utils/hostedPopup';
 import { hasEntitlementModalListeners, openEntitlementModal } from './entitlementModalBus';
+import { guestLoginFragment } from './guestAction';
 import { publicUrl } from '../utils/publicBase';
 
 export function buildLoginUrl(
@@ -44,10 +45,14 @@ export function buildLoginUrl(
     workType: attribution?.workType,
   });
   // Under the merged-site prefix the sign-in route lives below the auth prefix; returnTo stays an internal path.
-  return publicUrl(`/auth/login?${params.toString()}`);
+  const url = publicUrl(`/auth/login?${params.toString()}`);
+  if (attribution?.popup) return url;
+  const manual = ['header_signin', 'other_hook', 'explore_grant_float_card'].includes(attribution?.hookId ?? '') && !isDesktopApp();
+  const receipt = params.get('tracking') === 'off' || ['other_hook', 'onboarding_signin'].includes(params.get('hook_id') ?? '');
+  return url + guestLoginFragment(attribution?.entryId, manual ? (receipt ? 'receipt' : 'redirect') : undefined);
 }
 
-export async function startAccountLogin(attribution: EntryAttribution & { workType?: string }): Promise<AccountSummary | undefined> {
+export async function startAccountLogin(attribution: EntryAttribution & { workType?: string; onAuthCancel?: () => void; onAuthSuccess?: () => void }): Promise<AccountSummary | undefined> {
   if (attribution.hookId !== 'studio_generate') clearGuestStudioAutoSubmit();
   const returnTo = currentReturnToPath();
   if (!await resolvePendingCloudDisklessMode()) {
@@ -64,6 +69,8 @@ export async function startAccountLogin(attribution: EntryAttribution & { workTy
       mode: 'guest', hookId: isEntitlementHookId(attribution.hookId) ? attribution.hookId : 'other_hook',
       entryId: attribution.entryId, returnTo,
       attribution: { studioId: attribution.studioId, workType: attribution.workType },
+      ...(attribution.onAuthSuccess ? { onAuthSuccess: attribution.onAuthSuccess } : {}),
+      ...(attribution.onAuthCancel ? { onAuthCancel: attribution.onAuthCancel } : {}),
     }, { signInClickReported: true });
     return;
   }

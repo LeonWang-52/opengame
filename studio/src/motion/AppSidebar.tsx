@@ -2,7 +2,7 @@ import { workspaceSearchTargets } from './workspaceSearchTargets';
 import { SectionErrorBoundary } from '../components/SectionErrorBoundary';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useEffectiveStudioContext } from './useEffectiveStudioContext';
 import { createPortal } from 'react-dom';
 import type { Modality } from '../../../shared/gateway';
@@ -43,7 +43,6 @@ import { BetaBadge } from './BetaBadge';
 import {
   mediaLabels,
   mediaNavDestination,
-  primaryStudioBadge,
   sceneDestination,
   scenesForStudio,
   studioIconTone,
@@ -66,23 +65,23 @@ import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { DesignSceneTarget, SettingsSection, SuperAgentRouteMode } from './workspacePageRouting';
 import { WorkspaceSearchTrigger } from './WorkspaceSearchTrigger';
 import type { WorkspaceSearchProps } from './WorkspaceSearch';
+import {
+  buildWorkspaceStudioEntries,
+  cachedMenuLoader,
+  SIDEBAR_MODALITY_ICONS,
+  SIDEBAR_STUDIO_LABELS,
+  SIDEBAR_STUDIO_ORDER,
+  WORKSPACE_SIDEBAR_MEDIA_ORDER,
+  WORKSPACE_STUDIO_ICONS,
+} from './sidebarCatalogOrder';
+import { FlyoutErrorBoundary, FlyoutReadyFocus } from './sidebarFlyoutGuards';
+import { SidebarAnimatedIcon } from './SidebarAnimatedIcon';
+import { useSidebarActivePill } from './useSidebarActivePill';
 import './appSidebar.css';
 import './sidebarFlyout.css';
 import './appSidebarMotion.css';
 
 type SidebarFlyoutId = 'agent' | 'image' | 'video' | 'audio' | 'studios' | 'mcp';
-function cachedMenuLoader<T>(importer: () => Promise<{ default: T }>) {
-  let pending: Promise<{ default: T }> | null = null;
-  return () => {
-    if (!pending) {
-      pending = importer().catch(error => {
-        pending = null;
-        throw error;
-      });
-    }
-    return pending;
-  };
-}
 
 const loadImageMegaMenu = cachedMenuLoader(() => import('./ImageMegaMenu').then(module => ({ default: module.ImageMegaMenu })));
 const loadVideoMegaMenu = cachedMenuLoader(() => import('./VideoMegaMenu').then(module => ({ default: module.VideoMegaMenu })));
@@ -96,42 +95,6 @@ const loadAudioNavMenu = () => {
 const LazyImageMegaMenu = lazyWithChunkReload(loadImageMegaMenu);
 const LazyVideoMegaMenu = lazyWithChunkReload(loadVideoMegaMenu);
 const LazyAudioNavMenu = lazyWithChunkReload(loadAudioNavMenu);
-
-class FlyoutErrorBoundary extends Component<
-  { children: ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  render() {
-    return this.state.hasError ? null : this.props.children;
-  }
-}
-
-function FlyoutReadyFocus({
-  hostRef,
-  keyboardRef,
-}: {
-  hostRef: RefObject<HTMLDivElement | null>;
-  keyboardRef: RefObject<boolean>;
-}) {
-  useEffect(() => {
-    if (!keyboardRef.current) return;
-    const host = hostRef.current;
-    if (!host) return;
-    // Move focus to the first interactive item once a lazy flyout resolves if
-    // initial keyboard open landed on the empty dialog wrapper.
-    const active = document.activeElement;
-    if (active && host.contains(active) && active.getAttribute('role') !== 'dialog') return;
-    const focusable = host.querySelector<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    focusable?.focus();
-  }, [hostRef, keyboardRef]);
-  return null;
-}
 
 function preloadSidebarFlyoutMenu(id: SidebarFlyoutId): void {
   if (id === 'image') void loadImageMegaMenu().catch(() => {});
@@ -150,13 +113,6 @@ const FLYOUT_CLOSE_DELAY_MS = 150;
 const FLYOUT_MIN_HEIGHT_PX = 416;
 
 const STUDIOS_EXPANDED_STORAGE_KEY = 'openmotion.app-sidebar.studios-expanded';
-
-const WORKSPACE_STUDIO_ICONS: Partial<Record<string, string>> = {
-  ads: 'ads-studio-line', motion: 'film-ai-line', design: 'pencil-ruler-2-line',
-};
-
-/** Same studios, same order as the cloud sidebar. Design Studio stays routable but is not listed yet. */
-const SIDEBAR_STUDIO_ORDER: readonly string[] = ['game', 'ads', 'motion', 'cinema', 'shorts', 'marketing', 'explainer'];
 
 function readStudiosExpanded(): boolean {
   try {
@@ -563,9 +519,8 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
 
 function SidebarHoverIcon({ name, filled = false }: { name: string; filled?: boolean }) {
   return (
-    <span className="om-app-sidebar-item-icon om-app-sidebar-hover-icon" data-filled={filled || undefined} aria-hidden="true">
-      <RemixIcon name={name} size={16} data-variant="line" />
-      <RemixIcon name={name} size={16} weight="fill" data-variant="fill" />
+    <span className="om-app-sidebar-item-icon" data-filled={filled || undefined} aria-hidden="true">
+      <SidebarAnimatedIcon name={name} size={18} />
     </span>
   );
 }
@@ -788,16 +743,23 @@ export function AppSidebar({
     setFadeBottom(prev => (prev === hasMore ? prev : hasMore));
   }, []);
 
+  const activePill = useSidebarActivePill({
+    sidebarRef,
+    scrollRef,
+    visible,
+  });
+
   const handleScroll = useCallback(() => {
     syncScrollFade();
     closeFlyoutNow();
+    activePill.syncOnScroll();
     setScrolling(true);
     if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(() => {
       scrollTimerRef.current = null;
       setScrolling(false);
     }, 750);
-  }, [syncScrollFade, closeFlyoutNow]);
+  }, [syncScrollFade, closeFlyoutNow, activePill]);
 
   useEffect(() => {
     syncScrollFade();
@@ -910,10 +872,13 @@ export function AppSidebar({
     return (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) || studio.id === specialty?.id;
   };
 
-  const workspacePrimaryStudios = (['game', 'ads', 'motion', 'design'] as const)
+  const workspacePrimaryStudios = (['ads', 'motion', 'design', 'game'] as const)
     .filter(id => (gamesEnabled || id !== 'game') && (openAdsEnabled || id !== 'ads') && (designEnabled || id !== 'design'))
     .map(id => creativeStudios.find(studio => studio.id === id))
     .filter((studio): studio is CreativeStudio => Boolean(studio));
+
+  const sidebarStudioLabel = (studio: CreativeStudio) =>
+    t(SIDEBAR_STUDIO_LABELS[studio.id] ?? studio.title, undefined, 'sidebar');
 
   const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen && !designActive && !motionActive && specialty?.id !== 'game' && specialty?.id !== 'ads' && !scenarioActive;
   const isExploreActive = currentPage === 'explore' && !settings && !assetsOpen;
@@ -957,23 +922,26 @@ export function AppSidebar({
   }, []);
   const handleTasksPointerEnter = useCallback(() => scheduleCloseFlyout(70), [scheduleCloseFlyout]);
 
-  const modalityIcons: Record<Modality, string> = {
-    image: 'image-line',
-    video: 'film-line',
-    audio: 'voiceprint-line',
-  };
+  const modalityIcons = SIDEBAR_MODALITY_ICONS;
 
   const routeCtx = useV2RouteContext({ page: mapCreativePageToV2Page(trackingPage) });
   const navView = useNavigationViews(routeCtx, 'workspace_rail', visible);
   // Reserve distinct impression positions after the existing studios, even when the drawer list is folded.
   const threeDPosition = orderedStudios.length + 1;
-  const shortDramaPosition = workspaceOnly ? workspacePrimaryStudios.length + 1 : threeDPosition + (threeDStudio ? 1 : 0);
+  const workspaceStudioEntries = buildWorkspaceStudioEntries(workspacePrimaryStudios, Boolean(onOpenShortDrama));
+  const shortDramaWorkspacePosition = workspaceStudioEntries.findIndex(entry => entry.kind === 'short-drama') + 1;
+  const shortDramaPosition = workspaceOnly
+    ? (shortDramaWorkspacePosition || workspacePrimaryStudios.length + 1)
+    : threeDPosition + (threeDStudio ? 1 : 0);
   const shortDramaEntry = onOpenShortDrama && (
     <Button
+      key="short-drama"
       variant="plain"
       type="button"
       className="om-app-sidebar-item"
       ref={navView('nav_studio', shortDramaPosition, 'short_drama')}
+      data-studio="short-drama"
+      data-badge={workspaceOnly ? 'NEW' : undefined}
       data-active={shortDramaActive || undefined}
       aria-current={shortDramaActive ? 'page' : undefined}
       onPointerEnter={() => scheduleCloseFlyout(70)}
@@ -985,7 +953,7 @@ export function AppSidebar({
       }}
     >
       <SidebarHoverIcon name="drama-slate-line" filled={shortDramaActive} />
-      <span className="om-app-sidebar-item-label">{t('Short Drama Studio')}</span>
+      <span className="om-app-sidebar-item-label">{t('Film & Drama', undefined, 'sidebar')}</span>
     </Button>
   );
 
@@ -1082,7 +1050,7 @@ export function AppSidebar({
                     <span className="om-studio-heading-icon" data-tone={studioIconTone(studio)} aria-hidden="true">
                       <RemixIcon name={studio.icon} size={16} />
                     </span>
-                    <span className="om-sidebar-studio-name">{t(studio.title)}</span>
+                    <span className="om-sidebar-studio-name">{sidebarStudioLabel(studio)}</span>
                     {badge && (
                       <span className="om-badge om-app-sidebar-badge" data-nav-badge={badge} lang="en">
                         {badge}
@@ -1208,6 +1176,7 @@ export function AppSidebar({
       aria-label={t('Application navigation')}
       onPointerLeave={() => scheduleCloseFlyout()}
     >
+      <div ref={activePill.pillRef} className="om-app-sidebar-active-pill" aria-hidden="true" />
       <div className={workspaceOnly ? "om-app-sidebar-head om-app-sidebar-head-workspace" : "om-app-sidebar-head"} onPointerEnter={() => scheduleCloseFlyout(70)}>
         <Button variant="plain" type="button" className="om-app-brand" ref={navView('brand_logo')} onClick={onBrandClick} aria-label={`OpenDesign · ${t('Create', undefined, 'sidebar')}`}>
           <BrandLogo variant="editor" compact={!workspaceOnly} />
@@ -1392,7 +1361,9 @@ export function AppSidebar({
           {workspaceOnly && (
             <div className="om-app-sidebar-section" role="group" aria-label={t('Studios')}>
               <h2 className="om-app-sidebar-section-title">{t('Studios')}</h2>
-              {workspacePrimaryStudios.map((studio, index) => {
+              {workspaceStudioEntries.map((entry, index) => {
+                if (entry.kind === 'short-drama') return shortDramaEntry;
+                const { studio } = entry;
                 const active = isWorkspaceStudioActive(studio);
                 return (
                   <Button
@@ -1401,22 +1372,20 @@ export function AppSidebar({
                     type="button"
                     className="om-app-sidebar-item"
                     data-studio={studio.id}
-                    data-badge={primaryStudioBadge(studio)}
                     {...studioItemProps(studio, index + 1, active)}
                   >
                     <SidebarHoverIcon name={WORKSPACE_STUDIO_ICONS[studio.id] ?? studio.icon} filled={active} />
-                    <span className="om-app-sidebar-item-label">{t(studio.title)}</span>
+                    <span className="om-app-sidebar-item-label">{sidebarStudioLabel(studio)}</span>
                   </Button>
                 );
               })}
-              {shortDramaEntry}
             </div>
           )}
 
           {workspaceOnly && (
-            <div className="om-app-sidebar-section" role="group" aria-label={t('Asset generation')}>
-              <h2 className="om-app-sidebar-section-title">{t('Asset generation')}</h2>
-              {(['image', 'video', 'audio'] as const).map((kind, index) => {
+            <div className="om-app-sidebar-section" role="group" aria-label={t('Generate', undefined, 'sidebar')}>
+              <h2 className="om-app-sidebar-section-title">{t('Generate', undefined, 'sidebar')}</h2>
+              {WORKSPACE_SIDEBAR_MEDIA_ORDER.map((kind, index) => {
                 const active = isModalityActive(kind);
                 const product = kind === 'audio' ? undefined : EXTERNAL_PRODUCT_LINKS.find(link => link.id === (kind === 'image' ? 'nano3' : 'happywan'));
                 return (
@@ -1588,7 +1557,7 @@ export function AppSidebar({
                         <span className="om-app-sidebar-item-icon" aria-hidden="true">
                           <RemixIcon name={studio.icon} size={15} />
                         </span>
-                        <span className="om-app-sidebar-item-label">{t(studio.title)}</span>
+                        <span className="om-app-sidebar-item-label">{sidebarStudioLabel(studio)}</span>
                         {badge && (
                           <span className="om-badge om-app-sidebar-badge" data-nav-badge={badge} lang="en">
                             {badge}

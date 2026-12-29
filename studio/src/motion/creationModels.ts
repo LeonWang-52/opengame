@@ -1,7 +1,6 @@
-import { NB3_LITE_MODEL } from '../../../shared/signup-grant';
-import { defaultSignupGrantImageModel, signupGrantImageModel, type SignupGrantOffer, type SignupGrantUsage } from '../../../shared/signup-grant';
+import { activeSignupGrant, defaultSignupGrantImageModel, signupGrantImageModel, signupGrantSupportsImage, type SignupGrantOffer, type SignupGrantUsage } from '../../../shared/signup-grant';
 import { capabilitySupportsModel, findCapability, type CapabilityDefinition } from '../../../shared/capability-registry';
-import { isModelRunnableOnProvider, modelReferenceLimit, type Modality, type Model, type ProviderState } from '../../../shared/gateway';
+import { requiresImageSignupGrant, isModelRunnableOnProvider, modelReferenceLimit, type Modality, type Model, type ProviderState } from '../../../shared/gateway';
 import { imageFeatures } from '../../../shared/image-features';
 import { videoFeatures } from '../../../shared/video-features';
 import { isFeatureScene, sceneFeature, sceneVideoFeature, supportsScene, type StudioDestination, type StudioScene } from './creativeStudios';
@@ -26,15 +25,9 @@ export function selectModelForHub(
       .filter(item => item.available && item.mediaEntitlement !== 'not-included')
       .map(item => item.id),
   );
-  const freeHosted = hubId === 'nano-banana-3' && (
-    !providers.length || providers.some(provider => provider.id === 'opendesign'
-      && provider.credentialSource === 'environment' && (provider.plan === 'free' || provider.plan === 'go'
-        || (provider.mediaEntitlement === 'unknown' && (!provider.signupGrantState || provider.signupGrantState === 'unknown'))))
-  );
   const matches = models.filter(model =>
     (!scene || supportsScene(model, scene))
-    && matchesModelHubText(hubId, [model.id, model.modelId, model.label])
-    && (!freeHosted || model.modelId === NB3_LITE_MODEL),
+    && matchesModelHubText(hubId, [model.id, model.modelId, model.label]),
   );
   if (!matches.length) return undefined;
   return [...matches].sort((a, b) =>
@@ -129,9 +122,16 @@ export function creationModels(
   // Keep the chosen hub model visible when attached references exceed its limits; the composer
   // validates the references rather than switching a restored draft to another model.
   const compatible = fitting.length && templateModelId !== 'hub:nano-banana-3' ? fitting : listed;
-  const grant = scene?.id === 'text-to-image' ? signupGrant : undefined;
+  const grant = scene?.id === 'text-to-image' ? activeSignupGrant(signupGrant) : undefined;
+  const hosted = providers.find(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment'
+    && provider.mediaEntitlement !== undefined);
+  // Older status responses have no scoped model list. Only then may the active
+  // account grant supplement a live catalog with no ordinary access.
+  const legacyGrant = hosted && !hosted.entitledModelIds && !hosted.signupGrantOnlyModelIds
+    && hosted.signupGrantState === undefined && hosted.mediaEntitlement === 'not-included';
   const liveGrantModels = compatible.filter(model => model.provider === 'opendesign' && model.source === 'live'
-    && signupGrantImageModel(grant, model.modelId));
+    && signupGrantImageModel(grant, model.modelId)
+    && (isModelRunnableOnProvider(model, providers) || (legacyGrant && !model.imageAccess)));
   const usesLiveOpenDesignCatalog = Boolean(grant) || gateway?.mode === 'opendesign';
   const available = compatible.filter(model => {
     if (liveGrantModels.includes(model)) return true;
@@ -164,13 +164,21 @@ export function creationModels(
     )
     : undefined;
   const nb3Hub = templateModelId === 'hub:nano-banana-3';
-  const nb3Provider = providers.find(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment');
-  const nb3Strict = nb3Hub && (!nb3Provider || nb3Provider.mediaEntitlement !== 'included' || nb3Provider.plan === 'free');
+
   const grantDefault = defaultSignupGrantImageModel(grant ?? guestGrant);
   const grantPreferred = grantDefault && (guestGrant ? compatible : liveGrantModels).find(model =>
     model.provider === 'opendesign' && (model.modelId === grantDefault.modelId || model.modelId === grantDefault.publicModelId));
   const allowScenePlaceholders = Boolean(previewLocalSetup && !providerReady(providers, 'opendesign') && !providerReady(providers, 'account'));
-  const automatic = nb3Strict ? templateMatch(available) ?? templateMatch(compatible)
+  // Only ordinary included workspaces retain the composer's explicit fallback
+  // notice. A scoped grant or unknown access must stay in the requested family.
+  const grantHub = nb3Hub && grant?.models.some(rule => rule.requestKind === 'image_generations'
+    && matchesModelHubText('nano-banana-3', [rule.modelId, rule.publicModelId]));
+  const grantChoices = nb3Hub ? available.filter(model => liveGrantModels.includes(model)
+    || (model.provider === 'opendesign' && hosted && requiresImageSignupGrant(model, hosted))) : [];
+  const hubGrantModel = nb3Hub && grantPreferred && matchesModelHubText('nano-banana-3', [grantPreferred.modelId])
+    ? grantPreferred : nb3Hub ? templateMatch(grantChoices) : undefined;
+  const strictHub = nb3Hub && (hosted?.mediaEntitlement !== 'included' || grantHub || hubGrantModel);
+  const automatic = strictHub ? hubGrantModel ?? (grantHub ? undefined : templateMatch(available) ?? templateMatch(compatible))
     : templateMatch(available) ?? grantPreferred ?? recommended(available)
       ?? available.find(model => model.id === gateway?.status.routes[modality]) ?? available[0]
       ?? templateMatch(accountPreviews, true) ?? recommended(accountPreviews) ?? accountPreviews[0]
@@ -178,7 +186,12 @@ export function creationModels(
   const preferred = pinned ?? (modelId && !featureScene ? undefined : automatic);
   const selected = available.find(model => model.id === preferred?.id);
   const choices = scene ? compatible : available;
-  return { available, selected, choices, compatible, preferred, automatic, accountPrompt };
+  // Funding is a model property even if attaching a reference filtered out its text-only offer.
+  const image = preferred?.provider === 'opendesign' && preferred.source === 'live' && preferred.modality === 'image' ? preferred : undefined;
+  const grantOnly = Boolean(image && (image.imageAccess === 'grant' || (hosted && requiresImageSignupGrant(image, hosted))));
+  const rule = image && signupGrantImageModel(grant, image.modelId);
+  const grantLimit = rule?.imageToImage ? (signupGrantSupportsImage(rule, 1) ? 1 : 0) : grantOnly ? 0 : Infinity;
+  return { available, selected, choices, compatible, preferred, automatic, accountPrompt, grantOnly, grantLimit };
 }
 
 /**
@@ -197,7 +210,7 @@ export function attachableReferenceLimit(
   const featureMax = feature ? imageFeatures[feature].maxReferences : undefined;
   const capMax = scene?.id === 'text-to-video' ? undefined : activeCap?.input.maxReferences;
   const ceiling = Math.min(
-    featureMax ?? Infinity,
+    resolved.grantLimit, featureMax ?? Infinity,
     capMax ?? Infinity,
   );
   if (isFeatureScene(scene)) {

@@ -37,6 +37,8 @@ export interface MonetizationGateRequest {
   hubId?: string;
   skillId?: string;
   subGate?: string;
+  /** Optional explicit 5-segment `od_placement_id` preserved through checkout attribution links. */
+  placementId?: string;
   /** Optional contextual detail from a failed generation or publish call (never raw stack traces). */
   reason?: MonetizationGateReason;
   /** Uses media-job recovery actions for balance and plan quota errors. */
@@ -57,7 +59,7 @@ export interface MonetizationGateRequest {
 
 export type MonetizationGateContext = Pick<
   MonetizationGateRequest,
-  'pageName' | 'studioId' | 'modality' | 'entryId' | 'hookId' | 'gameId' | 'templateId' | 'hubId' | 'skillId' | 'subGate' | 'activeCount' | 'limitCount' | 'onRecovered'
+  'pageName' | 'studioId' | 'modality' | 'entryId' | 'hookId' | 'gameId' | 'templateId' | 'hubId' | 'skillId' | 'subGate' | 'placementId' | 'activeCount' | 'limitCount' | 'onRecovered'
 > & {
   /** Route provider ID (e.g. `account`, `opendesign`, `fal`). Non-OpenDesign BYOK providers never open an OpenDesign paywall. */
   provider?: string | null;
@@ -176,6 +178,7 @@ export function detectMonetizationGateFromError(
     ...(context.hubId !== undefined ? { hubId: context.hubId } : {}),
     ...(context.skillId !== undefined ? { skillId: context.skillId } : {}),
     ...(context.subGate !== undefined ? { subGate: context.subGate } : {}),
+    ...(context.placementId !== undefined ? { placementId: context.placementId } : {}),
     ...(context.activeCount !== undefined ? { activeCount: context.activeCount } : {}),
     ...(context.limitCount !== undefined ? { limitCount: context.limitCount } : {}),
     ...(context.onRecovered !== undefined ? { onRecovered: context.onRecovered } : {}),
@@ -281,6 +284,7 @@ export function readPreviewGateFromSearch(search: string): MonetizationGateReque
 export function gateTemplateContextExtras(
   activeTpl: { gameId?: string; templateId?: string; hubId?: string; skillId?: string } | null | undefined,
   subGate?: string,
+  placementId?: string,
 ) {
   return {
     ...(activeTpl?.gameId ? { gameId: activeTpl.gameId } : {}),
@@ -288,6 +292,7 @@ export function gateTemplateContextExtras(
     ...(activeTpl?.hubId ? { hubId: activeTpl.hubId } : {}),
     ...(activeTpl?.skillId ? { skillId: activeTpl.skillId } : {}),
     ...(subGate ? { subGate } : {}),
+    ...(placementId ? { placementId } : {}),
   };
 }
 

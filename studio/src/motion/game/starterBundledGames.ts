@@ -1,8 +1,11 @@
 import type { GameCard } from '../../../../shared/game-contract';
 import apexDriftMeta from '../../../../templates/games/apex-drift-3d/game.json';
 import archeroBowMeta from '../../../../templates/games/archero-bow-legend/game.json';
+import classicHitBrickMeta from '../../../../templates/games/classic-hit-brick/game.json';
 import goldMinerMeta from '../../../../templates/games/gold-miner/game.json';
+import kittyFishingBayMeta from '../../../../templates/games/kitty-fishing-bay/game.json';
 import ninjaParkourMeta from '../../../../templates/games/ninja-parkour-run/game.json';
+import rogueHordeVanguardMeta from '../../../../templates/games/rogue-horde-vanguard/game.json';
 import watermelonMergeMeta from '../../../../templates/games/watermelon-merge-3d/game.json';
 import { genreCovers } from './gameCatalogRuntime';
 
@@ -26,14 +29,24 @@ const starterGamesById = new Map<string, GameCard>([
   ['ninja-parkour-run', toStarterCard('ninja-parkour-run', ninjaParkourMeta as BundledMeta)],
 ]);
 
+const goldMinerCard = toStarterCard('gold-miner', goldMinerMeta as BundledMeta);
+
+const allBundledStarterGamesById = new Map<string, GameCard>([
+  ...starterGamesById,
+  ['gold-miner', goldMinerCard],
+  ['rogue-horde-vanguard', toStarterCard('rogue-horde-vanguard', rogueHordeVanguardMeta as BundledMeta)],
+  ['classic-hit-brick', toStarterCard('classic-hit-brick', classicHitBrickMeta as BundledMeta)],
+  ['kitty-fishing-bay', toStarterCard('kitty-fishing-bay', kittyFishingBayMeta as BundledMeta)],
+]);
+
 export const starterBundledGames: readonly GameCard[] = [...starterGamesById.values()];
 
 export const initialLocalFeedTemplates: readonly GameCard[] = [
   ...starterBundledGames,
-  toStarterCard('gold-miner', goldMinerMeta as BundledMeta),
+  goldMinerCard,
 ];
 
 export function findStarterBundledGame(id: string): GameCard | undefined {
-  const game = starterGamesById.get(id);
+  const game = allBundledStarterGamesById.get(id);
   return game && !game.multiplayer ? game : undefined;
 }

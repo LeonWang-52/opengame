@@ -9,7 +9,7 @@ import * as tracking from './exploreTracking';
 import { StudioCommunityShowcase } from './StudioCommunityShowcase';
 import { guestMediaCatalog } from './guestMediaCatalog';
 
-let account: { state: string; authMode: string; plan?: string; appUserId?: string; activeWorkspace?: { externalWorkspaceId: string } };
+let account: { signupGrantUsage?: import('../../../shared/signup-grant').SignupGrantUsage; state: string; authMode: string; plan?: string; appUserId?: string; activeWorkspace?: { externalWorkspaceId: string } };
 vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account, error: false, refresh: vi.fn() }) }));
 
 let host: HTMLDivElement;
@@ -234,4 +234,34 @@ it.each([
   } finally {
     window.history.replaceState(state, '', original);
   }
+});
+
+it('shows current signup credit for the live flagship on any plan and hides it on a stale catalog', async () => {
+  const modelId = 'nano-banana-3';
+  const id = 'opendesign:' + modelId;
+  account = {
+    state: 'signed-in', authMode: 'oidc', plan: 'go',
+    signupGrantUsage: {
+      enabled: true, status: 'active', balanceUsd: '0.09', expiresAt: '2027-01-01T00:00:00Z',
+      defaultImageModelId: modelId, models: [{ publicModelId: modelId, requestKind: 'image_generations' }],
+    },
+  };
+  const show = async (available: boolean) => act(async () => root.render(
+    <I18nProvider initialLocale="en"><StudioCommunityShowcase modality="image" selectedHubId="nano-banana-3"
+      onSelectHub={() => {}} onRemix={() => {}} catalog={{
+        ...guestMediaCatalog,
+        status: { ...guestMediaCatalog.status, providers: [{
+          id: 'opendesign', label: 'OpenDesign', credentialSource: 'environment', available,
+          enabled: true, configured: true, verification: 'verified', reason: '',
+          mediaEntitlement: 'not-included', signupGrantState: 'active', entitledModelIds: [id], signupGrantOnlyModelIds: [id],
+        }] },
+        models: [{ id, modelId, label: 'Nano Banana 3', provider: 'opendesign', imageAccess: 'grant',
+          source: 'live', modality: 'image', mode: 'text-to-image' }],
+      }} /></I18nProvider>,
+  ));
+  await show(true);
+  expect(host.textContent).toContain('Shared signup gift remaining: $0.09');
+  expect(host.textContent).not.toContain('Lite generates 1K');
+  await show(false);
+  expect(host.textContent).not.toContain('Shared signup gift remaining:');
 });

@@ -94,7 +94,8 @@ import { notifyRuntimesChanged, openAgentRuntimesSettings, useAgentRuntimes } fr
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { resolveFableAgentSelection, type FableAgentSelectionMatch } from '../motion/model-hubs/fableCollection';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
-import { loadLastCloudModel, saveLastCloudModel, savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
+import { useInstantStarterPreview } from './useInstantStarterPreview';
+import { loadLastCloudModel, saveLastCloudModel, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { useBackgroundTasksPolling, useOptionalAgentTasks } from './AgentTasksContext';
 import { upsertChatSummary } from './chatSummaryHelpers';
 import { ConversationSidebar } from './ConversationSidebar';
@@ -628,7 +629,6 @@ export function SuperAgentWorkspace({
   onOpenModelSettings,
   onOpenProviderSettings,
   onOpenAccountSettings,
-  onOpenMcp,
   externalGameRemixSeed = null,
   externalSelectionSeed = null,
 }: {
@@ -662,7 +662,7 @@ export function SuperAgentWorkspace({
   onOpenModelSettings?: () => void;
   onOpenProviderSettings?: (provider?: string, entryFrom?: ProviderSetupEntry) => void;
   onOpenAccountSettings?: () => void;
-  onOpenMcp: () => void;
+  onOpenMcp?: () => void;
   externalGameRemixSeed?: { id: number; game: GameCard } | null;
   externalSelectionSeed?: {
     id: number;
@@ -849,10 +849,9 @@ export function SuperAgentWorkspace({
     );
   }, [externalSelectionSeed, agentDir, agents, showToast, t]);
   const preflightCheckedRef = useRef(false);
-  const [permissionMode, setPermissionMode] = useState<SuperAgentPermissionMode>(() => savedPermissionMode());
   const [followUpBehavior] = useFollowUpBehavior();
   const isCloudMode = useCloudDisklessMode();
-  const effectivePermissionMode: SuperAgentPermissionMode = (isCloudMode || selection.runtimeId === PILOT_RUNTIME_ID) ? 'auto' : permissionMode;
+  const effectivePermissionMode: SuperAgentPermissionMode = 'auto';
 
   const [narrow, setNarrow] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -866,31 +865,24 @@ export function SuperAgentWorkspace({
   const viewerChoices = useRef(new Map<string, boolean>());
   const rememberViewerChoice = (open: boolean) => {
     if (!chatId) return;
-    const key = viewerChoiceKey(chatOwner, chatId);
-    viewerChoices.current.set(key, open);
+    const key = viewerChoiceKey(chatOwner, chatId); viewerChoices.current.set(key, open);
     try { writeStorage('session', key, String(open)); } catch { /* The current workspace still remembers the choice. */ }
   };
   const previousHomeVisit = useRef(homeVisit);
+  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>(NEW_VIEWER_TAB_ID);
+  const handleSendRef = useRef<typeof handleSend | null>(null);
+  const instant = useInstantStarterPreview({ locale, t, cloudGuest, homeVisit, requestedMode, chatId, activeChat, handleSendRef, setOpenTabIds, setActiveTabId, newViewerTabId: NEW_VIEWER_TAB_ID, setViewerOpen, setViewerExpanded });
   useEffect(() => {
     if (previousHomeVisit.current === homeVisit) return;
-    previousHomeVisit.current = homeVisit;
-    pendingCreatedChatIdRef.current = null;
-    setDraftSeed(null);
-    setViewerOpen(false);
-    setViewerExpanded(false);
-    handledRequestedGameRef.current = null;
+    previousHomeVisit.current = homeVisit; pendingCreatedChatIdRef.current = null;
+    setDraftSeed(null); setViewerOpen(false); setViewerExpanded(false); handledRequestedGameRef.current = null;
   }, [homeVisit]);
   // Clear a one-shot mode seed once the route owns that mode so later Browser Back to `/agent` resets to CreationHome.
-  useEffect(() => {
-    if (draftSeed?.mode && requestedMode === draftSeed.mode) {
-      setDraftSeed(null);
-    }
-  }, [draftSeed, requestedMode]);
+  useEffect(() => { if (draftSeed?.mode && requestedMode === draftSeed.mode) setDraftSeed(null); }, [draftSeed, requestedMode]);
   const viewerPaneId = useId();
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const [viewerHeight, setViewerHeight] = useState<number | null>(null);
-  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string>(NEW_VIEWER_TAB_ID);
   const [automaticallyOpenedMotionId, setAutomaticallyOpenedMotionId] = useState<string | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
@@ -902,7 +894,7 @@ export function SuperAgentWorkspace({
   const latestSnapshot = useRef<SuperAgentChat | null>(initialCachedChat);
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
   const staleActiveChat = Boolean(active && activeChat && activeChat.id !== pendingCreatedChatIdRef.current && (chatId ? activeChat.id !== chatId : true));
-  const effectiveActiveChat = staleActiveChat ? null : activeChat;
+  const effectiveActiveChat = staleActiveChat ? null : (activeChat ?? (!chatId ? instant.instantPreview?.chat ?? null : null));
   const effectiveLoadingChat = loadingChat || Boolean(active && chatId && !cloudGuest && !effectiveActiveChat && !loadFailed);
   const effectiveViewerOpen = staleActiveChat ? false : viewerOpen;
   const localPreviewArtifactIds = useMemo(
@@ -1362,7 +1354,6 @@ export function SuperAgentWorkspace({
     } else {
       setConversations(prev => upsertChatSummary(prev, next));
     }
-    setPermissionMode(next.permissionMode);
 
     if (isInitialLoad && next.messages.length > 0) {
       setSelection({
@@ -1764,7 +1755,7 @@ export function SuperAgentWorkspace({
       ...(runtimeId ? { runtimeId } : {}),
       engine,
       model: createModel,
-      permissionMode: (isCloudMode || runtimeId === PILOT_RUNTIME_ID) ? 'auto' : permissionMode,
+      permissionMode: effectivePermissionMode,
       ...(init?.intent ? { intent: init.intent } : {}),
       ...(init?.title ? { title: init.title } : {}),
       ...(init?.initialArtifact ? { initialArtifact: init.initialArtifact } : {}),
@@ -1783,7 +1774,7 @@ export function SuperAgentWorkspace({
     markMaterializedInPlace(conversation.id);
     onChatIdChange(conversation.id, true);
     return conversation;
-  }, [selection.runtimeId, selection.engine, turnModel, permissionMode, isCloudMode, applyChatSnapshot, onChatIdChange, upsertGlobalConversation, setConversations]);
+  }, [selection.runtimeId, selection.engine, turnModel, effectivePermissionMode, applyChatSnapshot, onChatIdChange, upsertGlobalConversation, setConversations]);
 
   const applyPendingHandoff = useCallback(() => {
     if (!active) return;
@@ -1910,7 +1901,6 @@ export function SuperAgentWorkspace({
     setBlankResetSeq(seq => seq + 1);
     resetViewerState((activeChat?.artifacts ?? []).filter(item => item.kind === 'game-project').map(item => item.id));
     setActiveChat(null);
-    setPermissionMode(savedPermissionMode());
     // A new cloud conversation starts on the user's last pick, not the model of the conversation just viewed.
     const pilot = selection.runtimeId === PILOT_RUNTIME_ID ? availableRuntimes.find(item => item.id === PILOT_RUNTIME_ID) : undefined;
     const cloudModel = pilot ? preferredCloudModel(pilot, selection.engine, lastCloudModel) : undefined;
@@ -1976,22 +1966,6 @@ export function SuperAgentWorkspace({
       showToast(t('Conversation deleted'), 'info', 'feedback');
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not delete conversation'));
-    }
-  };
-
-  const handleChangePermissionMode = async (nextMode: SuperAgentPermissionMode) => {
-    setPermissionMode(nextMode);
-    savePermissionMode(nextMode);
-    if (!activeChat) return;
-    const targetId = activeChat.id;
-    try {
-      const updated = await updateSuperAgentChat(targetId, { permissionMode: nextMode });
-      if (routedChatIdRef.current === targetId && !isStaleSuperAgentSnapshot(latestSnapshot.current, updated.conversation)) {
-        latestSnapshot.current = updated.conversation;
-        setActiveChat(updated.conversation);
-      }
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : t('Could not update approval mode'));
     }
   };
 
@@ -2202,6 +2176,7 @@ export function SuperAgentWorkspace({
       endSending();
     }
   };
+  handleSendRef.current = handleSend;
 
   const handleStop = async () => {
     if (!activeChat) return;
@@ -2240,9 +2215,6 @@ export function SuperAgentWorkspace({
     beginSending();
     try {
       const result = await approveSuperAgentAction(activeChat.id, approvalId, accepted, alwaysAllow);
-      if (accepted && alwaysAllow) {
-        setPermissionMode('auto');
-      }
       applyChatSnapshot(result.conversation, false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Approval failed'));
@@ -4023,7 +3995,7 @@ export function SuperAgentWorkspace({
   );
 
   // Stacked previews sit below the conversation. Keep account controls on the top row.
-  const actionsInViewer = viewerOpen && (viewerExpanded || !narrow);
+  const actionsInViewer = viewerOpen && (viewerExpanded || !narrow || playingGameId != null);
   return (
     <SessionActionsInViewer.Provider value={actionsInViewer}>
     <div
@@ -4108,7 +4080,7 @@ export function SuperAgentWorkspace({
             followUpBehavior={followUpBehavior}
             onBack={onBack}
             onChangeRequestedMode={onChangeRequestedMode && ((mode, designModule) => {
-              setDraftSeed(null);
+              instant.clearInstantPreview(); setDraftSeed(null);
               if (designModule !== undefined) onChangeRequestedMode(mode, designModule);
               else onChangeRequestedMode(mode);
             })}
@@ -4133,8 +4105,8 @@ export function SuperAgentWorkspace({
             }}
             onRenameChat={title => (activeChat ? handleRename(activeChat.id, title) : undefined)}
             onChangeSelection={handleChangeSelection}
-            onChangePermissionMode={mode => void handleChangePermissionMode(mode)}
             onSend={handleSend}
+            {...instant.streamProps}
             onUpdateQueued={handleUpdateQueued}
             onDeleteQueued={queueId => void handleDeleteQueued(queueId)}
             onSendQueuedNow={queueId => void handleSendQueuedNow(queueId)}
@@ -4167,7 +4139,6 @@ export function SuperAgentWorkspace({
             onOpenGameStudio={onOpenGameStudio ? () => onOpenGameStudio() : undefined}
             onOpenModelHub={onOpenModelHub}
             homeTemplates={homeTemplates && <SectionErrorBoundary>{homeTemplates}</SectionErrorBoundary>}
-            onOpenMcp={onOpenMcp}
             onError={message => showToast(message)}
           />
         </div>

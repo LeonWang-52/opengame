@@ -1,7 +1,10 @@
 import { Button } from 'open-design-ui/button';
 import { gameGenres, type GameGenre } from '../../../shared/game-contract';
+import { sanitizeSnakeEnum } from '../../../tracking/v2/contract';
 import { useI18n } from '../i18n/I18n';
 import { genreLabels } from '../motion/game/gameCatalogRuntime';
+import { trackV2ElementClicked } from '../motion/trackingV2';
+import { useV2RouteContext } from '../router/V2RouteContext';
 
 /**
  * Minimal architectural line-and-accent glyphs for Game Studio.
@@ -95,6 +98,7 @@ export function GameGenreDeck({
   showSweep?: boolean;
 }) {
   const { t } = useI18n();
+  const routeCtx = useV2RouteContext();
 
   return (
     <div
@@ -103,7 +107,7 @@ export function GameGenreDeck({
       role="group"
       aria-label={t('Genre')}
     >
-      {gameGenres.map(id => {
+      {gameGenres.map((id, index) => {
         const selected = selectedGenre === id;
         const label = t(genreLabels[id]);
         return (
@@ -116,7 +120,22 @@ export function GameGenreDeck({
             title={label}
             aria-pressed={selected}
             data-active={selected || undefined}
-            onClick={() => onSelectGenre(id)}
+            onClick={() => {
+              if (!routeCtx.suppressed) {
+                trackV2ElementClicked(
+                  {
+                    page: routeCtx.page,
+                    ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
+                    area: 'game_studio',
+                    element: selected ? 'game_genre_clear' : 'game_genre_select',
+                    option_value: sanitizeSnakeEnum(id) ?? 'other',
+                    position: index + 1,
+                  },
+                  { studio: 'game', workType: 'game' },
+                );
+              }
+              onSelectGenre(id);
+            }}
           >
             <span className="om-sa-game-genre-art" aria-hidden="true">
               <GameGenreArtwork genre={id} />

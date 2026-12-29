@@ -581,3 +581,45 @@ it('asks the browser to pan when only the visual viewport shrinks and the dialog
   expect(reveal).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(field);
 });
+
+it('preserves GUEST_STUDIO_AUTOSUBMIT_KEY and runs onAuthSuccess once for explicit studio_generate sign-in', async () => {
+  const onCompleted = vi.fn();
+  const onAuthSuccess = vi.fn();
+  armGuestStudioAutoSubmit('image/fixture', 'opendesign:gpt-image-2.6-flare');
+  await render({ hookId: 'studio_generate', onCompleted, onAuthSuccess });
+  expect(hasPendingGuestStudioAutoSubmit('image/fixture', Date.now(), 'opendesign:gpt-image-2.6-flare')).toBe(true);
+  await fill('email', 'fixture@example.test');
+  await submit();
+  await fill('password', 'fixture-password');
+  await submit();
+  expect(confirmed).toHaveBeenCalledTimes(1);
+  expect(onAuthSuccess).toHaveBeenCalledTimes(1);
+  expect(onCompleted).toHaveBeenCalledTimes(1);
+  expect(hasPendingGuestStudioAutoSubmit('image/fixture', Date.now(), 'opendesign:gpt-image-2.6-flare')).toBe(true);
+});
+
+it('preserves remix_game autoResume on hosted redirect fallback and invokes onAuthSuccess on in-place sign-in', async () => {
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+  const onAuthSuccess = vi.fn();
+  try {
+    await render({
+      hookId: 'template_use',
+      pendingRedirectDraft: { action: 'remix_game', gameId: 'game-remix-1' },
+      onAuthSuccess,
+      returnTo: '/studios/game',
+    });
+    await act(async () => {
+      [...host.querySelectorAll('button')].find(button => button.textContent?.includes('GitHub'))!.click();
+    });
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(readAuthPendingDraft()).toMatchObject({
+      action: 'remix_game',
+      gameId: 'game-remix-1',
+      returnTo: '/studios/game',
+      autoResume: true,
+    });
+    expect(onAuthSuccess).not.toHaveBeenCalled();
+  } finally {
+    assign.mockRestore();
+  }
+});

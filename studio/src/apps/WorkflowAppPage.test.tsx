@@ -264,7 +264,7 @@ describe('WorkflowAppPage (Feed Drama Ad Workbench)', () => {
     expect(stage()).toBeNull();
   });
 
-  it('reuses CreationModelPicker from live catalog and submits chosen imageModel & videoModel', async () => {
+  it('submits an ordinary catalog image and video when the preferred image requires signup funding', async () => {
     const postedBodies: Array<Record<string, unknown>> = [];
     const createdRun = makeSampleRun();
     const appsRoot = workflowAppsApiPath();
@@ -309,7 +309,10 @@ describe('WorkflowAppPage (Feed Drama Ad Workbench)', () => {
                 verification: 'verified',
                 reason: 'Ready',
                 plan: 'pro',
-                mediaEntitlement: 'included',
+                mediaEntitlement: 'not-included',
+                signupGrantState: 'active',
+                entitledModelIds: ['opendesign:seedream-5.0-flash', 'opendesign:ordinary', 'opendesign:magi-2'],
+                signupGrantOnlyModelIds: ['opendesign:seedream-5.0-flash'],
               },
             ],
             agents: [],
@@ -326,6 +329,15 @@ describe('WorkflowAppPage (Feed Drama Ad Workbench)', () => {
                 provider: 'opendesign',
                 modelId: 'seedream-5.0-flash',
                 label: 'Seedream 5.0 Flash',
+                modality: 'image',
+                source: 'live',
+                mode: 'text-to-image',
+              },
+              {
+                id: 'opendesign:ordinary',
+                provider: 'opendesign',
+                modelId: 'ordinary',
+                label: 'Ordinary Image',
                 modality: 'image',
                 source: 'live',
                 mode: 'text-to-image',
@@ -362,7 +374,7 @@ describe('WorkflowAppPage (Feed Drama Ad Workbench)', () => {
     });
 
     expect(container.textContent).toContain('Turnaround image model');
-    expect(container.textContent).toContain('Seedream 5.0 Flash');
+    expect(container.textContent).toContain('Ordinary Image');
     expect(container.textContent).toContain('Magi 2');
 
     const editor = container.querySelector<HTMLTextAreaElement>('section[aria-label="Script Intake"] textarea')!;
@@ -372,7 +384,7 @@ describe('WorkflowAppPage (Feed Drama Ad Workbench)', () => {
     await act(async () => submitButton.click());
 
     expect(postedBodies).toHaveLength(1);
-    expect(postedBodies[0].imageModel).toBe('seedream-5.0-flash');
+    expect(postedBodies[0].imageModel).toBe('ordinary');
     expect(postedBodies[0].videoModel).toBe('magi-2');
   });
 

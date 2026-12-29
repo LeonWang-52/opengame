@@ -513,7 +513,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "游戏角色原生 8K 直出，真实拆层、Alpha透明底",
     "{count} games": "{count} 个游戏",
     "Hide instruction": "收起指令内容",
-    "Drama Ad Studio": "剧情广告工坊"
+    "Drama Ad Studio": "剧情广告工坊",
+    "Marketing & Ads (sidebar)": "营销广告",
+    "Film & Drama (sidebar)": "影视漫剧",
+    "Motion Studio (sidebar)": "视频工作室",
+    "Design Studio (sidebar)": "设计工作室",
+    "Game Studio (sidebar)": "游戏工作室",
+    "Generate (sidebar)": "快速生成"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -1029,7 +1035,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "ゲームキャラをネイティブ8K直出し、リアルなレイヤー分割と透過Alpha背景",
     "{count} games": "{count} 本のゲーム",
     "Hide instruction": "手順を隠す",
-    "Drama Ad Studio": "ドラマ広告スタジオ"
+    "Drama Ad Studio": "ドラマ広告スタジオ",
+    "Marketing & Ads (sidebar)": "マーケティング・広告",
+    "Film & Drama (sidebar)": "映像・ショートドラマ",
+    "Generate (sidebar)": "クイック生成",
+    "Motion Studio (sidebar)": "モーションスタジオ",
+    "Design Studio (sidebar)": "デザインスタジオ",
+    "Game Studio (sidebar)": "ゲームスタジオ"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1545,7 +1557,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "게임 캐릭터 네이티브 8K 출력, 실제 레이어 분리·깔끔한 Alpha 투명 배경",
     "{count} games": "게임 {count}개",
     "Hide instruction": "지침 숨기기",
-    "Drama Ad Studio": "드라마 광고 스튜디오"
+    "Drama Ad Studio": "드라마 광고 스튜디오",
+    "Marketing & Ads (sidebar)": "마케팅 · 광고",
+    "Film & Drama (sidebar)": "영상 · 숏드라마",
+    "Generate (sidebar)": "빠른 생성",
+    "Motion Studio (sidebar)": "모션 스튜디오",
+    "Design Studio (sidebar)": "디자인 스튜디오",
+    "Game Studio (sidebar)": "게임 스튜디오"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -2061,7 +2079,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Native 8K-Spielcharaktere mit echter Ebenentrennung & sauberem Alpha-Hintergrund",
     "{count} games": "{count} Spiele",
     "Hide instruction": "Anweisung ausblenden",
-    "Drama Ad Studio": "Drama-Ad-Studio"
+    "Drama Ad Studio": "Drama-Ad-Studio",
+    "Marketing & Ads (sidebar)": "Marketing & Werbung",
+    "Film & Drama (sidebar)": "Film & Serie",
+    "Generate (sidebar)": "Erstellen",
+    "Motion Studio (sidebar)": "Motion-Studio",
+    "Design Studio (sidebar)": "Designstudio",
+    "Game Studio (sidebar)": "Game-Studio"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2577,7 +2601,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Personnages de jeu en 8K natif, calques réels séparés et fond Alpha propre",
     "{count} games": "{count} jeux",
     "Hide instruction": "Masquer l’instruction",
-    "Drama Ad Studio": "Studio Pub Drama"
+    "Drama Ad Studio": "Studio Pub Drama",
+    "Marketing & Ads (sidebar)": "Marketing & Pub",
+    "Film & Drama (sidebar)": "Film & Fiction",
+    "Generate (sidebar)": "Générer",
+    "Motion Studio (sidebar)": "Studio motion",
+    "Design Studio (sidebar)": "Studio design",
+    "Game Studio (sidebar)": "Studio de jeu"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -3093,7 +3123,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Игровые персонажи в нативном 8K, разделение на слои и чистый Alpha-фон",
     "{count} games": "Игр: {count}",
     "Hide instruction": "Скрыть инструкцию",
-    "Drama Ad Studio": "Студия сюжетной рекламы"
+    "Drama Ad Studio": "Студия сюжетной рекламы",
+    "Marketing & Ads (sidebar)": "Маркетинг и реклама",
+    "Film & Drama (sidebar)": "Кино и драма",
+    "Generate (sidebar)": "Генерация",
+    "Motion Studio (sidebar)": "Студия анимации",
+    "Design Studio (sidebar)": "Студия дизайна",
+    "Game Studio (sidebar)": "Игровая студия"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3609,7 +3645,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Personajes de juego en 8K nativo, capas reales y fondo Alpha limpio",
     "{count} games": "{count} juegos",
     "Hide instruction": "Ocultar instrucción",
-    "Drama Ad Studio": "Estudio de anuncios"
+    "Drama Ad Studio": "Estudio de anuncios",
+    "Marketing & Ads (sidebar)": "Marketing y anuncios",
+    "Film & Drama (sidebar)": "Cine y drama",
+    "Generate (sidebar)": "Generar",
+    "Motion Studio (sidebar)": "Estudio de animación",
+    "Design Studio (sidebar)": "Estudio de diseño",
+    "Game Studio (sidebar)": "Estudio de juegos"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -4125,7 +4167,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Personagens de jogo em 8K nativo, camadas reais e fundo Alpha limpo",
     "{count} games": "{count} jogos",
     "Hide instruction": "Ocultar instrução",
-    "Drama Ad Studio": "Estúdio de anúncios"
+    "Drama Ad Studio": "Estúdio de anúncios",
+    "Marketing & Ads (sidebar)": "Marketing e anúncios",
+    "Film & Drama (sidebar)": "Filmes e séries",
+    "Generate (sidebar)": "Gerar",
+    "Motion Studio (sidebar)": "Estúdio de animação",
+    "Design Studio (sidebar)": "Estúdio de design",
+    "Game Studio (sidebar)": "Estúdio de jogos"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -4641,7 +4689,13 @@
     "Native 8K game characters with real layer split & clean Alpha": "Personaggi di gioco in 8K nativo, livelli reali separati e sfondo Alpha pulito",
     "{count} games": "{count} giochi",
     "Hide instruction": "Nascondi istruzione",
-    "Drama Ad Studio": "Studio annunci drama"
+    "Drama Ad Studio": "Studio annunci drama",
+    "Marketing & Ads (sidebar)": "Marketing e annunci",
+    "Film & Drama (sidebar)": "Film e serie",
+    "Generate (sidebar)": "Genera",
+    "Motion Studio (sidebar)": "Studio di animazione",
+    "Design Studio (sidebar)": "Studio di design",
+    "Game Studio (sidebar)": "Studio giochi"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -5157,6 +5211,12 @@
     "Native 8K game characters with real layer split & clean Alpha": "Doğal 8K oyun karakterleri, gerçek katman ayrımı ve temiz Alpha şeffaf arka plan",
     "{count} games": "{count} oyun",
     "Hide instruction": "Talimatı gizle",
-    "Drama Ad Studio": "Drama Reklam Stüdyosu"
+    "Drama Ad Studio": "Drama Reklam Stüdyosu",
+    "Marketing & Ads (sidebar)": "Pazarlama ve Reklam",
+    "Film & Drama (sidebar)": "Film ve Dizi",
+    "Generate (sidebar)": "Oluştur",
+    "Motion Studio (sidebar)": "Hareket Stüdyosu",
+    "Design Studio (sidebar)": "Tasarım Stüdyosu",
+    "Game Studio (sidebar)": "Oyun Stüdyosu"
   }
 }

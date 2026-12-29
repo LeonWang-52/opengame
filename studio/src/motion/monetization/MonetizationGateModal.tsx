@@ -9,7 +9,7 @@ import { useI18n } from '../../i18n/I18n';
 import { isDesktopApp, openExternalUrl } from '../../utils/platformHost';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useAccountSummary } from '../AccountSettings';
-import { buildCloudSubscriptionUrl } from '../accountOffer';
+import { buildCloudSubscriptionUrl, getHostedSubscriptionAccount } from '../accountOffer';
 import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { workspacePageHref } from '../workspacePageRouting';
 import { yearEndFields } from '../yearEndTracking';
@@ -413,30 +413,33 @@ export function MonetizationGateModal() {
     ?? (isPlanNotIncluded && !requiresGoPlan
       ? (explicitTargetTier ?? (!isPaidAccount ? 'plus' : undefined))
       : undefined);
-  const gateContextExtras = gateTemplateContextExtras(resolveTemplateAttribution(gate), gate.subGate);
-  const useHostedRechargeHandoff = Boolean(isMediaTopUp && cloudWeb && !isDesktopApp() && hostedAccount?.authMode !== 'dev');
+  const resolvedBillingCycle = gate.billingCycle
+    ?? (resolvedRecommendedPlan ? (account?.billingInterval === 'month' ? 'monthly' : 'yearly') : undefined);
+  const resolvedHostedAccount = hostedAccount ?? getHostedSubscriptionAccount();
+  const planSelection = {
+    ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}),
+    ...(resolvedBillingCycle ? { billingCycle: resolvedBillingCycle } : {}),
+  };
+  const gateContextExtras = gateTemplateContextExtras(resolveTemplateAttribution(gate), gate.subGate, gate.placementId);
+  const useHostedRechargeHandoff = Boolean(isMediaTopUp && cloudWeb && !isDesktopApp() && resolvedHostedAccount?.authMode !== 'dev');
   const pricingHref = isMediaTopUp
     ? useHostedRechargeHandoff
       ? buildCloudSubscriptionUrl(
           { hookId, entryId: resolvedEntryId, studioId: gate.studioId, modality: gate.modality, ...gateContextExtras },
-          hostedAccount, { requireAuth: true, billing: 'recharge', persistAuthContext: false },
+          resolvedHostedAccount, { requireAuth: true, loginForGuest: true, billing: 'recharge', persistAuthContext: false },
         )
       : directAttributedBillingUrl({
           target: 'r', entryId: resolvedEntryId, touchpoint: hookId, studioId: gate.studioId, modality: gate.modality, ...gateContextExtras,
         })
     : campaignPricingUrl(locale, source, resolvedEntryId, {
-        hookId, studioId: gate.studioId ?? 'unknown', modality: gate.modality ?? 'all', ...gateContextExtras,
-        ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}),
-        ...(gate.billingCycle ? { billingCycle: gate.billingCycle } : {}),
+        hookId, studioId: gate.studioId ?? 'unknown', modality: gate.modality ?? 'all', account: resolvedHostedAccount, ...gateContextExtras, ...planSelection,
       });
   const useCloudNativeHandoff = cloudWeb && !isDesktopApp() && !isMediaTopUp;
   const primaryHref = useCloudNativeHandoff
     ? buildCloudSubscriptionUrl(
-      campaignPlansAttribution(source, resolvedEntryId, {
-        hookId, studioId: gate.studioId ?? 'unknown', modality: gate.modality ?? 'all', ...gateContextExtras,
-      }),
-      undefined,
-      { requireAuth: true, persistAuthContext: false, ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}), ...(gate.billingCycle ? { billingCycle: gate.billingCycle } : {}) },
+      campaignPlansAttribution(source, resolvedEntryId, { hookId, studioId: gate.studioId ?? 'unknown', modality: gate.modality ?? 'all', ...gateContextExtras }),
+      resolvedHostedAccount,
+      { requireAuth: true, loginForGuest: true, persistAuthContext: false, ...planSelection },
     )
     : pricingHref;
   const isUltraMediaQuota = isUltra && isMediaQuota;
@@ -487,7 +490,7 @@ export function MonetizationGateModal() {
     if (isTeamNonOwner) { event.preventDefault(); return; }
     const activeEntryId = resolvedEntryIdRef.current;
     const activeTpl = resolveTemplateAttribution(gate);
-    const clickContextExtras = gateTemplateContextExtras(activeTpl, gate?.subGate);
+    const clickContextExtras = gateTemplateContextExtras(activeTpl, gate?.subGate, gate?.placementId);
     const clickTrackingIds = gateTemplateTrackingIds(activeTpl);
     trackV2ElementClicked(
       {
@@ -501,12 +504,13 @@ export function MonetizationGateModal() {
       },
       { studio: gate?.studioId },
     );
+    const liveAccount = hostedAccount ?? getHostedSubscriptionAccount();
     if (isMediaTopUp) {
       if (useHostedRechargeHandoff) {
         event.currentTarget.href = buildCloudSubscriptionUrl(
           { hookId, entryId: activeEntryId, studioId: gate?.studioId, modality: gate?.modality, ...clickContextExtras },
-          hostedAccount,
-          { requireAuth: true, billing: 'recharge', persistAuthContext: true },
+          liveAccount,
+          { requireAuth: true, loginForGuest: true, billing: 'recharge', persistAuthContext: true },
         );
       } else if (isDesktopApp()) {
         event.preventDefault();
@@ -518,14 +522,9 @@ export function MonetizationGateModal() {
     }
     if (useCloudNativeHandoff) {
       event.currentTarget.href = buildCloudSubscriptionUrl(
-        campaignPlansAttribution(source, activeEntryId, {
-          hookId,
-          studioId: gate?.studioId ?? 'unknown',
-          modality: gate?.modality ?? 'all',
-          ...clickContextExtras,
-        }),
-        undefined,
-        { requireAuth: true, ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}), ...(gate?.billingCycle ? { billingCycle: gate.billingCycle } : {}) },
+        campaignPlansAttribution(source, activeEntryId, { hookId, studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all', ...clickContextExtras }),
+        liveAccount,
+        { requireAuth: true, loginForGuest: true, ...planSelection },
       );
       reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
         ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
@@ -540,23 +539,11 @@ export function MonetizationGateModal() {
       return;
     }
     event.currentTarget.href = campaignPricingUrl(locale, source, activeEntryId, {
-      ...clickContextExtras,
-      hookId,
-      studioId: gate?.studioId,
-      modality: gate?.modality,
-      ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}),
-      ...(gate?.billingCycle ? { billingCycle: gate.billingCycle } : {}),
+      ...clickContextExtras, hookId, studioId: gate?.studioId, modality: gate?.modality, account: liveAccount, ...planSelection,
       ...(cloudWeb ? { persistAuthContext: true } : {}),
     });
     routeUpgradeClick(event, source, activeEntryId, {
-      context: {
-        hookId,
-        studioId: gate?.studioId ?? 'unknown',
-        modality: gate?.modality ?? 'all',
-        ...clickContextExtras,
-        ...(resolvedRecommendedPlan ? { recommendedPlan: resolvedRecommendedPlan } : {}),
-        ...(gate?.billingCycle ? { billingCycle: gate.billingCycle } : {}),
-      },
+      context: { hookId, studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all', ...clickContextExtras, ...planSelection },
       report: destination => reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
         ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
         ...(gate?.modality ? { modality: gate.modality } : {}),

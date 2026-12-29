@@ -16,14 +16,10 @@ const build = new URL('../studio/build/', import.meta.url);
 const designSystem = new URL('../packages/design-system/', import.meta.url);
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
 const preview = buildOpenDesignPreviewModels().find(model => model.modelId === 'nano-banana-3-lite');
-const lite = {
-  ...preview,
-  source: 'live', supportsImageReference: true, maxInputImages: 5,
-};
-const grant = { status: 'active', remainingUsd: '0.08', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), allowedModels: [lite.modelId] };
+const grant = { status: 'active', remainingUsd: '0.08', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), allowedModels: [preview.modelId] };
 const prompt = 'A glass orchid on a neutral background';
 
-test('NB3 Lite submits with missing or unavailable billing only when live, without advertising an unknown gift', { timeout: 120_000 }, async () => {
+test('NB3 Lite submits with missing or unavailable billing only with live catalog access, without advertising an unknown gift', { timeout: 120_000 }, async () => {
   const html = await readFile(new URL('index.html', build), 'utf8');
   const browser = await chromium.launch({
     executablePath: process.env.HYPERFRAMES_BROWSER_PATH || (process.platform === 'darwin'
@@ -34,21 +30,43 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
     for (const [scenario, theme, viewport] of [
       ['missing', 'light', { width: 1440, height: 900 }],
       ['failed', 'dark', { width: 430, height: 900 }],
+      ['missing-unscoped', 'light', { width: 1440, height: 900 }],
+      ['failed-grant-only', 'dark', { width: 430, height: 900 }],
       ['missing-no-live', 'dark', { width: 430, height: 900 }],
       ['none', 'light', { width: 1440, height: 900 }],
       ['active', 'dark', { width: 1440, height: 900 }],
     ]) {
       const noLive = scenario === 'missing-no-live';
+      const failed = scenario.startsWith('failed');
+      const unavailable = noLive || scenario === 'missing-unscoped' || scenario === 'failed-grant-only';
+      // A live model alone does not authorize ordinary generation. Exercise
+      // AMR's access marker through the same adapter used by the cloud API.
+      const access = scenario === 'missing-unscoped' ? undefined
+        : scenario === 'missing' || scenario === 'failed' ? 'catalog' : 'grant';
       const gateway = new OpenDesignModelGateway({
         apiUrl: 'https://amr.example.test', linkUrl: 'https://link.example.test', internalToken: 'fixture-token',
         billingSyncEnabled: true,
-        fetcher: async () => scenario === 'failed' ? Response.json({}, { status: 503 }) : Response.json({
-          membershipTier: 'free', totalAvailableCreditsUsd: '0',
-          ...(scenario !== 'missing' && !noLive ? { signupGrant: scenario === 'none' ? null : grant } : {}),
-        }),
+        fetcher: async url => {
+          if (new URL(url).pathname === '/api/v1/media/models') {
+            return Response.json({ models: noLive ? [] : [{
+              model: preview.modelId, display_name: preview.label, kind: 'image', image_access: access,
+              capabilities: { ...preview.nativeOptions, edits: true, max_input_images: 5 },
+            }] });
+          }
+          if (failed) return Response.json({}, { status: 503 });
+          return Response.json({
+            membershipTier: 'free', totalAvailableCreditsUsd: '0',
+            ...(!scenario.startsWith('missing') ? { signupGrant: scenario === 'none' ? null : grant } : {}),
+          });
+        },
       });
-      const billing = await gateway.getBillingSummary({ workspaceId: 'fixture-workspace' });
-      const status = buildGatewayStatus(noLive ? [] : [lite], {}, billing);
+      const ctx = { workspaceId: 'fixture-workspace', appUserId: 'fixture-user' };
+      const billing = await gateway.getBillingSummary(ctx);
+      const models = await gateway.listMediaModels(ctx);
+      const status = buildGatewayStatus(models, {}, billing);
+      const expectedIds = unavailable || scenario === 'none' ? [] : [preview.id];
+      assert.deepEqual(status.providers[0].entitledModelIds, expectedIds, scenario);
+      assert.deepEqual(status.providers[0].signupGrantOnlyModelIds, scenario === 'active' ? [preview.id] : [], scenario);
       const submissions = [];
       let origin;
       const server = createServer((req, res) => {
@@ -67,7 +85,7 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
           }
           if (pathname === '/auth/session') return send({ authenticated: true });
           if (pathname.endsWith('/account/summary')) {
-            if (scenario === 'failed') return send({ error: 'Billing unavailable' }, 503);
+            if (failed) return send({ error: 'Billing unavailable' }, 503);
             return send({
               authenticated: true, user: { id: 'fixture-user', planTier: 'free' },
               activeWorkspace: { id: 'fixture-workspace', name: 'Personal', role: 'owner' },
@@ -75,7 +93,7 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
             });
           }
           if (pathname.endsWith('/models/status')) return send(status);
-          if (pathname.endsWith('/models/catalog')) return send({ provider: 'opendesign', mode: 'opendesign', models: [noLive ? preview : lite], defaults: {} });
+          if (pathname.endsWith('/models/catalog')) return send({ provider: 'opendesign', mode: 'opendesign', models: noLive ? [preview] : models, defaults: {} });
           if (pathname.endsWith('/phase1/call')) {
             let raw = '';
             for await (const chunk of req) raw += chunk;
@@ -128,7 +146,7 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
         if (scenario === 'none') {
           await page.getByText('No active signup gift remains.', { exact: true }).waitFor();
           assert.equal(await submit.isDisabled(), true);
-        } else if (noLive) {
+        } else if (unavailable) {
           await page.getByText('Nano Banana 3 Lite is not currently available for this workspace.', { exact: true }).waitFor();
           assert.equal(await submit.isDisabled(), true);
           assert.equal(await page.getByText(/Signup gift status is unavailable/).count(), 0);
@@ -141,11 +159,11 @@ test('NB3 Lite submits with missing or unavailable billing only when live, witho
           await submit.click();
           await response;
           assert.equal(submissions.length, 1, scenario);
-          assert.equal(submissions[0].model, lite.id);
+          assert.equal(submissions[0].model, preview.id);
           assert.equal(submissions[0].prompt, prompt);
           assert.equal(Object.hasOwn(submissions[0], 'signupGrant'), false);
         }
-        assert.equal(submissions.length, scenario === 'none' || noLive ? 0 : 1, scenario);
+        assert.equal(submissions.length, scenario === 'none' || unavailable ? 0 : 1, scenario);
         assert.deepEqual(pageErrors, []);
       } finally {
         await context.close();

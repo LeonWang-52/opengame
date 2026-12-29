@@ -1,6 +1,8 @@
 import { workspaceNavigationTitle } from './workspaceNavigationTitle';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
-import { useStudioDraftBoundary } from './useStudioDraftBoundary';
+import { RouteLoadingFallback } from '../router/RouteViewportSettings';
+import { beginGuestAction } from './guestAction';
+import { useGuestLoginReturn, useGuestLoginStatus, useStudioDraftBoundary } from './useStudioDraftBoundary';
 import { preloadWorkspaceSurface } from './workspacePreload';
 import { motionLaneEnabled } from '../utils/motionLane';
 import { useNb3GiftJobRefresh } from './nb3GiftRefresh';
@@ -61,7 +63,7 @@ import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, type AppNavigati
 import { HOME_COMMUNITY_PATH } from './homeRoutes';
 import { MediaTabsHost } from './MediaTabsHost';
 import { SessionActionsContext } from '../contexts/SessionActions';
-import { PricingEntry } from './PricingEntry';
+import { SessionHeaderActions } from './SessionHeaderActions';
 import { HelpMenu, StageTopRightBar } from './AppsCornerEntries';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import type { WorkspaceSearchProps } from './WorkspaceSearch';
@@ -91,6 +93,7 @@ import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, resol
 import { V2RouteContext, type V2RouteContextValue } from '../router/V2RouteContext';
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
+import { SignoutConfirmation } from './SignoutConfirmation';
 import { EntitlementModalHost } from './EntitlementModalHost';
 import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
@@ -98,7 +101,6 @@ import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
 import { LazyDesktopUpdatePrompt, LazyMobileEditorDesktopGuide } from '../router/lazyPages';
 import { scheduleIdleRouteWarmup } from '../router/routePrefetch';
-
 import { WorkspaceChromeContext, useWorkspaceChrome, type WorkspaceChrome, type EditorGuard, type GuestSignInIntent } from './WorkspaceChromeContext';
 export { WorkspaceGoogleOneTap };
 export type { WorkspaceSurfaceKey } from './WorkspaceChromeContext';
@@ -123,14 +125,8 @@ type WorkspaceFrameProps = {
 
 export function WorkspaceFrame(props: WorkspaceFrameProps) {
   const inRouter = useInRouterContext();
-  if (!inRouter) {
-    return (
-      <StudioRouterProvider>
-        <WorkspaceFrameInner {...props} />
-      </StudioRouterProvider>
-    );
-  }
-  return <WorkspaceFrameInner {...props} />;
+  const frame = <WorkspaceFrameInner {...props} />;
+  return inRouter ? frame : <StudioRouterProvider>{frame}</StudioRouterProvider>;
 }
 
 function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blocked = false, message = '', saveState = '', onLibraryClose, onNavigate, onInvalidProject }: WorkspaceFrameProps) {
@@ -174,6 +170,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const editorRoute = !settings && !pageOpen;
   const lastExplore = useRef({ community: page.community, medium: page.medium });
   if (page.explore) lastExplore.current = { community: page.community, medium: page.medium };
+  // Keep the hidden composer in its conversation scope while Settings has no chat ID.
   const lastAgentChat = useRef<string | null>(page.superAgentChat);
   if (page.superAgent) lastAgentChat.current = page.superAgentChat ?? null;
   const agentRouteSnapshot = useRef({ page, templatesPage, gameStudioEnabled });
@@ -482,6 +479,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   }, [showProjectNavigation, editorActive, openSettings, toggleSidebar]);
   const cloudWeb = useCloudWebMode();
   const [mediaTabsHost, setMediaTabsHost] = useState<HTMLDivElement | null>(null);
+  const [gameTriggerHost, setGameTriggerHost] = useState<HTMLSpanElement | null>(null);
   const [sidebarTriggerHost, setSidebarTriggerHost] = useState<HTMLSpanElement | null>(null);
   const [oneTapSettled, setOneTapSettled] = useState(false);
   const [campaignModalOpen, setCampaignModalOpen] = useState(isMagi2ModalOpen);
@@ -491,7 +489,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     return () => window.removeEventListener(MAGI2_MODAL_OPEN_EVENT, update);
   }, []);
   const [sourceUpdateAnchor, setSourceUpdateAnchor] = useState<HTMLElement | null>(null);
-  const { account: hostedAccount, refresh: refreshHostedAccount } = useAccountSummary({ eager: false });
+  const loginStatus = useGuestLoginStatus();
+  const summary = useAccountSummary({ eager: Boolean(loginStatus) });
+  const { account: hostedAccount, refresh: refreshHostedAccount } = summary;
+  const checkingLogin = useGuestLoginReturn(loginStatus, summary);
   useNb3GiftJobRefresh(cloudWeb && hostedAccount?.state === 'signed-in', refreshHostedAccount);
   const guestMode = cloudWeb && Boolean(workspace.authRequired);
   useEffect(() => {
@@ -517,57 +518,49 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   }, [opening, routerLocation.pathname, routerLocation.search, routerLocation.hash]);
   const startGuestSignIn = useCallback((intent: GuestSignInIntent) => {
     const returnTo = currentReturnToPath();
-    const draftOnly = isHomeBriefDraftAction(intent.action);
-    // Opening existing work is not generation; only creation actions report `studio_generate`.
+    const isHomeBrief = isHomeBriefDraftAction(intent.action);
     const hookId: EntitlementHookId = intent.hookId
       ?? (intent.action === 'use_template' ? 'template_use' : intent.action === 'open_editor' ? 'other_hook' : 'studio_generate');
-    const persistDraft = () => saveAuthPendingDraft({
+    const pendingRedirectDraft = {
       action: intent.action,
-      templateId: intent.templateId,
-      instruction: intent.instruction,
-      idempotencyKey: intent.idempotencyKey,
-      returnTo,
-      autoResume: !draftOnly,
-    });
+      ...(intent.templateId ? { templateId: intent.templateId } : {}),
+      ...(intent.instruction ? { instruction: intent.instruction } : {}),
+    };
+    const persistDraft = () => saveAuthPendingDraft({ ...pendingRedirectDraft, idempotencyKey: intent.idempotencyKey, returnTo, autoResume: true });
     if (cloudWeb && !isDesktopApp() && hasEntitlementModalListeners()) {
-      // Home Send saves text only when sign-in starts. Opening clicks stay in this dialog.
       const manual = hostedPopupApi && (intent.action === 'open_editor' || intent.action === 'use_template');
       const offerOpening = async () => {
         if (!matchesAuthReturnPath(returnTo)) return;
         const epoch = getPrivateStorageEpoch();
         const parent = new URL(returnTo, location.origin);
-        // Close the inert preview without changing the original page, including its trailing slash.
         if (parent.searchParams.has('template')) {
           parent.searchParams.delete('template');
           await navigateWorkspaceHistory(parent, true);
         }
         const target = parent.pathname + parent.search + parent.hash;
         if (!isCurrentPrivateStorageEpoch(epoch) || !matchesAuthReturnPath(target)) return;
-        setOpening({ epoch, draft: {
-          action: intent.action, templateId: intent.templateId, returnTo: target,
-          idempotencyKey: intent.idempotencyKey ?? crypto.randomUUID(), savedAt: Date.now(),
-        } });
+        setOpening({ epoch, draft: { action: intent.action, templateId: intent.templateId, returnTo: target, idempotencyKey: intent.idempotencyKey ?? crypto.randomUUID(), savedAt: Date.now() } });
       };
-      if (!draftOnly && !manual) persistDraft();
+      const saved = !manual ? persistDraft() : null;
+      const resolvedEntryId = intent.entryId ?? (isHomeBrief ? saved?.idempotencyKey : undefined);
       openEntitlementModal({
         mode: 'guest', hookId, returnTo,
-        ...(intent.entryId ? { entryId: intent.entryId } : {}),
+        ...(resolvedEntryId ? { entryId: resolvedEntryId } : {}),
         ...(intent.signInClickTracked ? { signInClickTracked: true } : {}),
-        ...(draftOnly ? { onBeforeAuthRedirect: persistDraft } : {}),
+        ...(isHomeBrief ? { pendingRedirectDraft, onBeforeAuthRedirect: persistDraft } : {}),
+        ...(intent.onAuthSuccess ? { onAuthSuccess: intent.onAuthSuccess } : {}),
         ...(manual ? { onOfferContinue: offerOpening } : {}),
       });
       return;
     }
-    persistDraft();
-    const loginUrl = buildLoginUrl(returnTo, intent.signInClickTracked && intent.entryId ? { hookId, entryId: intent.entryId } : reportSignInClick(hookId, 'entitlement_gate'));
-    if (isDesktopApp()) {
-      void startDesktopBrowserLogin({ loginUrl, returnTo });
-    } else {
-      window.location.assign(loginUrl);
-    }
+    const saved = persistDraft();
+    const attribution = intent.signInClickTracked && intent.entryId ? { hookId, entryId: intent.entryId } : reportSignInClick(hookId, 'entitlement_gate');
+    if (saved.action === 'create_brief') beginGuestAction(saved.idempotencyKey, attribution.entryId);
+    const loginUrl = buildLoginUrl(returnTo, attribution);
+    if (isDesktopApp()) void startDesktopBrowserLogin({ loginUrl, returnTo });
+    else window.location.assign(loginUrl);
   }, [cloudWeb]);
   const resumePendingDraft = useCallback(async (draft: AuthPendingDraft): Promise<boolean> => {
-    // Home drafts are restored by the original composer, never replayed.
     if (isHomeBriefDraftAction(draft.action)) return false;
     if (draft.action === 'game_reaction' || draft.action === 'game_favorite') {
       const GAME_INTERACTION_RESUME_TTL_MS = 5 * 60_000;
@@ -648,6 +641,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   useEffect(() => {
     const pending = readAuthPendingDraft();
     if (!pending?.autoResume) return;
+    if (isHomeBriefDraftAction(pending.action) || pending.action === 'remix_game') return;
     const isGameDraft = pending.action === 'game_reaction' || pending.action === 'game_favorite';
     const hostedSignedOut =
       hostedAccount?.state === 'signed-out' || hostedAccount?.state === 'reauth-required';
@@ -838,6 +832,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     startGuestSignIn,
     setSourceUpdateAnchor,
     setSidebarTriggerHost,
+    setGameTriggerHost,
     saveState: effectiveSaveState,
     registerEditor,
     beforeViewChange,
@@ -1256,7 +1251,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const showTopHeader = showMobileNavigation || showCollapsedWorkspaceBar;
   const communityHeader = navPage.workspaceRail && routerLocation.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH;
   const mediaTabs = (isMediaToolPage || communityHeader) && !showHomeTopNav ? <div data-media-tabs ref={setMediaTabsHost} /> : null;
-  const sessionHeader = !hostChrome && navSuperAgentActive && Boolean(navPage.superAgentChat);
+  const gamePreviewHeader = !hostChrome && !navSettings && !navTemplatesPage && navPage.specialty?.id === 'game' && Boolean(navPage.gameId);
+  const sessionHeader = gamePreviewHeader || (!hostChrome && navSuperAgentActive && Boolean(navPage.superAgentChat));
   const bfBannerVisible = !hostChrome && bfBannerShown;
   const desktopApp = isDesktopApp();
   useEffect(() => {
@@ -1371,15 +1367,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   return <AgentTasksProvider activeChatId={page.superAgent ? page.superAgentChat : null}>
     <V2RouteContext.Provider value={v2RouteContextValue}>
     <WorkspaceChromeContext.Provider value={value}>
+    <SignoutConfirmation>
     {cloudWeb && <WorkspaceGoogleOneTap
-      bfBannerVisible={bfBannerVisible}
-      hostChrome={hostChrome}
+      bfBannerVisible={bfBannerVisible} hostChrome={hostChrome}
       stayOnPage={() => Boolean(editorActive || page.motion || page.shortDrama || page.gameId || page.superAgent || page.studio || page.designScene || page.designProject || page.specialty || page.cinemaLanding || page.scenario || page.scenarioHub || page.workflowApps || (page.explore && hasPreservedUnsavedDraft(null, readAuthPendingDraft())))}
       onPromptSettled={setOneTapSettled}
-      showToast={navigationToast.showToast}
-      dismissToast={navigationToast.dismissToast}
+      showToast={navigationToast.showToast} dismissToast={navigationToast.dismissToast}
     />}
-
     <StudioToastViewport {...navigationToast} />
     <StudioConnectionToast reconnecting={reconnecting} />
     {isDesktopApp() && <Suspense fallback={null}><LazyDesktopUpdatePrompt /></Suspense>}
@@ -1457,7 +1451,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
                   {...appNavProps}
                   mediaTabs={mediaTabs}
                   underTopNav={showHomeTopNav}
-                  triggerHost={(showCollapsedWorkspaceBar || sessionHeader) && navSuperAgentActive ? sidebarTriggerHost : null}
+                  triggerHost={gamePreviewHeader ? gameTriggerHost ?? sidebarTriggerHost : (showCollapsedWorkspaceBar || sessionHeader) && navSuperAgentActive ? sidebarTriggerHost : null}
                   sidebarCollapsed={!appSidebarOpen || narrow}
                   onExpand={() => narrow ? setAppSidebarDrawerOpen(true) : updateAppSidebarOpen(true)}
                   pageTitle={collapsedPageTitle}
@@ -1502,14 +1496,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         </div>
       )}
       <SessionActionsContext.Provider value={sessionHeader ? (
-        <div className="om-session-actions">
-          <PricingEntry trackingPage={navTrackingPage} layout="header" />
-          <ApplicationAccountMenu sessionLinks settings={settings} openSettings={openSettings} trackingPage={navTrackingPage} />
-        </div>
+        <SessionHeaderActions settings={settings} openSettings={openSettings} trackingPage={navTrackingPage} onOpenMcp={gamePreviewHeader ? () => openPage('mcp') : undefined} />
       ) : null}>
       <MediaTabsHost.Provider value={mediaTabsHost}>
-      <RouteViewport
-        page={page}
+      {checkingLogin ? <RouteLoadingFallback /> : <RouteViewport
+        page={settings && lastAgentChat.current ? { ...page, superAgentChat: lastAgentChat.current } : page}
         projectId={projectId}
         source={source}
         fromExplore={Boolean(fromExplore)}
@@ -1554,7 +1545,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         returnToSuperAgent={returnToSuperAgent}
         selectAssetRoute={selectAssetRoute}
         onNotify={appNavProps.onNotify}
-      />
+      />}
       </MediaTabsHost.Provider>
       </SessionActionsContext.Provider>
       <OverlayLayer {...overlaySharedProps} placement="in-workspace" />
@@ -1583,6 +1574,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         </Suspense>
       </OptionalModalErrorBoundary>
     )}
+  </SignoutConfirmation>
   </WorkspaceChromeContext.Provider>
   </V2RouteContext.Provider>
   </AgentTasksProvider>;

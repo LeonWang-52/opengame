@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Model, ProviderState } from '../../../shared/gateway';
 import {
-  isFreeAfterSignInImageModel,
   modelFamilies,
   modelFamilyLabel,
-  openDesignImageModelTier,
 } from './imageMenuModels';
 
 describe('imageMenuModels server display_name precedence', () => {
@@ -92,30 +90,6 @@ describe('imageMenuModels server display_name precedence', () => {
     expect(families[0]?.variants.map(v => v.id)).toEqual(['account:gpt-image-2', 'openai:gpt-image-2']);
   });
 
-  it('classifies OpenDesign image model tiers by modelId even if display_name changes', () => {
-    const renamedFlare: Model = {
-      id: 'account:gpt-image-2.6-flare',
-      provider: 'account',
-      modelId: 'gpt-image-2.6-flare',
-      label: 'Flare Studio',
-      modality: 'image',
-      mode: 'text-to-image',
-      source: 'live',
-    };
-    const renamedSeedream55: Model = {
-      id: 'account:seedream-5.5',
-      provider: 'account',
-      modelId: 'seedream-5.5',
-      label: 'Seedream Ultra',
-      modality: 'image',
-      mode: 'text-to-image',
-      source: 'live',
-    };
-
-    expect(isFreeAfterSignInImageModel(renamedFlare)).toBe(true);
-    expect(openDesignImageModelTier(renamedFlare)).toBe('free');
-    expect(openDesignImageModelTier(renamedSeedream55)).toBe('pro');
-  });
 });
 
 it('resolves guest account shortcuts to the same preview without aliasing Seedream variants', async () => {
@@ -151,6 +125,10 @@ it('keeps an exact guest shortcut after hosted sign-in only for an available liv
   const restored = creationModels(catalog, 'image', link, scene, 0, undefined, grant);
   expect(restored.preferred).toBe(live);
   expect(restored.selected).toBe(live);
+  for (const denied of [{ ...provider, available: true, entitledModelIds: [] }, { ...provider, signupGrantOnlyModelIds: [] }]) {
+    const unavailable = { ...catalog, status: { ...catalog.status, providers: [denied] } };
+    expect(creationModels(unavailable, 'image', link, scene, 0, undefined, grant).selected).toBeUndefined();
+  }
   expect(creationModels(catalog, 'image', link, scene).selected).toBeUndefined();
   expect(creationModels(catalog, 'image', 'account:seedream-5.0', scene, 0, undefined, grant).selected).toBeUndefined();
   expect(creationModels({ ...catalog, models: [preview] }, 'image', link, scene, 0, undefined, grant).selected).toBeUndefined();

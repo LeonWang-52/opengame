@@ -15,7 +15,7 @@ import { getBrowserTrackingDeviceId } from './trackingDeviceId';
 import { SOURCE_UPDATE_COMMAND, SourceUpdateNotice } from './SourceUpdateNotice';
 import { gatewayRequest } from './gatewayClient';
 import { reportYearEndClick, reportYearEndView, reportYearEndViewV2 } from './yearEndTracking';
-import { trackV2ElementClicked } from './trackingV2';
+import { trackV2ElementClicked, trackV2ElementViewedWithEntryId } from './trackingV2';
 import { consumeExternalCheckoutPending } from './entitlementModalBus';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
@@ -62,7 +62,12 @@ vi.mock('./yearEndTracking', async importOriginal => {
 });
 vi.mock('./trackingV2', async importOriginal => {
   const actual = await importOriginal<typeof import('./trackingV2')>();
-  return { ...actual, trackV2ElementClicked: vi.fn(actual.trackV2ElementClicked) };
+  return {
+    ...actual,
+    isTrackingV2Active: vi.fn(() => true),
+    trackV2ElementViewedWithEntryId: vi.fn((props: { entry_id?: string }) => ({ status: 'queued' as const, entryId: props.entry_id })),
+    trackV2ElementClicked: vi.fn(actual.trackV2ElementClicked),
+  };
 });
 
 beforeEach(() => {
@@ -806,7 +811,8 @@ it('renders the Year-End campaign row in the account menu during campaign, upgra
     const lowRow = lowMenu.querySelector<HTMLAnchorElement>('[data-testid="account-yearend-offer"]');
     expect(lowRow).not.toBeNull();
     expect(lowRow!.getAttribute('data-low-quota')).toBe('true');
-    expect(lowRow!.textContent).toContain('Quota running low · Up to 60% off');
+    expect(lowRow!.getAttribute('data-target-plan')).toBe('pro');
+    expect(lowRow!.textContent).toContain('Quota running low · Upgrade to Pro');
     expect(lowMenu.querySelector('[data-low="true"]')).not.toBeNull();
 
     cleanupMounted();
@@ -831,7 +837,7 @@ it('offers no upgrade while billing is unavailable', async () => {
   expect(document.querySelector('[role="menu"] a[href*="pricing"]')).toBeNull();
 });
 
-it('reports the Year-End account row exposure and click (v1 and v2) with one entry and arms the checkout return in the chrome', async () => {
+it('reports the E26 low-balance account menu exposure and click (v1 and v2) with one entry, canonical placementId, and arms the checkout return in the chrome', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(BLACK_FRIDAY_STARTS_AT + 60_000);
   try {
@@ -840,6 +846,7 @@ it('reports the Year-End account row exposure and click (v1 and v2) with one ent
     vi.mocked(reportYearEndView).mockClear();
     vi.mocked(reportYearEndViewV2).mockClear();
     vi.mocked(reportYearEndClick).mockClear();
+    vi.mocked(trackV2ElementViewedWithEntryId).mockClear();
     vi.mocked(trackV2ElementClicked).mockClear();
     accountHook.account = { state: 'signed-in', plan: 'free', billingInterval: 'month', balance: '15.00', quota: { remainingPercent: 15 }, user: { name: 'hui' } };
     mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} trackingPage="explore" /></I18nProvider>);
@@ -849,15 +856,22 @@ it('reports the Year-End account row exposure and click (v1 and v2) with one ent
     expect(reportYearEndView).toHaveBeenCalledTimes(1);
     const [page, area, element, view] = vi.mocked(reportYearEndView).mock.calls[0]!;
     expect([page, area, element]).toEqual(['explore', 'account_menu', 'upgrade']);
-    expect(view).toMatchObject({ touchpoint_id: 'ye_06', plan_tier: 'free', plan_billing_cycle: 'monthly', offer_variant: 'low_quota', hook_id: 'header_pricing', campaign_id: 'year_end_2026' });
-    expect(reportYearEndViewV2).toHaveBeenCalledExactlyOnceWith('account_menu', 'explore', view.entry_id, {}, expect.anything());
+    expect(view).toMatchObject({ touchpoint_id: 'ye_06', plan_tier: 'free', plan_billing_cycle: 'monthly', offer_variant: 'low_quota', hook_id: 'user_menu_low_balance_upgrade', campaign_id: 'year_end_2026' });
+    expect(vi.mocked(trackV2ElementViewedWithEntryId).mock.calls.map(([props]) => props)).toContainEqual(expect.objectContaining({
+      page: 'explore', area: 'user_menu', element: 'low_balance_upgrade', hook_id: 'insufficient_balance_gate', entry_id: view.entry_id,
+    }));
     const row = document.querySelector<HTMLAnchorElement>('[data-testid="account-yearend-offer"]')!;
+    expect(row.getAttribute('data-placement-id')).toBe('cloud_web__user_menu__header__all__e26_low_balance_upgrade_plus');
     row.addEventListener('click', event => event.preventDefault());
     await click(row);
     expect(checkoutMock.mark).toHaveBeenCalledExactlyOnceWith(view.entry_id);
     expect(vi.mocked(trackV2ElementClicked).mock.calls.map(([props]) => props)).toContainEqual(expect.objectContaining({
-      page: 'explore', area: 'user_menu', element: 'upgrade', hook_id: 'pricing_cta', nav_target: 'pricing', entry_id: view.entry_id,
+      page: 'explore', area: 'user_menu', element: 'upgrade', option_value: 'low_balance_upgrade_plus', hook_id: 'insufficient_balance_gate', nav_target: 'pricing', entry_id: view.entry_id,
     }));
+    const checkoutParams = new URL(row.href).searchParams;
+    expect(checkoutParams.get('od_entry_source')).toBe('user_menu_low_balance_upgrade');
+    expect(checkoutParams.get('od_placement_id')).toBe('cloud_web__user_menu__header__all__e26_low_balance_upgrade_plus');
+    expect(checkoutParams.get('plan')).toBe('plus');
     await vi.waitFor(() => expect(reportYearEndClick).toHaveBeenCalledTimes(1));
     expect(vi.mocked(reportYearEndClick).mock.calls[0]!.slice(0, 3)).toEqual(['explore', 'account_menu', 'open_pricing']);
     expect(vi.mocked(reportYearEndClick).mock.calls[0]![3]).toMatchObject({ touchpoint_id: 'ye_06', offer_variant: 'low_quota', entry_id: view.entry_id });

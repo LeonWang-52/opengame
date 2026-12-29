@@ -30,6 +30,12 @@ export const ENTITLEMENT_HOOK_IDS = [
   'sidebar_grant_activate_card',
   'balance_gate_grant_rescue',
   'my_works_deliverable_upgrade',
+  'generation_wait_upsell',
+  'returning_user_upsell',
+  'deliverable_annual_nudge',
+  'account_tier_upgrade',
+  'user_menu_low_balance_upgrade',
+  'user_menu_ultra_topup',
   'community_signin',
   'game_remix_signin',
   // Not a paywall: attributes sign-ins synced in the background from an existing OpenDesign session.

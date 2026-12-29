@@ -77,7 +77,7 @@ export function registerWorkspaceHeaderCases(getFixture: () => HeaderFixture) {
     history.replaceState(null, '', '/studios/game');
     await mount();
     const desktop = [...document.querySelectorAll<HTMLElement>('.om-app-sidebar-item')]
-      .find(node => node.textContent?.includes('Short Drama Studio'))!;
+      .find(node => node.textContent?.includes('Game Studio'))!;
     observers.get(desktop)!(1);
     vi.stubGlobal('innerWidth', 700);
     narrow.matches = true;
@@ -90,12 +90,12 @@ export function registerWorkspaceHeaderCases(getFixture: () => HeaderFixture) {
     observers.get(drawer)!(1);
     const keys = view.mock.calls.filter(([props]) => props.element === 'nav_studio' && props.position === 5)
       .map(([, ctx]) => ctx?.viewKey);
-    expect(keys).toEqual(['nav_studio_5_short_drama', 'nav_studio_5_shorts']);
+    expect(keys).toEqual(['nav_studio_5_game', 'nav_studio_5_shorts']);
   });
 
   it.each([
-    [1280, 'Short Drama Studio', 'short_drama', 'nav_studio', 5, false],
-    [700, 'Short Drama Studio', 'short_drama', 'nav_studio', 9, false],
+    [1280, 'Film & Drama', 'short_drama', 'nav_studio', 2, false],
+    [700, 'Film & Drama', 'short_drama', 'nav_studio', 9, false],
     [700, '3D', '3d', 'nav_studio', 8, false, '/studios/game'],
     [700, '3D', '3d', 'nav_studio', 8, false, '/short-drama'],
     [700, 'Nano Banana 3', 'nano3', 'open_external', 1, false],
@@ -164,7 +164,16 @@ export function registerWorkspaceHeaderCases(getFixture: () => HeaderFixture) {
       expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ ...pricingContext, element: 'open_pricing' }));
     };
     if (drawer) expect(sidebarPricing()).toBeNull();
-    const session = url.startsWith('/agent/');
+    const gamePreview = url.startsWith('/studios/game?game=');
+    const session = url.startsWith('/agent/') || gamePreview;
+    if (gamePreview) {
+      await waitForMount(() => Boolean(container.querySelector('.om-sa-game-studio-bar .om-game-mcp')), 'game preview actions');
+      expect(container.querySelector('.om-stage-top-right-bar, .om-app-collapsed-bar')).toBeNull();
+      expect(container.querySelector('.om-sa-game-studio-bar .om-game-mcp')).toBeTruthy();
+      const toggle = container.querySelector('.om-sa-sidebar-trigger-host button[aria-label="Open sidebar"]');
+      expect(toggle).toBeTruthy();
+      expect(toggle?.closest('[hidden], [style*="display: none"]')).toBeNull();
+    }
     const headerPricing = container.querySelector<HTMLAnchorElement>(session ? '.om-session-actions a[data-layout="header"]' : '[data-testid="stage-topbar-monetization"] a[data-layout="header"], .om-app-collapsed-bar a[data-layout="header"]');
     expect(container.querySelectorAll('.om-session-actions a[data-layout="header"], [data-testid="stage-topbar-monetization"] a[data-layout="header"], .om-app-collapsed-bar a[data-layout="header"]')).toHaveLength(1);
     expect(headerPricing).not.toBeNull();

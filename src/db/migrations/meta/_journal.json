@@ -251,14 +251,28 @@
       "idx": 35,
       "version": "7",
       "when": 1798617600000,
-      "tag": "0035_html_community",
+      "tag": "0035_workspace_resource_visibility",
       "breakpoints": true
     },
     {
       "idx": 36,
       "version": "7",
       "when": 1798704000000,
-      "tag": "0036_html_community_deployments",
+      "tag": "0036_reconcile_workflow_apps",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798790400000,
+      "tag": "0037_html_community",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798876800000,
+      "tag": "0038_html_community_deployments",
       "breakpoints": true
     }
   ]

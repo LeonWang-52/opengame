@@ -489,7 +489,7 @@ export function useWorkflowAppWorkbench(slug?: string | null) {
       showToast(t('Select at least one script with dialogue content.'));
       return;
     }
-    if (models.selectedImageModel && models.catalogProviders.length > 0 && !isModelRunnableOnProvider(models.selectedImageModel, models.catalogProviders)) {
+    if (models.selectedImageModel && models.catalogProviders.length > 0 && !models.liveImageModels.some(model => model.id === models.selectedImageModel?.id)) {
       models.openLockedModelGate(models.selectedImageModel, 'image');
       return;
     }

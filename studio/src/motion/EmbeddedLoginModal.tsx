@@ -65,17 +65,41 @@ function isGameInteraction(pending: EntitlementPromoModalProps['pendingRedirectD
   return pending?.action === 'game_reaction' || pending?.action === 'game_favorite';
 }
 
-function preserveDraft(props: EntitlementPromoModalProps, returnTo: string, savePending = !isGameInteraction(props.pendingRedirectDraft)) {
-  clearGuestStudioAutoSubmit();
-  const pending = props.pendingRedirectDraft;
-  if (pending && savePending) saveAuthPendingDraft({ ...pending, returnTo, autoResume: false });
-  props.onBeforeAuthRedirect?.();
-  const draft = readAuthPendingDraft();
-  if (draft?.autoResume) saveAuthPendingDraft({ ...draft, autoResume: false });
+function isAutoResumeDraftAction(pending: EntitlementPromoModalProps['pendingRedirectDraft']) {
+  return isGameInteraction(pending)
+    || pending?.action === 'remix_game'
+    || pending?.action === 'create_brief';
 }
 
-async function resumeGameInteraction(props: EntitlementPromoModalProps) {
-  if (!isGameInteraction(props.pendingRedirectDraft) || !props.onAuthSuccess) return;
+function isResumableAuthAction(props: EntitlementPromoModalProps): boolean {
+  return isAutoResumeDraftAction(props.pendingRedirectDraft)
+    || props.hookId === 'studio_generate'
+    || props.hookId === 'template_use';
+}
+
+function preserveDraft(
+  props: EntitlementPromoModalProps,
+  returnTo: string,
+  savePending = !isGameInteraction(props.pendingRedirectDraft),
+  keepAutoResume = false,
+) {
+  if (props.hookId !== 'studio_generate') clearGuestStudioAutoSubmit();
+  const pending = props.pendingRedirectDraft;
+  const preserveAuto = keepAutoResume && isAutoResumeDraftAction(pending);
+  if (pending && savePending) saveAuthPendingDraft({ ...pending, returnTo, autoResume: preserveAuto });
+  props.onBeforeAuthRedirect?.();
+  // Always disarm an unrelated pre-existing authoring draft when signing in for a game like/favorite
+  // or a non-resumable hook like header_signin.
+  if (!keepAutoResume || isGameInteraction(pending)) {
+    const draft = readAuthPendingDraft();
+    if (draft?.autoResume && (!keepAutoResume || !isGameInteraction(draft))) {
+      saveAuthPendingDraft({ ...draft, autoResume: false });
+    }
+  }
+}
+
+async function resumePostAuthAction(props: EntitlementPromoModalProps) {
+  if (!isResumableAuthAction(props) || !props.onAuthSuccess) return;
   try { await props.onAuthSuccess(); } catch {
     // fail-open: The interaction owns its error feedback and the account is already confirmed.
   }
@@ -115,7 +139,7 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
   const interactionOwner = useRef<'guest' | AbortSignal | null>('guest');
   const openingProviderStarted = useRef(false);
   const cancelInteraction = () => {
-    if (!props.onOfferContinue && !isGameInteraction(props.pendingRedirectDraft)) return;
+    if (!props.onOfferContinue && !isResumableAuthAction(props)) return;
     interactionOwner.current = null;
     cancelAuthPendingIntent();
   };
@@ -202,12 +226,13 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
     if (recordingBlocked.current) return;
     activeId.current = null;
     googleChallenge.current = null;
-    clearGuestStudioAutoSubmit();
+    if (props.hookId !== 'studio_generate') clearGuestStudioAutoSubmit();
     if (hostedPopupApi) {
       const originalInteraction = latest.current.onAuthSuccess;
       const offer = latest.current.onOfferContinue;
       const attempt = beginStudioLogin({
         returnTo, hookId: props.hookId, entryId, studioId: props.attribution?.studioId, workType: props.attribution?.workType,
+        preserveAutoSubmit: isResumableAuthAction(latest.current),
         onEmailExpired: () => setEmailExpired(true),
         onExchanging: () => setRedirecting(true),
         beforeRedirect: () => { setRedirecting(true); saveForRedirect.current(); },
@@ -220,21 +245,30 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
           if (closed.current || committed.current) return;
           committed.current = true;
           const current = latest.current;
-          // Home composers provide their draft only through the save callback.
-          try { preserveDraft(current, returnTo); } catch {
-            // fail-open: A draft storage error cannot undo a confirmed session or block the original action.
-          }
           const owner = interactionOwner.current;
           interactionOwner.current = null;
           const mayResume = result.method === 'provider'
             ? owner === 'guest'
             : owner === attempt.signal && result.ownerEpoch !== undefined
               && current.onAuthSuccess === originalInteraction && isCurrentPrivateStorageEpoch(result.ownerEpoch);
+          // Home composers provide their draft only through the save callback.
+          // When mayResume is false (e.g. email switched/mismatched), disarm autoResume/autoSubmit.
+          if (!mayResume) cancelAuthPendingIntent();
+          try {
+            preserveDraft(
+              current,
+              returnTo,
+              !(mayResume && Boolean(current.onAuthSuccess) && isResumableAuthAction(current)),
+              mayResume && isResumableAuthAction(current),
+            );
+          } catch {
+            // fail-open: A draft storage error cannot undo a confirmed session or block the original action.
+          }
           if (mayResume && offer && current.onOfferContinue === offer) {
             try { await offer(); } catch {
               // fail-open: Navigation failures must not undo a confirmed login.
             }
-          } else if (mayResume) await resumeGameInteraction(current);
+          } else if (mayResume) await resumePostAuthAction(current);
           if (!closed.current) (current.onCompleted ?? current.onClose)();
         },
       });
@@ -267,12 +301,14 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
   const saveInteraction = () => {
     const pending = props.pendingRedirectDraft;
     const saved = readAuthPendingDraft();
-    if (pending && isGameInteraction(pending) && (!saved || isGameInteraction(saved))) {
-      saveAuthPendingDraft({ ...pending, returnTo, autoResume: true });
-    }
+    if (!pending || !isAutoResumeDraftAction(pending)) return;
+    // Preserve an unrelated authoring draft over a game like/favorite click.
+    if (isGameInteraction(pending) && saved && !isGameInteraction(saved)) return;
+    saveAuthPendingDraft({ ...pending, returnTo, autoResume: true });
   };
   saveForRedirect.current = () => {
-    preserveDraft(props, returnTo);
+    const keepAuto = interactionOwner.current === 'guest' && isResumableAuthAction(props);
+    preserveDraft(props, returnTo, !isGameInteraction(props.pendingRedirectDraft), keepAuto);
     if (interactionOwner.current !== 'guest') cancelInteraction();
     else saveInteraction();
   };
@@ -300,23 +336,25 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
   };
   const hosted = async () => {
     if (redirectIntent.current || closed.current || committed.current) return;
-    preserveDraft(props, returnTo);
+    const keepAuto = interactionOwner.current === 'guest' && isResumableAuthAction(props);
+    preserveDraft(props, returnTo, !isGameInteraction(props.pendingRedirectDraft), keepAuto);
     setRedirecting(true);
     redirectIntent.current = true;
     closed.current = true;
     await completeGoogleAttempt('cancel', googleChallenge.current);
     if (!redirectIntent.current) return;
-    // Restore only explicit game clicks on a full-page redirect, without replacing
-    // a saved authoring draft. In that case the player can repeat the click on return.
-    saveInteraction();
+    // Restore explicit game/send/remix clicks on a full-page redirect, without replacing
+    // an unrelated authoring draft with a game reaction/favorite click.
+    if (keepAuto) saveInteraction();
     // The hosted login route independently invalidates the embedded and One Tap attempts.
     window.location.assign(publicUrl(buildLoginUrl(returnTo, { hookId: props.hookId, entryId: props.entryId })));
   };
   const authenticated = async (options: { viaGoogle?: boolean } = {}) => {
     if (closed.current || committed.current) return;
-    const resumeInteraction = isGameInteraction(props.pendingRedirectDraft) && props.onAuthSuccess;
-    // Same-page game interactions use their live callback, not the redirect recovery store.
-    preserveDraft(props, returnTo, !resumeInteraction);
+    const resumeAction = Boolean(isResumableAuthAction(props) && props.onAuthSuccess);
+    const keepAuto = isResumableAuthAction(props);
+    // Same-page resumable actions use their live callback, not the redirect recovery store.
+    preserveDraft(props, returnTo, !resumeAction, keepAuto);
     const confirmed = await probeHostedAccountAfterSignIn();
     if (closed.current || committed.current) return;
     if (!confirmed) throw { code: 'AUTH_UNAVAILABLE' };
@@ -326,9 +364,8 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
     // A Google sign-in may restore the AMR browser session only after the account was confirmed.
     if (options.viaGoogle) void googleFinished.then(() => startAmrSessionSync());
     window.dispatchEvent(new Event('motion:account-changed'));
-    // Only replay explicit reaction/favorite clicks after account-scoped consumers advance.
-    // Creation, remixing, and other authoring callbacks must remain user-initiated.
-    if (resumeInteraction) await resumeGameInteraction(props);
+    // Replay the explicit send/generate/remix/game click once after account-scoped consumers advance.
+    if (resumeAction) await resumePostAuthAction(props);
     if (closed.current) return;
     (props.onCompleted ?? props.onClose)();
   };
@@ -378,10 +415,13 @@ export function EmbeddedLoginModal(props: EntitlementPromoModalProps) {
           onEmailStart={direct ? address => {
             setProviderFailed(false);
             if (openingProviderStarted.current) cancelInteraction();
-            if (props.onOfferContinue || isGameInteraction(props.pendingRedirectDraft)) {
+            if (props.onOfferContinue || isResumableAuthAction(props)) {
               if (interactionOwner.current === 'guest') interactionOwner.current = direct.signal;
-              else if (savedEmail.toLowerCase() !== address.toLowerCase()) interactionOwner.current = null;
-              cancelAuthPendingIntent();
+              else if (savedEmail.toLowerCase() !== address.toLowerCase()) {
+                interactionOwner.current = null;
+                cancelAuthPendingIntent();
+              }
+              if (props.onOfferContinue) cancelAuthPendingIntent();
             }
             setSavedEmail(address);
             reportPrimaryClick();

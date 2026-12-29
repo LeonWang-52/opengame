@@ -10,7 +10,10 @@ import { buildBrowserTrackingRuntimeConfig } from '../../../shared/tracking-runt
 import { V2RouteContext } from '../router/V2RouteContext';
 import { EntitlementModalHost, preloadEntitlementPromoModal } from './EntitlementModalHost';
 import { closeMonetizationGate, getMonetizationGateSnapshot } from './monetization/monetizationGateBus';
+import { AUTH_POPUP_MESSAGE_TYPE } from '../../../shared/auth-popup';
 import { cancelActiveAuthPopup } from './popupAuth';
+import { claimAutoResumePendingDraft, clearAuthPendingDraft, currentReturnToPath, saveAuthPendingDraft } from './authRecoveryStore';
+import { setPrivateSwrIdentity } from './swrCache';
 import {
   configureTrackingV2,
   flushTrackingV2,
@@ -175,36 +178,40 @@ describe('EntitlementModalHost checkout-return telemetry', () => {
   it('starts guest sign-in directly without rendering the retired .om-epm-modal marketing wall', async () => {
     await preloadEntitlementPromoModal();
     const assign = vi.fn();
-    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    const locationSpy = vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
 
     const host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
-    act(() => root!.render(<EntitlementModalHost />));
+    try {
+      act(() => root!.render(<EntitlementModalHost />));
 
-    expect(isEntitlementModalOpen()).toBe(false);
-    expect(document.querySelector('.om-epm-modal')).toBeNull();
+      expect(isEntitlementModalOpen()).toBe(false);
+      expect(document.querySelector('.om-epm-modal')).toBeNull();
 
-    // Synchronous handoff in a single act() commit without rendering the retired promo wall.
-    act(() => {
-      openEntitlementModal({ mode: 'guest', hookId: 'assets_empty' });
-    });
+      // Synchronous handoff in a single act() commit without rendering the retired promo wall.
+      act(() => {
+        openEntitlementModal({ mode: 'guest', hookId: 'assets_empty' });
+      });
 
-    expect(document.querySelector('.om-epm-modal')).toBeNull();
-    expect(assign).toHaveBeenCalledWith(expect.stringContaining('/auth/login?'));
-    expect(isEntitlementModalOpen()).toBe(true);
+      expect(document.querySelector('.om-epm-modal')).toBeNull();
+      expect(assign).toHaveBeenCalledWith(expect.stringContaining('/auth/login?'));
+      expect(isEntitlementModalOpen()).toBe(true);
 
-    act(() => {
-      document.querySelector<HTMLButtonElement>('.motion-loading button')?.click();
-    });
+      act(() => {
+        document.querySelector<HTMLButtonElement>('.motion-loading button')?.click();
+      });
 
-    expect(isEntitlementModalOpen()).toBe(false);
+      expect(isEntitlementModalOpen()).toBe(false);
+    } finally {
+      locationSpy.mockRestore();
+    }
   });
 
   it('deduplicates guest v2 exposures and delegates mode="upgrade" without duplicate host element_viewed', async () => {
     await preloadEntitlementPromoModal();
     const assign = vi.fn();
-    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    const locationSpy = vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
     const sent: Array<{ event_name: string; properties: Record<string, unknown> }> = [];
     vi.stubGlobal(
       'fetch',
@@ -294,6 +301,7 @@ describe('EntitlementModalHost checkout-return telemetry', () => {
         sent.filter(e => e.event_name === 'element_clicked' && e.properties.element === 'sign_in' && e.properties.entry_id === callerEntryId),
       ).toHaveLength(0);
     } finally {
+      locationSpy.mockRestore();
       resetTrackingV2ForTests();
       vi.unstubAllGlobals();
     }
@@ -316,6 +324,68 @@ describe('EntitlementModalHost checkout-return telemetry', () => {
       expect(String(openSpy.mock.calls[0]?.[0])).toContain('popup=1');
       expect(isEntitlementModalOpen()).toBe(true);
     } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it.each(['callback', 'close probe'])('only resumes create_brief from a matching popup callback (%s)', async outcome => {
+    const mockPopup = { closed: false, close: vi.fn(), focus: vi.fn() };
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(mockPopup as unknown as Window);
+    setPrivateSwrIdentity(null);
+    mocks.gatewayRequest.mockReset();
+    mocks.gatewayRequest.mockResolvedValue({
+      authenticated: true,
+      user: { id: 'popup-user' },
+      activeWorkspace: { id: 'ws-1' },
+      billing: { plan: 'free' },
+    });
+    const claimedPrompts: string[] = [];
+    const returnTo = currentReturnToPath();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    try {
+      saveAuthPendingDraft({ action: 'create_brief', instruction: 'Create a 3D racing game', returnTo, autoResume: true });
+      act(() => root!.render(<StrictMode><EntitlementModalHost /></StrictMode>));
+      act(() => {
+        openEntitlementModal({
+          mode: 'guest',
+          hookId: 'studio_generate',
+          returnTo,
+          preferPopup: true,
+          pendingRedirectDraft: { action: 'create_brief', instruction: 'Create a 3D racing game' },
+          onAuthSuccess: () => {
+            const claimed = claimAutoResumePendingDraft(item => item.action === 'create_brief' && Boolean(item.instruction?.trim()));
+            if (claimed?.instruction) claimedPrompts.push(claimed.instruction);
+          },
+        });
+      });
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      const openedUrl = new URL(String(openSpy.mock.calls[0]?.[0]), 'https://studio.test');
+      const attemptId = openedUrl.searchParams.get('popup_id');
+      expect(attemptId).toBeTruthy();
+      if (outcome === 'close probe') {
+        mockPopup.closed = true;
+        await act(async () => {
+          await vi.waitFor(() => expect(mocks.gatewayRequest).toHaveBeenCalled(), { timeout: 2_000 });
+        });
+        expect(isEntitlementModalOpen()).toBe(false);
+        expect(claimedPrompts).toEqual([]);
+        return;
+      }
+
+      await act(async () => {
+        fireWindowEvent(new MessageEvent('message', {
+          origin: window.location.origin,
+          data: { type: AUTH_POPUP_MESSAGE_TYPE, attemptId, status: 'success', ts: Date.now() },
+        }));
+        await new Promise(resolve => setTimeout(resolve, 60));
+      });
+
+      expect(claimedPrompts).toEqual(['Create a 3D racing game']);
+    } finally {
+      setPrivateSwrIdentity(null);
+      clearAuthPendingDraft();
       openSpy.mockRestore();
     }
   });

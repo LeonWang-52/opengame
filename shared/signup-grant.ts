@@ -47,6 +47,10 @@ export type SignupGrantModel = {
   modelId?: string;
   requestKind: 'chat_completions' | 'image_generations';
   parameters?: SignupGrantParameters;
+  textToImage?: boolean;
+  imageToImage?: boolean;
+  maxInputImages?: number;
+  maxOutputImages?: number;
 };
 
 export type SignupGrantOffer = {
@@ -69,6 +73,21 @@ function parseModel(value: unknown): SignupGrantModel | undefined {
   const row = record(value);
   if (!row || typeof row.publicModelId !== 'string' || !row.publicModelId
     || (row.requestKind !== 'chat_completions' && row.requestKind !== 'image_generations')) return;
+  const capabilities: Partial<SignupGrantModel> = {};
+  if (row.requestKind === 'image_generations') {
+    for (const key of ['textToImage', 'imageToImage'] as const) {
+      const flag = row[key];
+      if (flag === undefined) continue;
+      if (typeof flag !== 'boolean') return;
+      capabilities[key] = flag;
+    }
+    for (const key of ['maxInputImages', 'maxOutputImages'] as const) {
+      const limit = row[key];
+      if (limit === undefined) continue;
+      if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) return;
+      capabilities[key] = limit;
+    }
+  }
   const parameters: SignupGrantParameters = {};
   const input = record(row.parameters);
   for (const key of ['quality', 'size'] as const) {
@@ -83,6 +102,7 @@ function parseModel(value: unknown): SignupGrantModel | undefined {
     publicModelId: row.publicModelId,
     ...(typeof row.modelId === 'string' && row.modelId ? { modelId: row.modelId } : {}),
     requestKind: row.requestKind,
+    ...capabilities,
     ...(Object.keys(parameters).length ? { parameters } : {}),
   };
 }
@@ -135,21 +155,42 @@ export function signupUsageState(usage: SignupGrantUsage): SignupGrantState {
   return usage.status;
 }
 
+// This phase supports one output and at most one pinned input, even on a broader AMR offer.
+export function signupGrantSupportsImage(rule: SignupGrantModel, referenceCount: number, outputCount = 1): boolean {
+  if (rule.requestKind !== 'image_generations' || outputCount !== 1 || (rule.maxOutputImages ?? 1) < 1) return false;
+  if (referenceCount === 0) return rule.textToImage !== false;
+  return referenceCount === 1 && rule.imageToImage === true && (rule.maxInputImages ?? 0) >= 1;
+}
+
+export function signupImageSizeAllowed(rule: SignupGrantModel, selected: unknown): boolean {
+  const size = rule.parameters?.size;
+  return !size || (typeof selected === 'string' && size.allowedValues.some(value => value.toLowerCase() === selected.toLowerCase()));
+}
+
+// Option locks must not depend on whether a draft already has the required reference.
+export function signupImageParameterAllowed(rule: SignupGrantModel, field: string, value: string): boolean {
+  if (field === 'size' || field === 'resolution') return signupImageSizeAllowed(rule, value);
+  if (field === 'quality') return rule.parameters?.quality?.allowedValues.includes(value) ?? true;
+  if (field === 'n' || field === 'num_images') return value === '1';
+  return true;
+}
+
 // Match the billing service's quality and size limits before pinning a job.
 // Never replace a caller's explicit choice with a cheaper setting.
 export function signupImageParameters(
   rule: SignupGrantModel,
   input: Record<string, unknown>,
   useResolution: boolean,
+  referenceCount = 0,
 ): Record<string, unknown> | undefined {
-  if (Array.isArray(input.images) && input.images.length) return;
+  if (input.images !== undefined || !signupGrantSupportsImage(rule, referenceCount)) return;
+  if ([input.n, input.num_images].some(count => count !== undefined && count !== 1)) return;
   const { quality, size } = rule.parameters ?? {};
   const output = record(input.output);
   const selectedSize = output?.resolution ?? input.resolution ?? input.size;
   if (quality && input.quality !== undefined
     && (typeof input.quality !== 'string' || !quality.allowedValues.includes(input.quality))) return;
-  if (size && selectedSize !== undefined
-    && (typeof selectedSize !== 'string' || !size.allowedValues.some(value => value.toLowerCase() === selectedSize.toLowerCase()))) return;
+  if (selectedSize !== undefined && !signupImageSizeAllowed(rule, selectedSize)) return;
   const result = { ...input };
   if (quality) result.quality ??= quality.defaultValue;
   if (size && selectedSize === undefined && input.output === undefined) {

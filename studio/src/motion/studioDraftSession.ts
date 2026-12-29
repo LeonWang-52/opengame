@@ -1,15 +1,26 @@
-import { CARRY_STUDIO_DRAFTS_KEY, STUDIO_DRAFT_OWNER_KEY as ownerKey } from '../../../shared/draft-carry';
+import {
+  CARRY_GUEST_SEND_DRAFT_KEY,
+  CARRY_PENDING_DRAFT_KEY,
+  CARRY_STUDIO_DRAFTS_KEY,
+  STUDIO_DRAFT_OWNER_KEY as ownerKey,
+} from '../../../shared/draft-carry';
 import { safeLocalStorage, safeSessionStorage } from '../utils/safeStorage';
 import { PRIVATE_SCOPE_STORAGE_KEY, STUDIO_LOGOUT_REVISION } from './privateAccountStorage';
-import { getPrivateSwrIdentity, subscribePrivateStorageInvalidation } from './swrCache';
+import { checkMissedLogout, getPrivateSwrIdentity, subscribePrivateStorageInvalidation } from './swrCache';
 
 export const STUDIO_DRAFTS_STORAGE_KEY = CARRY_STUDIO_DRAFTS_KEY;
 export const GUEST_STUDIO_AUTOSUBMIT_KEY = 'om:guest-studio-autosubmit';
 const listeners = new Set<() => void>();
 
 export function subscribeStudioDraftReset(listener: () => void, onDeparture: () => void) {
+  getPrivateSwrIdentity();
   listeners.add(listener);
+  const onResume = () => { if (globalThis.document?.visibilityState !== 'hidden') checkMissedLogout(); };
+  globalThis.window?.addEventListener?.('pageshow', onResume);
+  globalThis.document?.addEventListener?.('visibilitychange', onResume);
   return () => {
+    globalThis.window?.removeEventListener?.('pageshow', onResume);
+    globalThis.document?.removeEventListener?.('visibilitychange', onResume);
     listeners.delete(listener);
     // Login may have completed since this workspace mounted.
     const owner = getPrivateSwrIdentity();
@@ -32,6 +43,17 @@ function removeStoredValue(storage: Storage, key: string) {
 
 export function revokeStudioIntent(storage: Storage) {
   removeStoredValue(storage, GUEST_STUDIO_AUTOSUBMIT_KEY);
+}
+
+// A different tab may have populated the cold account cache while this tab was at the identity provider.
+export function guestDraftForLogin(key: string, revision: string | null) {
+  const storage = safeSessionStorage();
+  if (!storage || storage.getItem(ownerKey) !== JSON.stringify([null, null, revision])) return;
+  const raw = storage.getItem(CARRY_GUEST_SEND_DRAFT_KEY);
+  if (!raw) return;
+  const draft = JSON.parse(raw);
+  if (typeof draft?.text !== 'string' || (key ? draft.idempotencyKey !== key : draft.autoSend)) return;
+  return { raw, text: draft.text as string, returnTo: draft.returnTo as string | undefined };
 }
 
 function discardSession(storage: Storage) {
@@ -59,14 +81,24 @@ export function bindStudioStorage(storage: Storage, shared: Storage | null, scop
   const binding = JSON.stringify([scope, shared?.getItem(PRIVATE_SCOPE_STORAGE_KEY), revision]);
   const owner = storage.getItem(ownerKey);
   if (owner === binding) return;
-  if (owner !== guest) discardSession(storage);
+  if (owner !== guest) {
+    discardSession(storage);
+    if (owner) {
+      removeStoredValue(storage, CARRY_GUEST_SEND_DRAFT_KEY);
+      removeStoredValue(storage, CARRY_PENDING_DRAFT_KEY);
+    }
+  }
   storage.setItem(ownerKey, binding);
 }
 
-function retireStudioDrafts() {
+export function retireStudioDrafts() {
   try {
     const storage = safeSessionStorage();
-    if (storage) discardSession(storage);
+    if (storage) {
+      discardSession(storage);
+      removeStoredValue(storage, CARRY_GUEST_SEND_DRAFT_KEY);
+      removeStoredValue(storage, CARRY_PENDING_DRAFT_KEY);
+    }
   } finally {
     for (const listener of listeners) listener();
   }

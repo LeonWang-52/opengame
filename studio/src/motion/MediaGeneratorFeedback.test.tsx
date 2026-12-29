@@ -17,14 +17,14 @@ const selection = { key: 'image', elementId: 'image', path: 'assets/original.png
 const initialJob = { id: 'job', projectId: 'project', model, prompt: 'forest', state: 'completed', updatedAt: 10, reference: { path: selection.path }, assets: [{ path: 'assets/result.png', mimeType: 'image/png' }] } as GenerationJob;
 function button(text: string) { return [...document.querySelectorAll('button')].find(item => item.textContent === text)!; }
 function messages() { return [...document.querySelectorAll('.hf-toast-surface')].map(item => item.textContent); }
-async function mount(options: { action?: () => Promise<void>; job?: GenerationJob; cancel?: () => Promise<Response>; zh?: boolean; account?: Record<string, unknown> } = {}) {
+async function mount(options: { provider?: Record<string, unknown>; image?: Model; action?: () => Promise<void>; job?: GenerationJob; cancel?: () => Promise<Response>; zh?: boolean; account?: Record<string, unknown> } = {}) {
   vi.useFakeTimers();
   usePlayerStore.setState({ timelineProjectId: 'project' });
   const state = { jobs: [options.job ?? initialJob], projectId: 'project', failStatus: false };
   const action = vi.fn(options.action ?? (async () => {}));
   const fetcher = vi.fn(async (url: string) => {
-    if (url.includes('models/capabilities')) return Response.json({ providers: [{ id: 'codex', available: true }], routes: {} });
-    if (url.includes('/models?')) return Response.json({ models: [model], nextOffset: null });
+    if (url.includes('models/capabilities')) return Response.json({ providers: [options.provider ?? { id: 'codex', available: true }], routes: {} });
+    if (url.includes('/models?')) return Response.json({ models: [options.image ?? model], nextOffset: null });
     if (url.includes('project/status')) { if (state.failStatus) throw new TypeError('Failed to fetch'); return Response.json({ projectId: state.projectId }); }
     if (url.includes('settings/account')) return Response.json(options.account ?? { state: 'signed-in', plan: 'free', billingUnavailable: false });
     if (url.endsWith('/cancel')) return options.cancel ? options.cancel() : Response.json({ job: { ...state.jobs[0], state: 'cancelled', updatedAt: 20 } });
@@ -160,4 +160,16 @@ it('does not claim cancellation when the server still returns a running job', as
   await act(async () => button('Cancel').click());
   expect(messages()).toEqual(['Could not confirm cancellation. Check the task status.']);
   expect(document.querySelector('.motion-generation-results')!.textContent).toContain('running');
+});
+
+
+it.each(['catalog', 'grant', 'missing'] as const)('uses scoped image access in the timeline picker (%s)', async access => {
+  const image = { ...model, id: 'opendesign:scoped', provider: 'opendesign', source: 'live' as const };
+  const provider = {
+    id: image.provider, available: true, credentialSource: 'environment', mediaEntitlement: 'not-included',
+    entitledModelIds: access === 'missing' ? [] : [image.id], signupGrantState: 'active',
+    signupGrantOnlyModelIds: access === 'grant' ? [image.id] : [],
+  };
+  await mount({ image, provider });
+  expect(button('Generate').disabled).toBe(access !== 'catalog');
 });

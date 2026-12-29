@@ -4,7 +4,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import { consumePendingAttribution, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
-import { buildCloudSubscriptionUrl } from './accountOffer';
+import { buildCloudSubscriptionUrl, getHostedSubscriptionAccount } from './accountOffer';
 import { getCachedCloudDisklessMode, resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
 import type { V2Area } from '../../../tracking/v2/enums.ts';
 import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
@@ -44,10 +44,21 @@ export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attr
     setSubscriptionUrl(undefined);
     const cancelCheckoutReturn = markCheckoutReturn(attribution);
     const openHostedUrl = async () => {
+      const liveAccount = getHostedSubscriptionAccount();
+      const billing = clickOptions?.billing;
+      const isUpgradeToPlus = element === 'view_plans' && billing !== 'recharge';
+      const billingCycle = isUpgradeToPlus
+        ? (liveAccount?.billingInterval === 'month' ? 'monthly' : 'yearly')
+        : undefined;
       const url = buildCloudSubscriptionUrl(
         attribution,
-        undefined,
-        clickOptions?.billing ? { billing: clickOptions.billing } : undefined,
+        liveAccount,
+        {
+          requireAuth: true,
+          loginForGuest: true,
+          ...(billing ? { billing } : {}),
+          ...(isUpgradeToPlus ? { recommendedPlan: 'plus', billingCycle } : {}),
+        },
       );
       if (isDesktopApp()) {
         await openExternalUrl(url);

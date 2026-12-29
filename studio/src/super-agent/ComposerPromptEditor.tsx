@@ -261,6 +261,7 @@ export type ComposerPromptEditorProps = {
   mentionMenuOpen?: boolean;
   onMenuKey?: (action: MenuKeyAction) => void;
   onFocus?: () => void;
+  onBlur?: () => void;
   onChange: (snapshot: ComposerSnapshot) => void;
   onTriggerChange: (trigger: ComposerMentionTrigger) => void;
   onSubmit?: (oppositeFollowUp: boolean) => void;
@@ -274,7 +275,7 @@ export type ComposerPromptEditorProps = {
 // to the same editor. History and input handling are live from the first key.
 export function ComposerPromptEditor({
   editorRef, children, ariaLabel, placeholder, example, disabled = false, mentionMenuOpen = false,
-  onMenuKey, onFocus, onChange, onTriggerChange, onSubmit, onPasteFiles, onRestoreMentions,
+  onMenuKey, onFocus, onBlur, onChange, onTriggerChange, onSubmit, onPasteFiles, onRestoreMentions,
 }: ComposerPromptEditorProps) {
   const handoff = useContext(ComposerHandoff);
   const [transfer] = useState(() => handoff && !handoff.consumed ? handoff : null);
@@ -308,6 +309,7 @@ export function ComposerPromptEditor({
           <ContentEditable
             className="om-sa-composer-editor"
             onFocus={onFocus}
+            onBlur={onBlur}
             aria-label={ariaLabel}
             aria-multiline="true"
             aria-disabled={disabled ? 'true' : undefined}

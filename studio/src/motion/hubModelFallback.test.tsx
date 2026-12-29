@@ -198,7 +198,7 @@ describe('resolveUnavailableHubModel', () => {
     });
   });
 
-  it('preserves strict handling for non-hub unknown models, historical targets, and NB3 free-plan gates', () => {
+  it('preserves strict handling for non-hub unknown models, historical targets, and explicit hosted NB3 variants', () => {
     const unknownDest = mediaEditorDestination('text-to-video', 'opendesign:retired-custom-video');
     expect(resolveUnavailableHubModel({
       routeModel: unknownDest.model,
@@ -222,16 +222,16 @@ describe('resolveUnavailableHubModel', () => {
     })).toBeNull();
 
     const nb3Dest = mediaEditorDestination('text-to-image', 'opendesign:nano-banana-3');
-    expect(resolveUnavailableHubModel({
+    for (const provider of [plusCloudProvider, {
+      ...plusCloudProvider, plan: 'free', mediaEntitlement: 'not-included' as const,
+    }]) expect(resolveUnavailableHubModel({
       routeModel: nb3Dest.model,
       draftModel: undefined,
       draftTarget: undefined,
       destination: nb3Dest,
-      catalog: makeCatalog([flareImage], [{
-        ...plusCloudProvider,
-        plan: 'free',
-        mediaEntitlement: 'not-included',
-      }]),
+      catalog: makeCatalog([flareImage, {
+        ...flareImage, id: 'opendesign:nano-banana-3-lite', modelId: 'nano-banana-3-lite',
+      }], [provider]),
       catalogSettled: true,
       referenceCount: 0,
     })).toBeNull();
