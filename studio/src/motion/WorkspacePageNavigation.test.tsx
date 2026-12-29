@@ -1783,21 +1783,27 @@ it('keeps Community next to inspiration in the workspace and selects just the cu
   history.replaceState(null, '', '/studios/game');
   await mount();
   const sidebar = container.querySelector('.om-app-sidebar')!;
+  const communityIcon = button('HTML Community').querySelector('.om-app-sidebar-hover-icon')!;
+  for (const variant of ['line', 'fill']) {
+    const svg = communityIcon.querySelector(`[data-variant="${variant}"]`);
+    expect(svg?.getAttribute('data-odui-icon')).toBe(`code-box-${variant}`);
+  }
   const expectCommunity = () => {
     expect(location.pathname).toBe('/html-explore');
     expect(page()).toMatchObject({ htmlCommunity: true, workspaceRail: true });
     expect(container.querySelector('.om-app-sidebar')).toBe(sidebar);
     expect([...sidebar.querySelectorAll('[aria-current="page"]')]).toEqual([button('HTML Community')]);
-    expect(button('HTML Community').querySelector('[data-odui-icon="code-box-fill"]')).not.toBeNull();
+    expect(communityIcon.getAttribute('data-filled')).toBe('true');
     expect(container.querySelector('.om-app-stage-body[data-workspace-explore]')).not.toBeNull();
     expect(container.querySelector('.om-explore-module-tabs-bar')).toBeNull();
   };
-  expect(button('HTML Community').querySelector('[data-odui-icon="code-box-line"]')).not.toBeNull();
+  expect(communityIcon.hasAttribute('data-filled')).toBe(false);
   await click('HTML Community');
   expectCommunity();
   await click('Explore inspiration');
   expect(page()).toMatchObject({ explore: true, workspaceRail: true });
   expect([...sidebar.querySelectorAll('[aria-current="page"]')]).toEqual([button('Explore inspiration')]);
+  expect(communityIcon.hasAttribute('data-filled')).toBe(false);
   await traverse(-1);
   expectCommunity();
   await visitPath('/html-explore');

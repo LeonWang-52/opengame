@@ -463,6 +463,16 @@ button.om-app-brand {
   color: var(--motion-strong);
 }
 
+.om-app-sidebar-hover-icon > [data-variant='fill'] {
+  display: none;
+}
+
+.om-app-sidebar-hover-icon[data-filled='true'],
+.om-app-sidebar-item:hover .om-app-sidebar-hover-icon {
+  & > [data-variant='line'] { display: none; }
+  & > [data-variant='fill'] { display: block; }
+}
+
 .om-app-sidebar-item-label {
   flex: 1 1 auto;
   min-width: 0;

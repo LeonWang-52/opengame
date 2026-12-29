@@ -1349,8 +1349,9 @@ export function AppSidebar({
                   navigateAndClose(() => onOpenPage('html-community'));
                 }}
               >
-                <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                  {isCommunityActive ? <RiCodeBoxFill size={18} /> : <RiCodeBoxLine size={18} />}
+                <span className="om-app-sidebar-item-icon om-app-sidebar-hover-icon" data-filled={isCommunityActive || undefined} aria-hidden="true">
+                  <RiCodeBoxLine size={18} data-variant="line" />
+                  <RiCodeBoxFill size={18} data-variant="fill" />
                 </span>
                 <span className="om-app-sidebar-item-label">{t('HTML Community')}</span>
               </Button>
