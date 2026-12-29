@@ -479,6 +479,26 @@ export function HtmlCommunityUploadDialog({
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !submitting) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="om-design-dialog-backdrop" />
+        {!submitting && step === 2 && error && (
+          <div className="om-html-step2-error-bar">
+            <Alert
+              variant="info"
+              role="alert"
+              description={error}
+              action={needsSignInPrompt ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="plain"
+                  className={alertActionClasses}
+                  onClick={() => void startDirectAccountSignIn('other_hook')}
+                >
+                  {t('Sign in to Cloud')}
+                </Button>
+              ) : undefined}
+            />
+          </div>
+        )}
         <Dialog.Popup className="om-html-dialog-popup om-html-upload-popup" data-step={step} aria-label={dialogTitle}>
           <div className="om-html-upload-top">
             <div className="om-html-upload-header">
@@ -607,26 +627,6 @@ export function HtmlCommunityUploadDialog({
             </div>
           )}
         </Dialog.Popup>
-        {!submitting && step === 2 && error && (
-          <div className="om-html-step2-error-bar">
-            <Alert
-              variant="info"
-              role="alert"
-              description={error}
-              action={needsSignInPrompt ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="plain"
-                  className={alertActionClasses}
-                  onClick={() => void startDirectAccountSignIn('other_hook')}
-                >
-                  {t('Sign in to Cloud')}
-                </Button>
-              ) : undefined}
-            />
-          </div>
-        )}
         <ConfettiCannon burst={confettiBurst} />
       </Dialog.Portal>
     </Dialog.Root>

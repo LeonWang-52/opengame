@@ -227,6 +227,8 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     const errorBar = document.body.querySelector('.om-html-step2-error-bar [role="alert"]');
     expect(errorBar).not.toBeNull();
     expect(errorBar!.textContent).toContain('password input field');
+    // The popup uses the preceding alert as its positioning anchor on short screens.
+    expect(document.body.querySelector('.om-html-step2-error-bar ~ .om-html-upload-popup')).not.toBeNull();
     expect(onNotify).not.toHaveBeenCalled();
   });
 
