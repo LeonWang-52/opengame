@@ -273,7 +273,7 @@ export function HtmlDetailStage(props: HtmlDetailStageProps) {
         <div className="om-html-detail-bar-right">
           {activeItem?.sourceRepoUrl && (
             <a href={activeItem.sourceRepoUrl} target="_blank" rel="noopener noreferrer" className="om-html-detail-bar-pill" title={activeItem.sourceRepoUrl}>
-              <RemixIcon name="github-fill" size={14} />
+              <RemixIcon name="code-s-slash-line" size={14} />
               <span>{activeItem.sourceLicense || t('Source')}</span>
             </a>
           )}
@@ -284,7 +284,7 @@ export function HtmlDetailStage(props: HtmlDetailStageProps) {
           )}
           {activeItem && (
             <Button type="button" size="sm" variant="plain" className="om-html-detail-bar-pill" data-active={pin.pinMode || Boolean(pin.pendingAnchor) || undefined} aria-pressed={pin.pinMode} onClick={pin.onTogglePinMode}>
-              <RemixIcon name="map-pin-add-line" size={14} />
+              <RemixIcon name="chat-1-line" size={14} />
               <span>{t('Pin review')}{pin.pinnedComments.length > 0 ? ` (${pin.pinnedComments.length})` : ''}</span>
             </Button>
           )}
@@ -364,7 +364,7 @@ export function HtmlDetailStage(props: HtmlDetailStageProps) {
                 <div className="om-html-pin-layer" data-picking={pin.pinMode || undefined} onClick={pin.onStagePinClick}>
                   {pin.pinMode && (
                     <div className="om-html-pin-banner" role="status">
-                      <RemixIcon name="map-pin-add-line" size={14} />
+                      <RemixIcon name="chat-1-line" size={14} />
                       <span>{t('Click anywhere on the preview to pin a review comment')}</span>
                       <Button type="button" variant="plain" className="om-html-pin-cancel" onClick={ev => { ev.stopPropagation(); pin.onCancelPinMode(); }}>{t('Cancel')}</Button>
                     </div>

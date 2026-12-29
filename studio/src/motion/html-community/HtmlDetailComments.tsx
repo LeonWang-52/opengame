@@ -263,7 +263,7 @@ export function HtmlDetailComments(props: HtmlDetailCommentsProps) {
                   type="button" size="sm" variant="plain" className="om-html-detail-icon-action"
                   data-active={pin.pinMode || Boolean(pin.pendingAnchor) || undefined}
                   aria-label={t('Pin comment on preview')} aria-pressed={pin.pinMode}
-                  onClick={pin.onTogglePinMode} icon={<RemixIcon name="map-pin-add-line" size={15} />}
+                  onClick={pin.onTogglePinMode} icon={<RemixIcon name="chat-1-line" size={15} />}
                 />
               </Tooltip>
               <Tooltip label={t(copied ? 'Copied' : 'Copy link')}>
@@ -279,7 +279,7 @@ export function HtmlDetailComments(props: HtmlDetailCommentsProps) {
               <div className="om-html-detail-share-row">
                 {activeItem.sourceRepoUrl && (
                   <a href={activeItem.sourceRepoUrl} target="_blank" rel="noopener noreferrer" className="om-html-detail-tool-btn">
-                    <RemixIcon name="github-fill" size={13} />
+                    <RemixIcon name="code-s-slash-line" size={13} />
                     <span>{t('Source')}{activeItem.sourceLicense ? ` · ${activeItem.sourceLicense}` : ''}</span>
                   </a>
                 )}
