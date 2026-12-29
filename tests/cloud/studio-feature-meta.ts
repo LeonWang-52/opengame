@@ -4,8 +4,8 @@ import type { createApiFixture } from './api-integration.test.ts';
 
 export async function assertStudioFeatureMeta(spaHtml: string, fixture: typeof createApiFixture) {
   assert.doesNotMatch(spaHtml, /cloud-features|data-game-shell/);
-  assert.doesNotMatch(spaHtml, /data-html-community-disabled/);
-  const withoutCommunity = fixture({ config: { HTML_COMMUNITY_ENABLED: 'false' } });
+  assert.match(spaHtml, /data-html-community-disabled="1"/);
+  const withoutCommunity = fixture();
   const withoutCommunityHtml = await (await withoutCommunity.app.request('/editor/client-route')).text();
   assert.match(withoutCommunityHtml, /<meta name="openmotion-runtime" [^>]*data-html-community-disabled="1"/);
   for (const path of ['/html-explore', '/profile', '/profile/links', '/html', '/zh/html-explore/orbit', '/ja/html',

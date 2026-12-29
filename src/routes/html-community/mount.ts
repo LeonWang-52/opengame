@@ -61,7 +61,7 @@ export function createHtmlCommunityRuntime(deps: {
   shareOrigin: string;
   appOrigin: string;
 }) {
-  const enabled = deps.config.HTML_COMMUNITY_ENABLED !== false;
+  const enabled = deps.config.HTML_COMMUNITY_ENABLED === true;
   const publisher = createCloudHtmlArtifactPublisher({
     shareOrigin: deps.shareOrigin,
     trustedOrigins: [
