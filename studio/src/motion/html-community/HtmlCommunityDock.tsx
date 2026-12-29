@@ -145,36 +145,13 @@ export function HtmlCommunitySearchInput({
   query,
   onQueryChange,
   titles,
-  horizontal = false,
 }: {
   query: string;
   onQueryChange: (next: string) => void;
   titles: readonly string[];
-  horizontal?: boolean;
 }) {
   const { t } = useI18n();
   const searchRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
-
-  // Cascader sets its initial expansion on mount. Only switch variants while idle.
-  useLayoutEffect(() => {
-    const shell = searchRef.current;
-    const dock = shell?.parentElement;
-    if (!horizontal || !shell || !dock || query) return;
-    const sync = () => {
-      if (!shell.contains(document.activeElement)) {
-        setCompact(dock.clientWidth > 0 && dock.clientWidth < 640);
-      }
-    };
-    sync();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
-    observer?.observe(dock);
-    shell.addEventListener('focusout', sync);
-    return () => {
-      observer?.disconnect();
-      shell.removeEventListener('focusout', sync);
-    };
-  }, [horizontal, query]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -204,8 +181,7 @@ export function HtmlCommunitySearchInput({
       }}
     >
       <Cascader
-        key={compact ? 'compact' : 'search'}
-        mode={query ? 'clear' : compact ? 'compact' : 'search'}
+        mode={query ? 'clear' : 'compact'}
         label={label}
         labels={{ search: label, expand: label, clear: t('Clear search'), suggestions: label }}
         placeholder={t('Search HTML works…')}
@@ -492,7 +468,7 @@ export function HtmlCommunityDock({
         )}
 
         {isHorizontal && onQueryChange && (
-          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} horizontal />
+          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} />
         )}
       </div>
     </nav>

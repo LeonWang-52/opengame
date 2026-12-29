@@ -183,13 +183,15 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
         onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} /></I18nProvider>);
     });
     const input = container.querySelector<HTMLInputElement>('[role="combobox"][aria-label="Search HTML works"]')!;
+    expect(input.hidden).toBe(true);
     const press = (key: string) => act(async () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     });
     await act(async () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
     });
-    expect(document.activeElement).toBe(input);
+    await vi.waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.hidden).toBe(false);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'orb');
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -210,6 +212,7 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
       expect(feed).toHaveBeenLastCalledWith(expect.objectContaining({ query: undefined }));
       await press('Escape');
       expect(document.activeElement).not.toBe(input);
+      expect(input.hidden).toBe(true);
     } finally {
       vi.useRealTimers();
     }
