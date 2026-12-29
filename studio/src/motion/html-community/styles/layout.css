@@ -652,7 +652,7 @@
 }
 
 .om-html-dock-wrap[data-layout="horizontal"] .om-html-search-shell {
-  width: clamp(160px, 16vw, 220px);
+  --om-html-search-width: clamp(160px, 16vw, 220px);
 }
 
 .om-html-cat-rail::-webkit-scrollbar {
@@ -955,23 +955,38 @@
   min-width: 0;
 }
 
+/* Animate the flex item so the categories yield space while the search icon stays put. */
 .om-html-search-shell {
-  width: 100%;
+  width: var(--om-html-search-width, 100%);
+  margin-inline-start: auto;
   flex-shrink: 0;
   min-width: 0;
 }
 
-/* Cascader owns the focus ring and the collapsed button size. */
+.om-html-search-shell:has(input[hidden]) {
+  width: 38px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .om-html-search-shell {
+    transition: width var(--motion-duration-normal) var(--motion-ease-out);
+  }
+}
+
+/* Cascader owns the focus ring. */
 :root[data-motion-ui][data-motion-studio] .om-html-search-shell input:focus-visible {
   outline: none;
 }
 
-.om-html-search-shell [data-slot="cascader"]:has(input:not([hidden])) {
+.om-html-search-shell [data-slot="cascader"] {
   width: 100%;
+  justify-content: flex-end;
+  padding-inline-end: var(--motion-space-2);
+  transition: none;
 }
 
-.om-html-dock-wrap[data-layout="horizontal"] .om-html-search-shell:has(input[hidden]) {
-  width: auto;
+.om-html-search-shell [data-slot="cascader"] > button {
+  flex-shrink: 0;
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-sort-trigger {

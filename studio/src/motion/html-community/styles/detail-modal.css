@@ -882,10 +882,6 @@
     gap: var(--motion-space-8);
   }
 
-  .om-html-search-shell {
-    width: 100%;
-  }
-
   .om-html-cat-rail-shell {
     flex-direction: row;
     align-items: center;
