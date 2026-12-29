@@ -453,16 +453,6 @@
   transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-[data-motion-studio] .om-html-warm-cta-shimmer {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-[data-motion-studio] .om-html-warm-cta-shimmer::after {
-  display: none;
-}
-
 .om-html-publishing-fill[data-stage="0"] {
   width: 100%;
   transform: scaleX(0.16);
@@ -502,16 +492,6 @@
 .om-html-share-panel[data-reveal="3"] {
   animation: omHtmlStageEnter var(--motion-duration-normal) var(--motion-ease-out) both;
   animation-delay: 150ms;
-}
-
-[data-motion-studio] .om-html-celebrate-emblem-btn {
-  position: relative;
-  isolation: isolate;
-}
-
-[data-motion-studio] .om-html-celebrate-emblem-btn::before,
-[data-motion-studio] .om-html-celebrate-emblem-btn::after {
-  display: none;
 }
 
 .om-html-live-beacon {
@@ -697,15 +677,12 @@
   .om-html-upload-step[data-state="done"] .om-html-upload-step-num,
   .om-html-drop-medallion-wrap::before,
   .om-html-drop-medallion-wrap::after,
-  [data-motion-studio] .om-html-warm-cta-shimmer::after,
   .om-html-publishing-orbit,
   .om-html-publishing-fill::after,
   .om-html-publishing-step[data-state="done"] .om-html-publishing-dot,
   .om-html-celebrate-hero[data-reveal="1"],
   .om-html-cover-showcase[data-reveal="2"],
   .om-html-share-panel[data-reveal="3"],
-  [data-motion-studio] .om-html-celebrate-emblem-btn::before,
-  [data-motion-studio] .om-html-celebrate-emblem-btn::after,
   .om-html-live-beacon,
   .om-html-cover-sheen,
   .om-html-drop-curtain-card {

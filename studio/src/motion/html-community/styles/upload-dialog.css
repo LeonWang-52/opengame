@@ -538,14 +538,30 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--motion-space-12);
-  padding: var(--motion-space-12) var(--motion-space-16);
+  min-height: 128px;
+  padding: var(--motion-space-20) var(--motion-space-16);
   border-radius: var(--motion-radius-xl);
-  background: var(--om-upload-surface, light-dark(var(--motion-hover), var(--motion-chrome-active)));
+  background: var(--motion-neutral-n3) url("../celebrate-backdrop.webp") center 52% / cover no-repeat;
+}
+
+/* The artwork is bright in both themes, so its text uses fixed neutrals. */
+[data-motion-studio] .om-html-celebrate-hero-main :is(h3, h3 ~ .om-html-status-pill, .text-text-muted) {
+  color: var(--motion-neutral-n11);
+}
+
+[data-motion-studio] .om-html-celebrate-hero-main .om-html-status-pill {
+  background: var(--motion-neutral-n0);
+}
+
+[data-motion-studio] .om-html-celebrate-title {
+  font-size: var(--motion-text-section);
+  line-height: 1.25;
 }
 
 .om-html-celebrate-hero-main {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--motion-space-12);
   min-width: 0;
   flex: 1 1 260px;
@@ -566,39 +582,45 @@
   align-content: start;
 }
 
-[data-motion-studio] .om-html-celebrate-emblem-btn {
-  display: grid;
-  place-items: center;
-  width: var(--motion-space-40);
-  height: var(--motion-space-40);
-  flex-shrink: 0;
-  border: 0;
-  padding: 0;
-  border-radius: var(--motion-radius-full);
-  background: var(--motion-success);
-  color: var(--motion-on-action);
-  box-shadow: var(--motion-shadow-md);
-  cursor: pointer;
-  animation: omHtmlEmblemPop var(--motion-duration-normal) var(--motion-ease-out);
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-[data-motion-studio] .om-html-celebrate-emblem-btn:hover {
-  transform: scale(1.06);
-}
-
-@keyframes omHtmlEmblemPop {
-  0% {
-    transform: scale(0.6);
-    opacity: 0;
+/* Side by side, the share column sets the row height and every preview tab fills it. */
+@media (min-width: 721px) {
+  .om-html-celebrate-grid {
+    grid-auto-rows: minmax(280px, auto);
+    align-items: stretch;
   }
-  70% {
-    transform: scale(1.08);
-    opacity: 1;
+
+  .om-html-celebrate-grid > .om-html-share-panel {
+    grid-template-rows: 1fr;
+    align-content: stretch;
   }
-  100% {
-    transform: scale(1);
-    opacity: 1;
+
+  .om-html-celebrate-grid > .om-html-cover-showcase {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 0;
+    min-height: 100%;
+  }
+
+  .om-html-celebrate-grid .om-html-cover-browser {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .om-html-celebrate-grid .om-html-cover-community-card,
+  .om-html-celebrate-grid .om-html-cover-mobile-stage {
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+
+  .om-html-celebrate-grid .om-html-cover-phone {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+
+  .om-html-celebrate-grid :is(.om-html-cover-viewport-desktop, .om-html-cover-viewport-card, .om-html-cover-viewport-mobile) {
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    aspect-ratio: auto;
   }
 }
 
@@ -851,6 +873,7 @@
 
 .om-html-link-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--motion-space-10);
   padding: var(--motion-space-12);
@@ -869,11 +892,24 @@
   color: var(--motion-muted);
 }
 
-.om-html-link-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--motion-space-8);
+:root[data-motion-ui][data-motion-studio] .om-html-link-copy-btn {
+  flex: 0 0 auto;
+  width: var(--motion-control-sm);
+  height: var(--motion-control-sm);
+  min-height: var(--motion-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: transparent;
+  color: var(--motion-strong);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-link-copy-btn:is(:hover, :focus-visible) {
+  background: var(--motion-hover);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-html-link-copy-btn[data-copied="true"] {
+  color: var(--motion-success);
 }
 
 .om-html-qr-card {
@@ -936,7 +972,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .om-html-celebrate-emblem-btn,
   .om-html-publishing-card,
   .om-html-publishing-step[data-state="active"] .om-html-publishing-dot svg {
     animation: none;
@@ -1288,10 +1323,22 @@
 
 .om-html-share-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: var(--motion-space-8);
+  gap: var(--motion-space-6);
+}
+
+[data-motion-studio] .om-html-share-actions > .om-html-warm-soft-btn {
+  flex: 1 1 auto;
+  gap: var(--motion-space-4);
+  min-width: 0;
+  padding-inline: var(--motion-space-8);
+  font-size: var(--motion-text-xs);
+}
+
+.om-html-share-actions > .om-html-warm-soft-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .om-html-mcp-endpoint {

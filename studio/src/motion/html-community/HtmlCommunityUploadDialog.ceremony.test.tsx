@@ -304,13 +304,21 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="celebrate"]')).not.toBeNull();
       expect(document.body.querySelector('.om-html-cover-sheen')).not.toBeNull();
       expect(document.body.querySelector('.om-html-live-beacon')).not.toBeNull();
+      expect(document.body.querySelector('.om-html-celebrate-hero button')).toBeNull();
+      expect(document.body.querySelector('.om-html-holo-card .om-html-link-url-row')).not.toBeNull();
 
       const saveQrBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Save QR'));
       expect(saveQrBtn).toBeDefined();
 
+      // Profile link sits directly above the QR card; the footer groups Share another before Done
+      const qrCard = document.body.querySelector('.om-html-qr-card');
+      expect(qrCard?.previousElementSibling?.textContent).toContain('View in My Profile');
+      const footerButtons = Array.from(document.body.querySelectorAll('.om-html-upload-footer button'));
+      expect(footerButtons.map(btn => btn.textContent?.trim())).toEqual(['Share another', 'Done']);
+
       // Clicking Copy link triggers clipboard write, confirms on the button, and fires share confetti
-      const copyBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Copy link'));
-      expect(copyBtn).toBeDefined();
+      const copyBtn = document.body.querySelector<HTMLButtonElement>('.om-html-link-url-row button[aria-label="Copy link"]');
+      expect(copyBtn).not.toBeNull();
       expect(document.body.textContent).not.toContain('Copy embed code');
       await act(async () => {
         copyBtn!.click();
@@ -318,17 +326,8 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
       });
 
       expect(clipboardWrite).toHaveBeenCalledWith('https://open-design.app/artifact/proj-1/slug-1');
-      expect(copyBtn!.textContent).toContain('Copied');
+      expect(copyBtn!.getAttribute('aria-label')).toBe('Copied');
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="share"]')).not.toBeNull();
-
-      // Pop confetti button fires full celebrate burst again
-      const popBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Pop confetti'));
-      expect(popBtn).toBeDefined();
-      await act(async () => {
-        popBtn!.click();
-        await flushMicrotasks();
-      });
-      expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="celebrate"]')).not.toBeNull();
     } finally {
       window.matchMedia = originalMatchMedia;
     }

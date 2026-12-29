@@ -521,6 +521,7 @@ export function HtmlCommunityUploadDialog({
               <HtmlUploadResultPanel
                 item={result.item} updatingItem={updatingItem} nextVersionNum={nextVersionNum}
                 resultPreview={resultPreview} coverTab={coverTab} onSelectCoverTab={setCoverTab} onFireConfetti={fireConfetti}
+                onViewProfile={() => { onClose(); onOpenProfile(); }}
               />
             ) : step === 1 ? (
               <HtmlUploadDropzone
@@ -546,17 +547,12 @@ export function HtmlCommunityUploadDialog({
           {!submitting && ((step === 3 && Boolean(result)) || step === 2 || (step === 1 && sourceTab === 'paste')) && (
             <div className="om-html-upload-footer">
               {step === 3 && result ? (
-                <>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
                   <Button type="button" size="sm" variant="ghost" onClick={resetWizard}>
                     <RemixIcon name="upload-2-line" size={14} /><span>{t('Share another')}</span>
                   </Button>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" variant="ghost" onClick={() => { onClose(); onOpenProfile(); }}>
-                      <RemixIcon name="user-3-line" size={14} /><span>{t('View in My Profile')}</span>
-                    </Button>
-                    <Button type="button" variant="plain" className="om-html-warm-cta" onClick={onClose}>{t('Done')}</Button>
-                  </div>
-                </>
+                  <Button type="button" variant="plain" className="om-html-warm-cta" onClick={onClose}>{t('Done')}</Button>
+                </div>
               ) : step === 2 ? (
                 <PromptButton
                   type="button"

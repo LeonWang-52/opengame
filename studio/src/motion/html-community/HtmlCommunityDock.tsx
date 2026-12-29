@@ -77,7 +77,7 @@ export function HtmlCommunitySortTabs({
       label={t('Feed sort')}
       defaultValue={mountState.initialValue}
       items={items}
-      className="om-html-feed-sort-sliding [&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
+      className="[&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
       onValueChange={next => {
         const nextSort = next as HtmlCommunitySortMode;
         lastSelectedRef.current = nextSort;
