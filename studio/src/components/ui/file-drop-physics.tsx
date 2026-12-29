@@ -436,7 +436,7 @@ export function FileDropPhysics({
               <UploadCloud className={isCompactDrop ? "size-4" : "size-5"} aria-hidden />
             </motion.span>
             <span className={cn("grid min-w-0 gap-0.5", isCompactDrop ? "flex-1" : "justify-items-center")}>
-              <span className="text-sm font-medium" style={{ color: INK_PRIMARY }}>
+              <span className="text-step-13 font-medium" style={{ color: INK_PRIMARY }}>
                 {over ? labels.dropActive : labels.dropIdle}
               </span>
               <span className="text-xs" style={{ color: INK_MUTED }}>{hint}</span>
