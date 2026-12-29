@@ -19,18 +19,7 @@ import {
   type HtmlCommunityHotTopic,
   type HtmlCommunitySortMode,
 } from '../../../../shared/html-community';
-import {
-  localizedHtmlCommunityPath,
-  localizedHtmlTagPath,
-  type HtmlCommunityLocale,
-} from '../../../../shared/localized-html-community';
-
-function toHtmlLocale(locale: string): HtmlCommunityLocale {
-  if (locale === 'zh' || locale === 'zh-CN') return 'zh-CN';
-  if (locale === 'pt' || locale === 'pt-BR') return 'pt-BR';
-  const supported: ReadonlySet<string> = new Set(['en', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'it', 'tr']);
-  return supported.has(locale) ? (locale as HtmlCommunityLocale) : 'en';
-}
+import { localizedHtmlCommunityPath, localizedHtmlTagPath } from '../../../../shared/localized-html-community';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -113,7 +102,6 @@ export function HtmlCommunityTopicsBar({
   onToggleTopic: (tag: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const htmlLocale = toHtmlLocale(locale);
   if (!loadingInitial && hotTopics.length === 0) return null;
   return (
     <section className="om-html-main-topics" aria-label={t('Topics to Follow')}>
@@ -128,7 +116,7 @@ export function HtmlCommunityTopicsBar({
               return (
                 <a
                   key={tp.tag}
-                  href={localizedHtmlTagPath(htmlLocale, tp.tag)}
+                  href={localizedHtmlTagPath(locale, tp.tag)}
                   className={buttonClasses('plain', '', 'om-html-topic-pill')}
                   data-followed={followed || undefined}
                   data-active={active || undefined}
@@ -356,10 +344,9 @@ export function HtmlCommunityDock({
     fillIcon: string,
   ) {
     const selected = category === id;
-    const htmlLocale = toHtmlLocale(locale);
     const href = id === 'all'
-      ? localizedHtmlCommunityPath(htmlLocale)
-      : `${localizedHtmlCommunityPath(htmlLocale)}/category/${id}`;
+      ? localizedHtmlCommunityPath(locale)
+      : `${localizedHtmlCommunityPath(locale)}/category/${id}`;
     return (
       <Menu.Item
         key={id}
