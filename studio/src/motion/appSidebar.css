@@ -778,25 +778,29 @@ button.om-app-brand {
   overflow: hidden;
 }
 
+/* Keep the workspace controls in their own row when the Explore switcher is visible. */
+.om-app-stage-body:has(> .om-explore-module-tabs-bar) > :is(.om-stage-top-right-bar, .om-app-collapsed-bar[data-variant='bar']) {
+  position: relative;
+  flex-shrink: 0;
+  inset: auto;
+}
+
 .om-explore-module-tabs-bar {
   position: relative;
   z-index: 15;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: var(--motion-space-4) var(--motion-space-24) var(--motion-space-8);
+  padding: var(--motion-space-4) var(--motion-space-8) var(--motion-space-8);
+  overflow-x: auto;
+  scrollbar-width: none;
+  justify-content: safe center;
   background: var(--motion-bg);
 }
 
-.om-app-stage-body:has(> .om-explore-module-tabs-bar) > .motion-workspace {
-  margin-block-start: 0;
-  padding-block-start: 0;
-}
-
-.om-app-stage-body:has(> .om-explore-module-tabs-bar) :is(.om-explore, .om-game-scroll, .om-mcp-page:not([data-in-settings])):not([hidden], [hidden] *) {
-  padding-block-start: 0;
-  scroll-padding-block-start: 0;
+/* The tab row already reserves space above either Explore scroller. */
+.om-explore-module-tabs-bar + .motion-workspace {
+  --stage-inset: 0px;
 }
 
 .om-app-stage-body:has(> .om-explore-module-tabs-bar) .om-home-landing {

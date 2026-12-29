@@ -168,6 +168,16 @@ describe('Studio UI layout regressions', () => {
     expect(tsx).toContain('extraCss="h2{text-wrap:balance;}"');
   });
 
+  it('keeps the workspace controls, Explore tabs and first row of cards in separate rows', () => {
+    const css = readStudioCss('./appSidebar.css');
+    const controls = css.match(/\.om-app-stage-body:has\(> \.om-explore-module-tabs-bar\) > :is\(([^{}]+)\)\s*\{([^}]*)\}/);
+    expect(controls?.[1]).toContain('.om-stage-top-right-bar');
+    expect(controls?.[1]).toContain('.om-app-collapsed-bar');
+    expect(controls?.[2]).toContain('position: relative;');
+    const workspace = css.match(/\.om-explore-module-tabs-bar \+ \.motion-workspace\s*\{([^}]*)\}/);
+    expect(workspace?.[1]).toContain('--stage-inset: 0px;');
+  });
+
   it('keeps outer stage clearance for non-empty video and image-dock studio bars without double-padding the library', () => {
     const assetsCss = readStudioCss('./assets.css');
     const outerRule = assetsCss.match(
