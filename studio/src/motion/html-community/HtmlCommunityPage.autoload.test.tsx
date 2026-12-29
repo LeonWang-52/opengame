@@ -170,6 +170,51 @@ describe('HtmlCommunityPage automatic scroll loading', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([false, true])('searches for suggested titles and clears the query (workspace %s)', async workspaceRail => {
+    vi.spyOn(tracking, 'trackHtmlExploreSearch').mockImplementation(() => {});
+    const feed = vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([
+      makeItem('1', 'Orbit Game', 'games', 'alice'),
+      makeItem('2', 'Orbit Game', 'games', 'bob'),
+      makeItem('3', 'Chess', 'games', 'bob'),
+    ], null, 3));
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<I18nProvider locale="en"><HtmlCommunityPage workspaceRail={workspaceRail}
+        onRemixItem={() => {}} onOpenProfile={() => {}} onOpenMcp={() => {}} /></I18nProvider>);
+    });
+    const input = container.querySelector<HTMLInputElement>('[role="combobox"][aria-label="Search HTML works"]')!;
+    const press = (key: string) => act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'orb');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const options = container.querySelectorAll('[role="listbox"] [role="option"]');
+    expect(Array.from(options, node => node.textContent)).toEqual(['Orbit Game']);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await press('ArrowDown');
+      await press('Enter');
+      expect(input.value).toBe('Orbit Game');
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(feed).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'Orbit Game' }));
+      await press('Escape');
+      expect(input.value).toBe('');
+      expect(container.querySelector('[role="listbox"]')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(feed).toHaveBeenLastCalledWith(expect.objectContaining({ query: undefined }));
+      await press('Escape');
+      expect(document.activeElement).not.toBe(input);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['drop', 'picker'])('tracks one create action for a hero upload via %s', async source => {
     vi.spyOn(htmlCommunityClient, 'fetchFeed').mockResolvedValue(makeFeedResponse([], null, 0));
     vi.spyOn(htmlCommunityClient, 'fetchWorkspaceProjects').mockResolvedValue({ projects: [] });

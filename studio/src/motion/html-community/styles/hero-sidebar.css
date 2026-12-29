@@ -397,7 +397,7 @@
 }
 
 @container html-feed (width < 480px) {
-  .om-html-dock-wrap[data-layout="horizontal"] .om-html-dock {
+  .om-html-dock-wrap[data-layout="horizontal"] .om-html-dock:has(.om-html-search-shell input:not([hidden])) {
     flex-direction: column;
     align-items: stretch;
   }

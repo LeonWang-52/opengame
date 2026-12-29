@@ -956,51 +956,22 @@
 }
 
 .om-html-search-shell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--motion-space-6);
   width: 100%;
   flex-shrink: 0;
-  height: var(--motion-control);
   min-width: 0;
-  min-height: var(--motion-control);
-  overflow: hidden;
-  padding: 0 var(--motion-space-10);
-  border: 0;
-  border-radius: var(--motion-radius-full);
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  color: var(--motion-muted);
-  transition:
-    background-color var(--motion-duration-normal) var(--motion-ease-out),
-    box-shadow var(--motion-duration-normal) var(--motion-ease-out);
 }
 
-.om-html-search-shell:hover {
-  background: color-mix(in srgb, var(--motion-text) 12%, transparent);
-  color: var(--motion-text);
-}
-
-.om-html-search-shell:focus-within {
-  background: var(--motion-panel);
-  color: var(--motion-text);
-  box-shadow: inset 0 0 0 1px var(--motion-focus);
-}
-
-.om-html-search-icon {
-  flex-shrink: 0;
-}
-
-:root[data-motion-ui][data-motion-studio] .om-html-search-input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--motion-text);
-  font: inherit;
-  font-size: var(--motion-text-sm);
+/* Cascader owns the focus ring and the collapsed button size. */
+:root[data-motion-ui][data-motion-studio] .om-html-search-shell input:focus-visible {
   outline: none;
-  box-shadow: none;
+}
+
+.om-html-search-shell [data-slot="cascader"]:has(input:not([hidden])) {
+  width: 100%;
+}
+
+.om-html-dock-wrap[data-layout="horizontal"] .om-html-search-shell:has(input[hidden]) {
+  width: auto;
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-sort-trigger {

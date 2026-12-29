@@ -91,6 +91,7 @@ export function HtmlCommunityPage({
   const write = useHtmlCommunityWrite(guest, onNotify);
   const [commentsRequested, setCommentsRequested] = useState(false);
   const [items, setItems] = useState<HtmlCommunityItem[]>([]);
+  const searchTitles = useMemo(() => [...new Set(items.map(item => item.title))], [items]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -582,6 +583,7 @@ export function HtmlCommunityPage({
               category={category}
               onSelectCategory={setCategory}
               query={query}
+              searchTitles={searchTitles}
               onQueryChange={setQuery}
               onOpenUpload={openFreshUpload}
             />
@@ -595,6 +597,7 @@ export function HtmlCommunityPage({
                 category={category}
                 onSelectCategory={setCategory}
                 query={query}
+                searchTitles={searchTitles}
                 onQueryChange={setQuery}
               />
             )}

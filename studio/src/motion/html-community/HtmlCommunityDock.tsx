@@ -1,6 +1,7 @@
 import { Button, buttonClasses } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Button as PromptButton } from 'open-design-ui-prompt/button';
+import { Cascader } from 'open-design-ui-studio/cascader';
 import { Menu } from 'open-design-ui-prompt/menu';
 import { TabsSliding } from 'open-design-ui-prompt/tabs-sliding';
 import {
@@ -143,68 +144,81 @@ export function HtmlCommunityTopicsBar({
 export function HtmlCommunitySearchInput({
   query,
   onQueryChange,
+  titles,
+  horizontal = false,
 }: {
   query: string;
   onQueryChange: (next: string) => void;
+  titles: readonly string[];
+  horizontal?: boolean;
 }) {
   const { t } = useI18n();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
 
-  // Global `/` shortcut to focus search & Escape cleanup.
+  // Cascader sets its initial expansion on mount. Only switch variants while idle.
+  useLayoutEffect(() => {
+    const shell = searchRef.current;
+    const dock = shell?.parentElement;
+    if (!horizontal || !shell || !dock || query) return;
+    const sync = () => {
+      if (!shell.contains(document.activeElement)) {
+        setCompact(dock.clientWidth > 0 && dock.clientWidth < 640);
+      }
+    };
+    sync();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+    observer?.observe(dock);
+    shell.addEventListener('focusout', sync);
+    return () => {
+      observer?.disconnect();
+      shell.removeEventListener('focusout', sync);
+    };
+  }, [horizontal, query]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const inEditable = Boolean(
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable),
-      );
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !inEditable) {
-        e.preventDefault();
-        requestAnimationFrame(() => searchInputRef.current?.focus());
-        return;
-      }
-      if (e.key === 'Escape') {
-        if (document.activeElement === searchInputRef.current) {
-          if (query) {
-            onQueryChange('');
-          } else {
-            searchInputRef.current?.blur();
-          }
-        }
-      }
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const target = e.target;
+      if (target instanceof HTMLElement && (target.matches('input, textarea') || target.isContentEditable)) return;
+      const input = searchRef.current?.querySelector('input');
+      if (!input) return;
+      e.preventDefault();
+      if (input.hidden) searchRef.current?.querySelector('button')?.click();
+      else input.focus();
     };
-
     document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onQueryChange, query]);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
 
+  const label = t('Search HTML works');
   return (
-    <div className="om-html-search-shell" data-expanded="true">
-      <RemixIcon name="search-line" size={14} className="om-html-search-icon" />
-      <input
-        ref={searchInputRef}
-        data-panel-search-input=""
-        className="om-html-search-input"
-        value={query}
-        onChange={e => onQueryChange(e.target.value)}
+    <div
+      ref={searchRef}
+      className="om-html-search-shell"
+      data-odui-surface=""
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+        if (query) onQueryChange('');
+        else e.currentTarget.querySelector('input')?.blur();
+      }}
+    >
+      <Cascader
+        key={compact ? 'compact' : 'search'}
+        mode={query ? 'clear' : compact ? 'compact' : 'search'}
+        label={label}
+        labels={{ search: label, expand: label, clear: t('Clear search'), suggestions: label }}
         placeholder={t('Search HTML works…')}
-        aria-label={t('Search HTML works')}
+        value={query}
+        onValueChange={onQueryChange}
+        suggestions={text => {
+          const term = text.trim().toLowerCase();
+          return titles.filter(title => {
+            const name = title.toLowerCase();
+            return name !== term && name.includes(term);
+          }).slice(0, 5);
+        }}
       />
-      {query && (
-        <IconButton
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-label={t('Clear search')}
-          onMouseDown={e => e.preventDefault()}
-          onClick={() => {
-            onQueryChange('');
-            searchInputRef.current?.focus();
-          }}
-          icon={<RemixIcon name="close-line" size={12} />}
-        />
-      )}
     </div>
   );
 }
@@ -215,6 +229,7 @@ type HtmlCommunityDockProps = {
   category: HtmlCommunityCategory | 'all';
   onSelectCategory: (next: HtmlCommunityCategory | 'all') => void;
   query?: string;
+  searchTitles?: readonly string[];
   onQueryChange?: (next: string) => void;
   onOpenUpload?: () => void;
 };
@@ -225,6 +240,7 @@ export function HtmlCommunityDock({
   category,
   onSelectCategory,
   query,
+  searchTitles = [],
   onQueryChange,
   onOpenUpload,
 }: HtmlCommunityDockProps) {
@@ -392,7 +408,7 @@ export function HtmlCommunityDock({
     >
       <div ref={dockRef} className="om-html-dock">
         {!isHorizontal && onQueryChange && (
-          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} />
+          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} />
         )}
 
         <div
@@ -476,7 +492,7 @@ export function HtmlCommunityDock({
         )}
 
         {isHorizontal && onQueryChange && (
-          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} />
+          <HtmlCommunitySearchInput query={query ?? ''} onQueryChange={onQueryChange} titles={searchTitles} horizontal />
         )}
       </div>
     </nav>
