@@ -561,7 +561,13 @@ export function HtmlCommunityUploadDialog({
             <div className="om-html-upload-footer">
               {published ? (
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant="ghost" onClick={resetWizard}>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="secondary"
+                    className="gap-1.5 rounded-full text-step-12 font-semibold [--motion-hover:transparent] enabled:hover:border-text-1"
+                    onClick={resetWizard}
+                  >
                     <RemixIcon name="upload-2-line" size={14} /><span>{t('Share another')}</span>
                   </Button>
                   <Button type="button" variant="plain" className="om-html-warm-cta" onClick={onClose}>{t('Done')}</Button>
