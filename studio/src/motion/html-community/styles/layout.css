@@ -296,7 +296,7 @@
   padding: var(--motion-space-2);
   border: 0;
   border-radius: var(--motion-radius-lg);
-  background: color-mix(in srgb, var(--motion-yearend-arcade-ink) 5%, transparent);
+  background: var(--motion-inset);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-html-hero-strip-btn {
@@ -313,7 +313,7 @@
   box-shadow: none;
   border-radius: var(--motion-radius-md);
   background: transparent;
-  color: color-mix(in srgb, var(--motion-yearend-arcade-ink) 80%, transparent);
+  color: var(--motion-text);
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-semibold);
   white-space: nowrap;
@@ -327,14 +327,14 @@
 :root[data-motion-ui][data-motion-studio] .om-html-scroll .om-html-hero .om-html-hero-strip button.om-html-hero-strip-btn:is(:hover, :focus-visible) {
   border: 0;
   box-shadow: var(--motion-shadow-xs);
-  background-color: var(--motion-yearend-arcade-white);
-  color: var(--motion-yearend-arcade-ink);
+  background-color: var(--motion-raised);
+  color: var(--motion-strong);
 }
 
 .om-html-hero-strip-sep {
   width: 1px;
   height: var(--motion-space-16);
-  background: color-mix(in srgb, var(--motion-yearend-arcade-ink) 12%, transparent);
+  background: var(--motion-border);
   flex-shrink: 0;
 }
 

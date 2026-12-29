@@ -242,7 +242,7 @@
 
 .om-html-step2-error-bar [data-slot="alert"] {
   pointer-events: auto;
-  backdrop-filter: blur(12px);
+  background: var(--motion-panel);
   box-shadow: var(--motion-shadow-lg);
 }
 
@@ -313,7 +313,7 @@
   scrollbar-width: thin;
 }
 
-.om-html-step2-form-blur {
+.om-html-step2-form-fade {
   position: absolute;
   inset-inline: 0;
   z-index: 2;
@@ -323,11 +323,11 @@
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.om-html-step2-form-blur[data-visible="true"] {
+.om-html-step2-form-fade[data-visible="true"] {
   opacity: 1;
 }
 
-.om-html-step2-form-blur[data-edge="bottom"] {
+.om-html-step2-form-fade[data-edge="bottom"] {
   bottom: 0;
   background: linear-gradient(
     to bottom,
@@ -337,7 +337,7 @@
   );
 }
 
-.om-html-step2-form-blur[data-edge="top"] {
+.om-html-step2-form-fade[data-edge="top"] {
   top: 0;
   height: 36px;
   background: linear-gradient(
@@ -346,67 +346,6 @@
     color-mix(in srgb, var(--om-upload-bg, var(--motion-bg)) 52%, transparent) 58%,
     var(--om-upload-bg, var(--motion-bg)) 100%
   );
-}
-
-.om-html-step2-form-blur-layer {
-  position: absolute;
-  inset: 0;
-}
-
-.om-html-step2-form-blur[data-edge="bottom"] .om-html-step2-form-blur-layer:nth-child(1) {
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
-  mask-image: linear-gradient(to bottom, transparent 0%, var(--motion-text) 28%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, var(--motion-text) 28%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="bottom"] .om-html-step2-form-blur-layer:nth-child(2) {
-  backdrop-filter: blur(3.5px);
-  -webkit-backdrop-filter: blur(3.5px);
-  mask-image: linear-gradient(to bottom, transparent 22%, var(--motion-text) 56%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 22%, var(--motion-text) 56%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="bottom"] .om-html-step2-form-blur-layer:nth-child(3) {
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
-  mask-image: linear-gradient(to bottom, transparent 48%, var(--motion-text) 82%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, var(--motion-text) 82%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="bottom"] .om-html-step2-form-blur-layer:nth-child(4) {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  mask-image: linear-gradient(to bottom, transparent 70%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 70%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="top"] .om-html-step2-form-blur-layer:nth-child(1) {
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
-  mask-image: linear-gradient(to top, transparent 0%, var(--motion-text) 28%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to top, transparent 0%, var(--motion-text) 28%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="top"] .om-html-step2-form-blur-layer:nth-child(2) {
-  backdrop-filter: blur(3.5px);
-  -webkit-backdrop-filter: blur(3.5px);
-  mask-image: linear-gradient(to top, transparent 22%, var(--motion-text) 56%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to top, transparent 22%, var(--motion-text) 56%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="top"] .om-html-step2-form-blur-layer:nth-child(3) {
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
-  mask-image: linear-gradient(to top, transparent 48%, var(--motion-text) 82%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to top, transparent 48%, var(--motion-text) 82%, var(--motion-text) 100%);
-}
-
-.om-html-step2-form-blur[data-edge="top"] .om-html-step2-form-blur-layer:nth-child(4) {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  mask-image: linear-gradient(to top, transparent 70%, var(--motion-text) 100%);
-  -webkit-mask-image: linear-gradient(to top, transparent 70%, var(--motion-text) 100%);
 }
 
 .om-html-step2-form .om-html-field-label {
@@ -960,7 +899,7 @@
     overflow: visible;
   }
 
-  .om-html-step2-form-blur {
+  .om-html-step2-form-fade {
     display: none;
   }
 }

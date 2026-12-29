@@ -10,18 +10,18 @@ import { File as FileIcon, FileArchive, FileImage, FileText, RotateCw, UploadClo
 import { cn } from "./cn"
 
 export interface FileDropPhysicsLabels {
-  dropIdle?: string
-  dropActive?: string
-  chooseFilesAria?: string
-  upToFiles?: (maxFiles: number) => string
-  doneProgress?: (done: number, total: number) => string
-  uploaded?: string
-  uploading?: string
-  failed?: string
-  skipped?: (count: number, maxSizeMb: number) => string
-  maxFilesReached?: (maxFiles: number) => string
-  retryAria?: (fileName: string) => string
-  removeAria?: (fileName: string) => string
+  dropIdle: string
+  dropActive: string
+  chooseFilesAria: string
+  upToFiles: (maxFiles: number) => string
+  doneProgress: (done: number, total: number) => string
+  uploaded: string
+  uploading: string
+  failed: string
+  skipped: (count: number, maxSizeMb: number) => string
+  maxFilesReached: (maxFiles: number) => string
+  retryAria: (fileName: string) => string
+  removeAria: (fileName: string) => string
 }
 
 export interface FileDropPhysicsProps {
@@ -35,14 +35,14 @@ export interface FileDropPhysicsProps {
   immediateHandoff?: boolean
   /** Optional callback fired when drag-over state changes. */
   onDragStateChange?: (over: boolean) => void
-  title?: string
+  title: string
   badge?: string
-  hint?: string
+  hint: string
   /** Comma separated, same format as the input accept attribute. */
   accept?: string
   maxFiles?: number
   maxSizeMb?: number
-  labels?: FileDropPhysicsLabels
+  labels: FileDropPhysicsLabels
   footer?: React.ReactNode
   className?: string
 }
@@ -57,16 +57,16 @@ interface Row {
   dx: number
 }
 
-const PINK = "#ff8fb8"
+const BURST_COLOR = "var(--motion-creative-video)"
 const BRAND_GREEN = "var(--motion-accent)"
-const CARD_SHADOW = "0 20px 44px -20px rgba(15, 23, 42, 0.18), 0 2px 8px -2px rgba(15, 23, 42, 0.06)"
-const ICON_SHADOW = "0 10px 24px -8px rgba(15, 23, 42, 0.18)"
-const ROW_SHADOW = "0 6px 16px -8px rgba(15, 23, 42, 0.14)"
-const INK_PRIMARY = "#111318"
-const INK_MUTED = "#64748b"
-const SURFACE_SUBTLE = "#f8fafc"
-const BORDER_SUBTLE = "rgba(15, 23, 42, 0.12)"
-const BORDER_DASHED = "rgba(15, 23, 42, 0.18)"
+const CARD_SHADOW = "var(--motion-shadow-lg)"
+const ICON_SHADOW = "var(--motion-shadow-md)"
+const ROW_SHADOW = "var(--motion-shadow-sm)"
+const INK_PRIMARY = "var(--motion-strong)"
+const INK_MUTED = "var(--motion-muted)"
+const SURFACE_SUBTLE = "var(--motion-inset)"
+const BORDER_SUBTLE = "var(--motion-border)"
+const BORDER_DASHED = "var(--motion-border-strong)"
 
 const formatSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`
@@ -97,8 +97,8 @@ function Burst({ compact }: { compact?: boolean }) {
             key={i}
             className="absolute -ml-1 -mt-1 size-2 rounded-full"
             style={{
-              background: i % 2 ? "var(--motion-accent)" : PINK,
-              boxShadow: `0 0 10px ${PINK}`,
+              background: i % 2 ? "var(--motion-accent)" : BURST_COLOR,
+              boxShadow: `0 0 10px ${BURST_COLOR}`,
             }}
             initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
             animate={{ x: Math.cos(a) * r, y: Math.sin(a) * r, opacity: 0, scale: 0.2 }}
@@ -124,8 +124,7 @@ function Ring({ value, status, compact }: { value: number; status: Status; compa
         "relative grid shrink-0 place-items-center",
         compact ? "size-6" : "size-11",
       )}
-      role="img"
-      aria-label={status === "done" ? "Uploaded" : status === "error" ? "Failed" : `${Math.round(value)} percent`}
+      aria-hidden="true"
     >
       <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
         <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3" stroke={BORDER_SUBTLE} />
@@ -176,9 +175,9 @@ export function FileDropPhysics({
   onBatchComplete,
   immediateHandoff = false,
   onDragStateChange,
-  title = "Upload files",
+  title,
   badge,
-  hint = "Drop them here, or press the button.",
+  hint,
   accept,
   maxFiles = 6,
   maxSizeMb = 25,
@@ -260,14 +259,10 @@ export function FileDropPhysics({
       const take = good.slice(0, room)
       const msgs = [
         files.length - good.length
-          ? (labels?.skipped
-              ? labels.skipped(files.length - good.length, maxSizeMb)
-              : `${files.length - good.length} skipped (type or over ${maxSizeMb} MB)`)
+          ? labels.skipped(files.length - good.length, maxSizeMb)
           : "",
         good.length > take.length
-          ? (labels?.maxFilesReached
-              ? labels.maxFilesReached(maxFiles)
-              : `only ${maxFiles} files at a time`)
+          ? labels.maxFilesReached(maxFiles)
           : "",
       ].filter(Boolean)
       setNote(msgs.join(", "))
@@ -365,7 +360,7 @@ export function FileDropPhysics({
           color: INK_PRIMARY,
           boxShadow: `inset 0 0 0 1px ${BORDER_SUBTLE}, ${CARD_SHADOW}`,
         }}
-        className="relative rounded-2xl bg-white px-4 py-3"
+        className="relative rounded-2xl bg-surface px-4 py-3"
       >
         <header className="relative flex items-baseline justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -375,13 +370,7 @@ export function FileDropPhysics({
             {badge && <span className="om-html-free-badge">{badge}</span>}
           </div>
           <p aria-live="polite" className="m-0 shrink-0 text-xs tabular-nums" style={{ color: INK_MUTED }}>
-            {rows.length
-              ? labels?.doneProgress
-                ? labels.doneProgress(doneCount, rows.length)
-                : `${doneCount} of ${rows.length} done`
-              : labels?.upToFiles
-                ? labels.upToFiles(maxFiles)
-                : `Up to ${maxFiles} files`}
+            {rows.length ? labels.doneProgress(doneCount, rows.length) : labels.upToFiles(maxFiles)}
           </p>
         </header>
 
@@ -390,7 +379,7 @@ export function FileDropPhysics({
           type="button"
           layout={reduce ? undefined : "size"}
           onClick={() => input.current?.click()}
-          aria-label={labels?.chooseFilesAria ?? "Choose files to upload"}
+          aria-label={labels.chooseFilesAria}
           data-compact={isCompactDrop || undefined}
           animate={reduce ? undefined : { borderRadius: over ? 24 : isCompactDrop ? 14 : 16 }}
           transition={reduce ? undefined : { duration: 0.22, ease: "easeOut" }}
@@ -439,18 +428,18 @@ export function FileDropPhysics({
               }
               transition={{ duration: over ? 0.7 : 2.4, repeat: Infinity, ease: "easeInOut" }}
               className={cn(
-                "grid shrink-0 place-items-center text-white",
+                "grid shrink-0 place-items-center",
                 isCompactDrop ? "size-8 rounded-lg" : "size-10 rounded-xl",
               )}
-              style={{ background: BRAND_GREEN, boxShadow: ICON_SHADOW }}
+              style={{ background: BRAND_GREEN, color: "var(--motion-on-action)", boxShadow: ICON_SHADOW }}
             >
               <UploadCloud className={isCompactDrop ? "size-4" : "size-5"} aria-hidden />
             </motion.span>
             <span className={cn("grid min-w-0 gap-0.5", isCompactDrop ? "flex-1" : "justify-items-center")}>
-              <span className="truncate text-sm font-medium" style={{ color: INK_PRIMARY }}>
-                {over ? (labels?.dropActive ?? "Let go to drop") : (labels?.dropIdle ?? "Drop files here")}
+              <span className="text-sm font-medium" style={{ color: INK_PRIMARY }}>
+                {over ? labels.dropActive : labels.dropIdle}
               </span>
-              <span className="truncate text-xs" style={{ color: INK_MUTED }}>{hint}</span>
+              <span className="text-xs" style={{ color: INK_MUTED }}>{hint}</span>
             </span>
           </span>
         </motion.button>
@@ -476,7 +465,7 @@ export function FileDropPhysics({
             className="relative mt-2.5 h-1.5 overflow-hidden rounded-full"
             style={{ backgroundColor: SURFACE_SUBTLE }}
             role="progressbar"
-            aria-label="Total progress"
+            aria-label={labels.doneProgress(doneCount, rows.length)}
             aria-valuenow={Math.round(total)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -537,10 +526,10 @@ export function FileDropPhysics({
                     whileDrag={
                       reduce
                         ? undefined
-                        : { scale: 1.04, rotate: 0, zIndex: 20, boxShadow: "0 20px 34px rgba(0,0,0,0.2)" }
+                        : { scale: 1.04, rotate: 0, zIndex: 20, boxShadow: CARD_SHADOW }
                     }
                     className={cn(
-                      "relative flex cursor-grab list-none rounded-xl border bg-white active:cursor-grabbing",
+                      "relative flex cursor-grab list-none rounded-xl border bg-surface active:cursor-grabbing",
                       isMultiRow
                         ? cn(
                             "flex-col justify-between gap-2 p-2.5",
@@ -583,7 +572,7 @@ export function FileDropPhysics({
                                     if (ok && onBatchComplete) onBatchComplete([r.file])
                                   })
                                 }}
-                                aria-label={labels?.retryAria ? labels.retryAria(r.file.name) : `Retry ${r.file.name}`}
+                                aria-label={labels.retryAria(r.file.name)}
                                 initial={{ scale: 0 }}
                                 animate={{ scale: 1, rotate: [0, -20, 0] }}
                                 className="grid size-6 place-items-center rounded-md text-accent outline-none focus-visible:outline-2 focus-visible:outline-ring"
@@ -594,7 +583,7 @@ export function FileDropPhysics({
                             <motion.button
                               type="button"
                               onClick={() => setRows((x) => x.filter((y) => y.id !== r.id))}
-                              aria-label={labels?.removeAria ? labels.removeAria(r.file.name) : `Remove ${r.file.name}`}
+                              aria-label={labels.removeAria(r.file.name)}
                               className="grid size-6 shrink-0 place-items-center rounded-md outline-none focus-visible:outline-2 focus-visible:outline-ring"
                               style={{ color: INK_MUTED }}
                             >
@@ -612,10 +601,10 @@ export function FileDropPhysics({
                           </span>
                           <span className="mt-0.5 block truncate text-[10px] leading-tight" style={{ color: INK_MUTED }}>
                             {r.status === "error"
-                              ? (labels?.failed ?? "Upload failed. Nothing was lost.")
+                              ? labels.failed
                               : r.status === "done"
-                                ? `${formatSize(r.file.size)} · ${labels?.uploaded ?? "uploaded"}`
-                                : `${formatSize(r.file.size)} · ${labels?.uploading ?? "uploading"}`}
+                                ? `${formatSize(r.file.size)} · ${labels.uploaded}`
+                                : `${formatSize(r.file.size)} · ${labels.uploading}`}
                           </span>
                         </span>
                       </>
@@ -637,10 +626,10 @@ export function FileDropPhysics({
                           </span>
                           <span className="block truncate text-xs" style={{ color: INK_MUTED }}>
                             {r.status === "error"
-                              ? (labels?.failed ?? "Upload failed. Nothing was lost.")
+                              ? labels.failed
                               : r.status === "done"
-                                ? `${formatSize(r.file.size)} · ${labels?.uploaded ?? "uploaded"}`
-                                : `${formatSize(r.file.size)} · ${labels?.uploading ?? "uploading"}`}
+                                ? `${formatSize(r.file.size)} · ${labels.uploaded}`
+                                : `${formatSize(r.file.size)} · ${labels.uploading}`}
                           </span>
                         </span>
                         <Ring value={r.progress} status={r.status} />
@@ -652,7 +641,7 @@ export function FileDropPhysics({
                                 if (ok && onBatchComplete) onBatchComplete([r.file])
                               })
                             }}
-                            aria-label={labels?.retryAria ? labels.retryAria(r.file.name) : `Retry ${r.file.name}`}
+                            aria-label={labels.retryAria(r.file.name)}
                             initial={{ scale: 0 }}
                             animate={{ scale: 1, rotate: [0, -20, 0] }}
                             className="grid size-9 place-items-center rounded-lg text-accent outline-none focus-visible:outline-2 focus-visible:outline-ring"
@@ -663,7 +652,7 @@ export function FileDropPhysics({
                         <motion.button
                           type="button"
                           onClick={() => setRows((x) => x.filter((y) => y.id !== r.id))}
-                          aria-label={labels?.removeAria ? labels.removeAria(r.file.name) : `Remove ${r.file.name}`}
+                          aria-label={labels.removeAria(r.file.name)}
                           className="grid size-9 shrink-0 place-items-center rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-ring"
                           style={{ color: INK_MUTED }}
                         >

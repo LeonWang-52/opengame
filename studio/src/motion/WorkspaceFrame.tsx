@@ -154,8 +154,8 @@ function ExploreModuleTabs({
         defaultValue={mountState.initialValue}
         className="[&_[data-slot=tabs]]:gap-0 [&_[data-slot=tabs-panel]]:hidden [&_[data-slot=tabs-trigger]]:text-step-13"
         items={[
-          { value: 'featured', label: 'Featured By OpenDesign', content: null },
-          { value: 'community', label: 'OpenDesign Community', content: null },
+          { value: 'featured', label: t('Featured By OpenDesign'), content: null },
+          { value: 'community', label: t('OpenDesign Community'), content: null },
         ]}
         onValueChange={next => {
           const nextTab = next as 'community' | 'featured';

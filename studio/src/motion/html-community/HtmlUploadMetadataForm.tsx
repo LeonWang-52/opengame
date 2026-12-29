@@ -488,27 +488,17 @@ export function HtmlUploadMetadataForm({
         </details>
         </div>
         <div
-          className="om-html-step2-form-blur"
+          className="om-html-step2-form-fade"
           data-edge="top"
           data-visible={formOverflow.top || undefined}
           aria-hidden="true"
-        >
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-        </div>
+        />
         <div
-          className="om-html-step2-form-blur"
+          className="om-html-step2-form-fade"
           data-edge="bottom"
           data-visible={formOverflow.bottom || undefined}
           aria-hidden="true"
-        >
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-          <span className="om-html-step2-form-blur-layer" />
-        </div>
+        />
       </div>
     </div>
   );

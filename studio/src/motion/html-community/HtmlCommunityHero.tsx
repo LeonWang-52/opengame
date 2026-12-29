@@ -9,7 +9,7 @@ import { studioApiFetch } from '../../utils/studioApiFetch';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useIntegrationInfo } from '../useIntegrationInfo';
-import heroBackdropArt from './hero-backdrop.jpg';
+import heroBackdropArt from './hero-backdrop.webp';
 import { buildHtmlCommunityMcpSnippets, type HtmlMcpTabId } from './htmlCommunityMcp';
 import { extractDroppedFiles } from './htmlDropIngestion';
 
