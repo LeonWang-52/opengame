@@ -12,6 +12,7 @@ import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import { useV2RouteContext } from '../router/V2RouteContext';
 import { routeUpgradeClick, type UpgradeDestination } from './upgradeRouting';
 import { useAccountSummary, type CloudAccountSummary } from './AccountSettings';
+import { getHostedSubscriptionAccount, type HostedSubscriptionAccount } from './accountOffer';
 import { resolveWorkspaceBillingNotice } from './monetization/monetizationGateBus';
 import { isMaxPlanTier, isUltraPlanTier } from './yearEndFlagships';
 import { reportYearEndView, reportYearEndViewV2, useYearEndExposure, yearEndExposureKey, yearEndFields } from './yearEndTracking';
@@ -35,14 +36,30 @@ export function PricingEntry({
   const { account } = useAccountSummary();
   const cloudWeb = useCloudWebMode();
   const isTeamNonOwner = resolveWorkspaceBillingNotice(account as CloudAccountSummary | null).isTeamNonOwner;
-  const handoff = cloudWeb && !isDesktopApp() && account?.authMode !== 'dev';
-  const signedIn = account?.state === 'signed-in';
-  const binding = signedIn ? { requireAuth: true, expectedAppUserId: account.appUserId, expectedExternalWorkspaceId: account.activeWorkspace?.externalWorkspaceId } : undefined;
-  const href = campaignPricingHref(locale, productCampaignSource('header_pricing'), entryId, handoff, binding);
-  const activePlan = signedIn && !account.billingUnavailable ? account.plan : undefined;
+  const resolvedAccount = (account as HostedSubscriptionAccount | null) ?? getHostedSubscriptionAccount();
+  const handoff = cloudWeb && !isDesktopApp() && resolvedAccount?.authMode !== 'dev';
+  const signedIn = resolvedAccount?.state === 'signed-in';
+  const activePlan = account?.state === 'signed-in' && !account.billingUnavailable ? account.plan : undefined;
   const isUltra = isUltraPlanTier(activePlan);
   const isMax = isMaxPlanTier(activePlan);
   const showCampaignOffer = campaign && !isUltra;
+  const ultraTarget = showCampaignOffer && isMax
+    ? {
+        recommendedPlan: 'ultra' as const,
+        billingCycle: (resolvedAccount?.billingInterval === 'month' ? 'monthly' : 'yearly') as 'monthly' | 'yearly',
+      }
+    : undefined;
+  const resolveBinding = (targetAccount: HostedSubscriptionAccount | null) => ({
+    ...(targetAccount?.state === 'signed-in'
+      ? {
+          requireAuth: true,
+          expectedAppUserId: targetAccount.appUserId,
+          expectedExternalWorkspaceId: targetAccount.activeWorkspace?.externalWorkspaceId,
+        }
+      : {}),
+    ...ultraTarget,
+  });
+  const href = campaignPricingHref(locale, productCampaignSource('header_pricing'), entryId, handoff, resolveBinding(resolvedAccount));
   const label = t(showCampaignOffer && signedIn ? 'Upgrade' : 'Pricing');
   const aria = showCampaignOffer
     ? (isMax
@@ -87,9 +104,11 @@ export function PricingEntry({
       entry_id: clickedEntryId,
       ...templateTrackingIds(),
     });
+    const liveAccount = (account as HostedSubscriptionAccount | null) ?? getHostedSubscriptionAccount();
+    const liveHandoff = cloudWeb && !isDesktopApp() && liveAccount?.authMode !== 'dev';
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, handoff, {
-      ...binding,
+    event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, liveHandoff, {
+      ...resolveBinding(liveAccount),
       persistAuthContext: true,
     });
     const report = (destination: UpgradeDestination) => void trackMotion('ui_click', {

@@ -3,9 +3,6 @@ import { normalizeAccountSummary, privateAccountIdentity } from './normalizeAcco
 import { takeBillingAccountRefresh } from './billingReturn';
 import { deferLogoutNavigation, motionLaneEnabled, redirectAfterLogout } from '../utils/motionLane';
 import type { CloudAccountSummary, CloudSummaryApiResponse } from './cloudAccountTypes';
-import { openExternalUrl } from '../utils/platformHost';
-import { newTrackingId } from './reporting';
-import { activeSignupGrant, defaultSignupGrantImageModel } from '../../../shared/signup-grant';
 import {
   dispatchCloudSignOutAccountChanged, hasDocumentCloudAuthMeta, isCloudSignOutDispatch, isKnownCloudGuest, markInitialAccountHydrationEvent,
   resolvePendingCloudDisklessMode, setCloudAuthHint, useCloudDisklessMode, useIsKnownCloudGuest,
@@ -24,6 +21,7 @@ import { finishHostedSignoutNavigation, isSigningOut, releaseHostedSignout, requ
 import { mergedSignoutEnabled, bindStudioSignoutOwner, noteOdSessionAccount, signOutMergedSiteAmrSessionBeforeNavigation, subscribeMergedSessionChanges, type MergedSessionSource, type MergedSessionState } from './odSessionChannel';
 import { isDesktopApp } from '../utils/platformHost';
 export { buildLoginUrl } from './accountLogin';
+import { AccountSignoutButton } from './SignoutConfirmation';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import * as tracking from './pageTracking';
@@ -44,14 +42,16 @@ import { GITHUB_REPOSITORY } from './githubRepository';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { createOfferVisit, reportOfferClick, useOfferImpression, type OfferVisit } from './offerTracking';
 import { AccountOfferBadge } from './AccountOfferBadge';
-import { activeAccountOffer, buildCloudSubscriptionUrl, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES, setHostedSubscriptionAccount } from './accountOffer';
+import { activeAccountOffer, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES, setHostedSubscriptionAccount } from './accountOffer';
 import { ModelAvatar, SettingsError, SettingsLoading } from './settingsPrimitives';
 import offerStyles from './GenerationOffer.module.css';
 import { clearActiveTemplateAttribution, consumePendingAttribution, evaluateEntitlementRefresh, peekPendingAttribution, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
+import { McpAccountRecoveryBanner } from './McpAccountRecoveryBanner';
+import { resolveWorkspaceBillingNotice } from './monetization/monetizationGateBus';
 import { setMotionSignedIn } from './trackingContext';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { saveUpgradeIntent } from './upgradeIntent';
-import { formatBalance } from './balanceFormat';
+import { AccountSubscriptionMetrics } from './AccountSubscriptionMetrics';
 import { AccountTierUpgradeBar } from './monetization/AccountTierUpgradeBar';
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
@@ -974,10 +974,9 @@ export function AccountStatus({ account, busy: localBusy, action, showToast, ren
     if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
   }, []);
   const retry = failure === 'setup_failed' || failure === 'connector_unavailable';
-  const signInIcon = expired || failure
-    ? <RemixIcon name={retry ? 'refresh-line' : 'login-box-line'} size={17} />
+  const signInIcon = expired || failure ? <RemixIcon name={retry ? 'refresh-line' : 'login-box-line'} size={17} />
     : <span className="om-opendesign-mark" aria-hidden="true" />;
-  const signOut = <Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy} aria-busy={signingOut}>{signingOut ? t('Signing out…') : t('Sign out')}</Button>;
+  const signOut = <AccountSignoutButton busy={busy} signingOut={signingOut} onSignOut={() => void action('logout')} />;
   const signIn = <Button variant="ghost" className="om-button h-auto" data-primary disabled={busy} onClick={() => void action('login', undefined, signInGuideEntryIdRef.current ?? signInGuideEntryId, showSignInGuide ? { v2Area: 'entitlement_gate' } : undefined)}>{signInIcon}{t(retry ? 'Retry' : expired || failure ? 'Sign in again' : 'Sign in with OpenDesign')}</Button>;
   // When the service cannot install the sign-in component itself, this command installs it where the service looks,
   // independent of the terminal's PATH; Retry then finds it without a restart.
@@ -1031,15 +1030,9 @@ export function AccountSettings({ subscription = false, openProviders, openFreeI
   }
   const account = state.account as CloudAccountSummary | null;
   const plan = upgradePlan(account);
+  const isTeamNonOwner = signedIn && resolveWorkspaceBillingNotice(account).isTeamNonOwner;
   const name = account?.user?.name?.trim(), email = account?.user?.email, named = Boolean(name) && name!.toLowerCase() !== email?.toLowerCase();
   const showGuestAvatar = !signedIn;
-  const signupGrant = activeSignupGrant(account?.signupGrantUsage);
-  const grantImageModel = defaultSignupGrantImageModel(signupGrant);
-  function openBilling(billing: 'plan' | 'recharge') {
-    const hookId = billing === 'plan' ? 'settings_subscription' : 'balance_gate_topup';
-    const url = buildCloudSubscriptionUrl({ hookId, entryId: newTrackingId() }, account, { requireAuth: true, billing });
-    void openExternalUrl(url).catch(() => toast.showToast(t('Unable to open billing'), 'error'));
-  }
   const accountKey = `${account?.userId ?? email ?? ''}:${account?.activeWorkspace?.id ?? ''}`;
   return <div className="om-settings-page">
     {onHome && (
@@ -1055,6 +1048,15 @@ export function AccountSettings({ subscription = false, openProviders, openFreeI
         <h1 className="om-title">{subscription ? t('Subscription & usage') : named ? name : email || t('Your OpenDesign account')}</h1>
         <p className="om-muted">{(subscription || named) && email ? email : t('Your creative workspace, connected.')}</p>
       </div>
+      <McpAccountRecoveryBanner
+        account={account}
+        signedIn={signedIn}
+        busy={busy}
+        subscription={subscription}
+        fallbackLink={subscriptionOpener.link}
+        onOpenBilling={(attr, billing) => { void subscriptionOpener.openSubscription('view_plans', attr, attr.entryId, { v2Area: 'entitlement_gate', billing }); }}
+        onStartSignIn={(attr, opts) => { void action('login', attr, attr.entryId, opts); }}
+      />
       {(!subscription || !signedIn) && <AccountStatus account={account} busy={busy} action={action} showToast={toast.showToast} onOpenBrowserSignIn={trackBrowserSignIn}
         renderSignIn={() => <SubscriptionGuide kind="sign-in" visit={visit}>
           <Button variant="plain" title={t('Sign in with OpenDesign')} disabled={busy} onClick={() => void action('login', reportOfferClick(visit, 'sign_in'))}>
@@ -1063,41 +1065,19 @@ export function AccountSettings({ subscription = false, openProviders, openFreeI
         </SubscriptionGuide>} />}
       {subscription ? <>
         <section className="om-settings-section"><div className="om-settings-row"><h2 className="om-subtitle">{t('Subscription & usage')}</h2>{signedIn && <Tooltip label={t('Refresh account')} wrap><IconButton variant="ghost" className="motion-icon-button" aria-label={t('Refresh account')} disabled={refreshing} aria-busy={refreshing} onClick={() => void refreshUsage()} icon={<RemixIcon name={refreshing ? 'loader-4-line' : 'refresh-line'} size={17} className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} />} /></Tooltip>}</div>
-          {!(signedIn && account.billingUnavailable) && <div className="om-account-metrics" data-stacked={cloud || undefined}>
-            <div className={cloud ? "om-card om-account-plan-card" : "om-card"} data-testid="subscription-current-plan">
-              <div className={cloud ? "om-account-balance-main" : "om-account-metric-summary"}>
-                <div className={cloud ? "om-account-balance-meta" : undefined}>
-                  <span className="om-muted">{t('Current plan')}</span>
-                  <h3 className="om-title">{signedIn && account.plan ? account.plan === 'free' ? t('Free plan') : account.plan : '—'}</h3>
-                  <p className="om-muted">{t(signedIn ? 'Managed by OpenDesign' : 'Sign in to view your plan')}</p>
-                </div>
-                {cloud && signedIn && account.signupGrantUsage?.enabled && <Button variant="plain" type="button" className="om-button om-account-topup-btn"
-                  onClick={() => openBilling('plan')}>{t('Go to upgrade')}<RemixIcon name="external-link-line" size={14} /></Button>}
-              </div>
-            </div>
-            <div className={cloud ? "om-card om-account-balance-card" : "om-card"} data-testid="subscription-available-balance">
-              <div className={cloud ? "om-account-balance-main" : "om-account-metric-summary"}>
-                <div className={cloud ? "om-account-balance-meta" : undefined}>
-                  <span className="om-muted">{t('Available balance')}</span>
-                  <h3 className="om-title om-account-balance-value">{signedIn && account.balance != null ? formatBalance(account.balance) : '—'}</h3>
-                  <p className="om-muted">{t(signedIn ? 'Account credits in USD' : 'Sign in to view usage')}</p>
-                </div>
-                {cloud && signedIn && account.signupGrantUsage?.enabled && <Button variant="plain" type="button"
-                  className="om-button om-account-topup-btn" onClick={() => openBilling('recharge')}>{t('Go to top up')}<RemixIcon name="external-link-line" size={14} /></Button>}
-              </div>
-              {signedIn && signupGrant && grantImageModel && openFreeImages && <Button type="button" variant="plain"
-                className="om-account-bonus-strip" data-testid="subscription-login-bonus-cta"
-                onClick={() => openFreeImages(grantImageModel.modelId ?? grantImageModel.publicModelId)}>
-                <RemixIcon name="sparkling-fill" size={14} className="om-account-bonus-icon" />
-                <span className="om-account-bonus-copy">{t('Sign-in trial credit granted,')} {formatBalance(signupGrant.balanceUsd)}</span>
-                <span className="om-account-bonus-link">{t('Generate images for free')}
-                  <RemixIcon name="arrow-right-line" size={14} className="om-account-bonus-arrow" />
-                </span>
-              </Button>}
-            </div>
-          </div>}
+          {!(signedIn && account.billingUnavailable) && (
+            <AccountSubscriptionMetrics
+              account={account}
+              cloud={cloud}
+              signedIn={signedIn}
+              isTeamNonOwner={isTeamNonOwner}
+              plan={plan}
+              openFreeImages={openFreeImages}
+              onBillingError={message => toast.showToast(message, 'error')}
+            />
+          )}
           {signedIn && account.billingUnavailable && <div className="om-settings-row"><p className="om-muted">{t(account.billingError?.status === 403 ? "The billing service declined this request. Open Manage subscription to check your plan in OpenDesign." : "Couldn't load your plan and balance. Account models are unaffected and can be used as usual.")}</p><Button variant="ghost" className="om-button h-auto" disabled={refreshing} aria-busy={refreshing} onClick={() => void refreshUsage()}><RemixIcon name={refreshing ? 'loader-4-line' : 'refresh-line'} size={15} className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} />{t('Refresh')}</Button></div>}
-          {signedIn && plan !== 'free' && <>{subscriptionOpener.button('manage_subscription')}{!plan && subscriptionOpener.link}</>}
+          {signedIn && !isTeamNonOwner && plan !== 'free' && <>{subscriptionOpener.button('manage_subscription')}{!plan && subscriptionOpener.link}</>}
         </section><AccountTierUpgradeBar account={account} />
       </> : <>
         {modelProvidersEnabled && (

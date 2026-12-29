@@ -1371,3 +1371,54 @@ it.each([
     openExternal.mockRestore();
   }
 });
+
+it('keeps the plain Go to upgrade fallback button on Subscription for Free users without signup grant and hides it for Team non-Owners', async () => {
+  setCachedCloudDisklessMode(true);
+  resetAccountSummaryCacheForTest();
+  const openExternal = vi.spyOn(window, 'open').mockReturnValue(null);
+  try {
+    hooks.request.mockResolvedValue({
+      authenticated: true,
+      authMode: 'oidc',
+      user: { id: 'free-no-grant-user' },
+      activeWorkspace: { id: 'ws-personal', name: 'Personal', workspaceType: 'personal', role: 'owner' },
+      billing: { plan: 'free', balanceUsd: '0.00' },
+    });
+    const container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<I18nProvider initialLocale="en"><AccountSettings subscription openProviders={() => {}} /></I18nProvider>));
+    expect(container.querySelector('[data-guide="upgrade"]')).toBeNull();
+    const upgradeBtn = container.querySelector<HTMLButtonElement>('[data-testid="subscription-plan-upgrade-cta"]');
+    expect(upgradeBtn).not.toBeNull();
+    await act(async () => upgradeBtn!.click());
+    expect(openExternal).toHaveBeenCalledOnce();
+    const openedUrl = new URL(String(openExternal.mock.calls[0]?.[0]), window.location.origin);
+    expect(openedUrl.searchParams.get('billing')).toBe('plan');
+    expect(openedUrl.searchParams.get('od_entry_source')).toBe('settings_subscription');
+    expect(openedUrl.searchParams.get('recommendedPlan') ?? openedUrl.searchParams.get('plan')).toBe('plus');
+
+    // Team non-Owner should not see the upgrade button
+    await act(async () => root!.unmount());
+    root = undefined;
+    resetAccountSummaryCacheForTest();
+    hooks.request.mockResolvedValue({
+      authenticated: true,
+      authMode: 'oidc',
+      user: { id: 'team-member-user' },
+      activeWorkspace: { id: 'ws-team', name: 'Acme', workspaceType: 'team', role: 'member' },
+      billing: { plan: 'free', balanceUsd: '0.00' },
+    });
+    const teamContainer = document.createElement('div');
+    document.body.append(teamContainer);
+    root = createRoot(teamContainer);
+    await act(async () => root!.render(<I18nProvider initialLocale="en"><AccountSettings subscription openProviders={() => {}} /></I18nProvider>));
+    expect(teamContainer.querySelector('[data-testid="subscription-plan-upgrade-cta"]')).toBeNull();
+  } finally {
+    await act(async () => root?.unmount());
+    root = undefined;
+    resetAccountSummaryCacheForTest();
+    setCachedCloudDisklessMode(null);
+    openExternal.mockRestore();
+  }
+});

@@ -11,11 +11,9 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useId, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import {
-  buildCapabilityParameters,
-  buildCapabilityPrompt,
+  buildCapabilityParameters, buildCapabilityPrompt,
   capabilitySupportsModel,
-  defaultCapabilities,
-  defaultCapabilityControlChoice,
+  defaultCapabilities, defaultCapabilityControlChoice,
   findCapability,
   resolveCapabilityOptions,
 } from '../../../shared/capability-registry';
@@ -26,6 +24,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { chosenParameterKeys, withCapabilityChoice } from './studioDraftChoices';
 import type { AssetDraft } from './AssetComposer';
 import { assetRequest } from './assetClient';
 import { findPreferredTemplateModel } from './creationModels';
@@ -396,7 +395,7 @@ export function SoundComposer({
     setParameterDrafts(current => ({ ...current, [model.id]: value }));
     try {
       const parsed = requestParameters(value, model, false);
-      setDraft(current => ({ ...current, model: model.id, parameters: parsed }));
+      setDraft(current => ({ ...current, model: model.id, parameters: parsed, chosenParameterKeys: chosenParameterKeys(requestParameters(value), model) }));
     } catch {
       /* Retain incomplete parameters in the local editor until corrected. */
     }
@@ -490,10 +489,7 @@ export function SoundComposer({
                   label={t(control.label)}
                   value={capabilityOptions[control.key] ?? defaultCapabilityControlChoice(control).value}
                   options={control.choices.map(choice => ({ value: choice.value, label: t(choice.label) }))}
-                  onCommit={value => setDraft(current => ({
-                    ...current,
-                    capabilityOptions: { ...current.capabilityOptions, [control.key]: value },
-                  }))}
+                  onCommit={value => setDraft(current => withCapabilityChoice(current, control.key, value))}
                 />
               </div>
             ))}
@@ -659,7 +655,10 @@ export function SoundComposer({
                 modelHeading={<span className="om-eyebrow">{t('Model')}</span>}
                 suppressCampaign
                 disabled={busy}
-                onChoose={model => studio.chooseModel(model)}
+                onChoose={model => {
+                  setDraft(current => ({ ...current, chosenModel: model, chosenParameterKeys: [] }));
+                  studio.chooseModel(model);
+                }}
                 onLockedModelClick={() => {
                   const entryId = tracking.newTrackingId();
                   trackV2ElementClicked(

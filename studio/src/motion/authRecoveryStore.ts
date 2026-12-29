@@ -140,6 +140,9 @@ export function savePersistedStudioDraft(key: string, draft: unknown): void {
         prompt: typeof record.prompt === 'string' ? record.prompt : '',
         references: Array.isArray(record.references) ? record.references : [],
       };
+      if (typeof record.submittedContentKey === 'number') serializable.submittedContentKey = record.submittedContentKey;
+      if (typeof record.chosenModel === 'string') serializable.chosenModel = record.chosenModel;
+      if (Array.isArray(record.chosenParameterKeys)) serializable.chosenParameterKeys = record.chosenParameterKeys;
       if (record.capabilityOptions !== undefined) serializable.capabilityOptions = record.capabilityOptions;
       if (record.relight !== undefined) serializable.relight = record.relight;
       if (record.videoChoices !== undefined) serializable.videoChoices = record.videoChoices;
@@ -272,7 +275,10 @@ export function matchesAuthReturnPath(returnTo: string): boolean {
     const expected = new URL(returnTo, origin);
     const actual = new URL(studioHref());
     if (expected.origin !== origin) return false;
-    for (const url of [expected, actual]) url.searchParams.delete('auth_cancelled');
+    for (const url of [expected, actual]) {
+      url.searchParams.delete('auth_cancelled');
+      if (/^\/(?:studio\/)?(?:design|agent)\/?$/.test(url.pathname)) url.pathname = studioPathname(url.pathname).replace(/\/$/, '');
+    }
     const localized = parseLocalizedModelHubPath(actual.pathname);
     // Old NB3 sign-in returns keep the exact intent after the pathname-only redirect.
     const samePath = expected.pathname === actual.pathname || (localized !== null

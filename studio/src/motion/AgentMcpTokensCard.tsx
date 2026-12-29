@@ -11,6 +11,8 @@ import { Select } from '../components/ui/Select';
 import type { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { useAccountSummary } from './AccountSettings';
+import { McpPostCopyUpsellCard } from './monetization/McpPostCopyUpsellCard';
 
 export function AgentMcpTokensCard({
   showToast,
@@ -18,6 +20,8 @@ export function AgentMcpTokensCard({
   showToast: ReturnType<typeof useToast>['showToast'];
 }) {
   const { t } = useI18n();
+  const { account } = useAccountSummary({ eager: false });
+  const [postCopyCount, setPostCopyCount] = useState(0);
   const [status, setStatus] = useState<McpHttpStatus | null>(null);
   const [managementRestricted, setManagementRestricted] = useState(false);
   const [label, setLabel] = useState('');
@@ -49,6 +53,7 @@ export function AgentMcpTokensCard({
     try {
       await navigator.clipboard.writeText(text);
       showToast(t('Copied to clipboard'), 'info');
+      setPostCopyCount(count => count + 1);
     } catch {
       showToast(t('Could not copy. Select and copy the text manually.'), 'error');
     }
@@ -213,6 +218,8 @@ export function AgentMcpTokensCard({
           <pre className="om-code-block">{created.configs.streamableHttpJson}</pre>
         </div>
       )}
+
+      <McpPostCopyUpsellCard triggerCount={postCopyCount} account={account} clientKey="pat" compact />
 
       {activeTokens.length > 0 && (
         <div className="om-runtime-list">

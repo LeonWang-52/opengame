@@ -493,6 +493,7 @@ export function campaignPricingHref(
   entryId: string,
   useUpgradeHandoff: boolean,
   signedInBinding?: PricingHandoffBinding & {
+    hookId?: CampaignPricingContext['hookId'];
     persistAuthContext?: boolean;
     studioId?: string;
     placementId?: string;
@@ -501,12 +502,14 @@ export function campaignPricingHref(
   },
 ): string {
   const directContext: CampaignPricingContext | undefined =
-    signedInBinding?.persistAuthContext
+    signedInBinding?.hookId
+    || signedInBinding?.persistAuthContext
     || signedInBinding?.studioId
     || signedInBinding?.placementId
     || signedInBinding?.recommendedPlan
     || signedInBinding?.billingCycle
       ? {
+          ...(signedInBinding.hookId ? { hookId: signedInBinding.hookId } : {}),
           ...(signedInBinding.persistAuthContext ? { persistAuthContext: true } : {}),
           ...(signedInBinding.studioId ? { studioId: signedInBinding.studioId } : {}),
           ...(signedInBinding.placementId ? { placementId: signedInBinding.placementId } : {}),

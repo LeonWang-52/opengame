@@ -12,12 +12,14 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { TemplateIdentity } from '../motion/TemplateGalleryCard';
-import type { GalleryTemplate } from '../../../shared/catalog';
+import { filterByShowcaseQuery, motionTemplatePromptCard, type ShowcaseResource } from './motionShowcaseResources';
+import { useStudioCardViews } from './studioEntryTracking';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
 import { galleryGenreId, galleryGenres } from '../../../shared/game-gallery';
 import { gameTagLabel } from '../../../shared/game-tags';
 import { type GameCard } from '../../../shared/game-contract';
 import type { SuperAgentModeId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
@@ -129,6 +131,7 @@ export type MotionGallerySelection = {
 };
 
 export type PickPromptMeta = {
+  motionPosition?: number;
   motionTemplate?: MotionGallerySelection;
   optionsPatch?: Partial<ModeComposerOptions>;
   referenceImage?: CuratedReferenceImage | null;
@@ -697,22 +700,6 @@ export function buildCinemaCardsByCategory(
   return dedupe([...cinema, ...seedance, ...videoScenes]);
 }
 
-type ShowcaseResource = SuperAgentResourceAttachment & { prompt?: string; hoverVideoUrl?: string; motionTemplate?: GalleryTemplate };
-
-function motionTemplatePromptCard(tpl: GalleryTemplate): ShowcaseResource {
-  return {
-    id: tpl.id,
-    kind: 'motion-template',
-    title: tpl.title,
-    subtitle: tpl.brand || tpl.subtitle || tpl.collection || 'Motion',
-    previewUrl: tpl.posterUrl,
-    hoverVideoUrl: tpl.previewUrl,
-    motionTemplate: tpl,
-    tags: tpl.tags,
-    prompt: [tpl.description?.trim(), tpl.styleDescription?.trim()].filter(Boolean).join('\n\n') || tpl.title,
-  };
-}
-
 function ShowcaseActionCue({ label, selected = false }: { label: string; selected?: boolean }) {
   return (
     <span className="om-sa-showcase-action-cue" data-selected={selected || undefined} aria-hidden="true">
@@ -725,14 +712,6 @@ function ShowcaseActionCue({ label, selected = false }: { label: string; selecte
 type FilterOption = { id: string; label: string; count?: number };
 
 type GameSort = 'relevance' | 'plays' | 'newest';
-
-function filterByShowcaseQuery(items: SuperAgentResourceAttachment[], query: string) {
-  if (!query) return items;
-  return items.filter(item =>
-    [item.id, item.title, item.subtitle, item.scenario, ...(item.tags ?? [])]
-      .some(text => text?.toLocaleLowerCase().includes(query)),
-  );
-}
 
 type CoverLoadState = 'loading' | 'loaded' | 'failed';
 const MAX_COVER_LOAD_CACHE = 1200;
@@ -1981,6 +1960,8 @@ export function ModeResourceShowcase({
   }
 
   const routeCtx = useV2RouteContext({ page: 'studio', studio: normalizeStudio(mode.id) });
+  useStudioCardViews(showcaseSectionRef, routeCtx, 'motion', active && !!motionScenes,
+    motionScenes ? JSON.stringify(visibleResources.map(item => item.motionTemplate?.id)) : '');
 
   useEffect(() => {
     if (!active || mode.id === 'game' || mode.id === 'coding' || routeCtx.suppressed) return;
@@ -2251,6 +2232,7 @@ export function ModeResourceShowcase({
         )}
         {mode.id === 'design' && (
           <DesignModuleDeck
+            active={active}
             isHtml={modeOptions?.designFormat !== 'image'}
             activeScenario={modeOptions?.designScenario ?? 'prototype'}
             showSweep={showTabSweep}
@@ -2340,7 +2322,7 @@ export function ModeResourceShowcase({
                   if (mode.id === 'game' && activeFilter !== id) {
                     const categoryKey = id.startsWith('genre:') ? id.slice(6) : id;
                     reportGameClick('game_market', 'category_select', null, optionFilter(categoryKey));
-                  } else if (mode.id !== 'game' && activeFilter !== id) {
+                  } else if (mode.id !== 'game' && !routeCtx.suppressed && activeFilter !== id) {
                     trackV2ElementClicked({
                       page: routeCtx.page,
                       ...(routeCtx.scene ? { scene: routeCtx.scene } : {}),
@@ -2578,9 +2560,12 @@ export function ModeResourceShowcase({
                 )}
               </div>
             ) : (
-              <div className="om-sa-showcase-empty">
-                <p className="om-muted">{t(pagedGames && gallery.error ? 'Failed to load templates' : 'No matching games')}</p>
-              </div>
+              <EmptyState
+                className="om-sa-showcase-empty"
+                icon={pagedGames && gallery.error ? 'error-warning-line' : 'gamepad-line'}
+                tone={pagedGames && gallery.error ? 'error' : 'neutral'}
+                title={t(pagedGames && gallery.error ? 'Failed to load templates' : 'No matching games')}
+              />
             )
           ) : (
             <GameMasonry
@@ -2629,18 +2614,12 @@ export function ModeResourceShowcase({
               </Button>
             ))
           ) : visibleCurated ? (
-            <div className="om-sa-showcase-empty">
-              <p className="om-muted">{t('No matching resources found')}</p>
-              {designQuery && (
-                <Button
-                  variant="ghost"
-                  className="om-button h-auto"
-                  onClick={() => setDesignQuery('')}
-                >
-                  {t('Clear')}
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              className="om-sa-showcase-empty"
+              icon={designQuery ? 'search-line' : 'layout-grid-line'}
+              title={t('No matching resources found')}
+              actions={designQuery ? [{ label: t('Clear'), onClick: () => setDesignQuery('') }] : undefined}
+            />
           ) : isLoading ? (
             Array.from({ length: 10 }, (_, idx) => (
               <div key={idx} className="om-sa-showcase-skeleton">
@@ -2648,46 +2627,48 @@ export function ModeResourceShowcase({
               </div>
             ))
           ) : activeResourceList?.state.status === 'error' ? (
-            <div className="om-sa-showcase-empty">
-              <p className="om-muted" role="status">{t('Could not load workspace resources')}</p>
-              <Button variant="ghost" type="button" className="om-button h-auto" onClick={activeResourceList.retry}>
-                {t('Retry')}
-              </Button>
-            </div>
+            <EmptyState
+              className="om-sa-showcase-empty"
+              icon="error-warning-line"
+              tone="error"
+              role="status"
+              title={t('Could not load workspace resources')}
+              actions={[{ label: t('Retry'), icon: 'refresh-line', onClick: activeResourceList.retry }]}
+            />
           ) : isMotionGraphicsView && searchingMotion && !visibleResources.length ? (
-            <div className="om-sa-showcase-empty om-game-search-fallback">
-              <p className="om-muted" role="status">{t('No matching Motion templates')}</p>
-              <div className="om-game-search-fallback-actions">
-                <Button variant="primary" size="sm" type="button" onClick={() => {
-                  const query = motionQuery.trim();
-                  const prompt = t('Create an editable motion video about “{query}”.', { query });
-                  onPickPrompt(prompt, { autoSend: canCreateFromQuery });
-                  onApplyTemplate();
-                  onFocusComposer?.();
-                }}>
-                  <RemixIcon name="sparkling-line" size={14} />
-                  {canCreateFromQuery
-                    ? t('Create with AI')
-                    : t('Add to prompt')}
-                </Button>
-                <Button variant="plain" type="button" onClick={() => setMotionQuery('')}>
-                  {t('Clear')}
-                </Button>
-              </div>
-            </div>
+            <EmptyState
+              className="om-sa-showcase-empty"
+              icon="search-line"
+              role="status"
+              title={t('No matching Motion templates')}
+              actions={[
+                {
+                  label: canCreateFromQuery ? t('Create with AI') : t('Add to prompt'),
+                  icon: 'sparkling-line',
+                  emphasis: 'primary',
+                  onClick: () => {
+                    const query = motionQuery.trim();
+                    const prompt = t('Create an editable motion video about “{query}”.', { query });
+                    onPickPrompt(prompt, { autoSend: canCreateFromQuery });
+                    onApplyTemplate();
+                    onFocusComposer?.();
+                  },
+                },
+                { label: t('Clear'), emphasis: 'quiet', onClick: () => setMotionQuery('') },
+              ]}
+            />
           ) : !visibleResources.length ? (
-            <div className="om-sa-showcase-empty">
-              <p className="om-muted">{t('No matching resources found')}</p>
-              <Button
-                variant="ghost"
-                className="om-button h-auto"
-                onClick={() => onOpenAllResources(activeFilter === 'asset' || activeFilter === 'brand-kit' ? activeFilter : mode.pickerCategory)}
-              >
-                {t('Browse workspace resources')}
-              </Button>
-            </div>
+            <EmptyState
+              className="om-sa-showcase-empty"
+              icon={designQuery || motionQuery ? 'search-line' : 'layout-grid-line'}
+              title={t('No matching resources found')}
+              actions={[{
+                label: t('Browse workspace resources'),
+                onClick: () => onOpenAllResources(activeFilter === 'asset' || activeFilter === 'brand-kit' ? activeFilter : mode.pickerCategory),
+              }]}
+            />
           ) : (
-            visibleResources.map(item => {
+            visibleResources.map((item, index) => {
               const isSelected = !item.prompt && selectedKeys.has(resourceKey(item));
               const mediaTemplate = showPromptCue && (item.kind === 'motion-template' || item.kind === 'design-template');
               const actionLabel = item.motionTemplate ? t('Remix') : item.prompt ? t('Use this prompt') : isSelected ? t('Selected') : t('Attach');
@@ -2708,6 +2689,8 @@ export function ModeResourceShowcase({
                   type="button"
                   className="om-sa-showcase-card"
                   data-composer-source
+                  data-motion-template={item.motionTemplate?.id}
+                  data-studio-position={item.motionTemplate ? index + 1 : undefined}
                   aria-pressed={item.prompt ? undefined : isSelected}
                   aria-label={mediaTemplate ? `${actionLabel}: ${resourceDisplayTitle(item, t)}` : undefined}
                   data-selected={isSelected || undefined}
@@ -2717,6 +2700,7 @@ export function ModeResourceShowcase({
                       onPickPrompt(item.prompt, {
                         referenceImage: null,
                         ...(template && {
+                          motionPosition: index + 1,
                           motionTemplate: {
                             id: template.id, title: template.title, posterUrl: template.posterUrl,
                           },

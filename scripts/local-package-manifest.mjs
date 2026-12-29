@@ -33,7 +33,7 @@ const hostedHostContracts = new Set([
 // value imports avoid the service dependencies above; tests/distribution-reachability.test.ts checks it.
 export const localRuntimeSourceFiles = [
   'src/auth/amr-pilot-auth-error.ts', 'src/contracts/agent-conversations.ts', 'src/contracts/game-store.ts',
-  'src/contracts/pilot-turns.ts', 'src/observability/gateway-metrics.ts', 'src/workers/render-env.ts',
+  'src/contracts/pilot-turns.ts', 'src/infra/byte-range.ts', 'src/observability/gateway-metrics.ts', 'src/workers/render-env.ts',
 ];
 
 export const isHostedOnlyFile = file => hostedHostContracts.has(file) || isHostedStudioMedia(file);
