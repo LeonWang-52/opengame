@@ -471,7 +471,14 @@
   gap: var(--motion-space-12);
 }
 
+.om-html-upload-popup[data-step="3"] .om-html-upload-header {
+  align-items: center;
+}
+
 .om-html-celebrate-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -481,6 +488,27 @@
   padding: var(--motion-space-20) var(--motion-space-16);
   border-radius: var(--motion-radius-xl);
   background: var(--motion-neutral-n3) url("../celebrate-backdrop.webp") center 52% / cover no-repeat;
+}
+
+/* Blend two levels of blur into the artwork, keeping the text and badge sharp. */
+.om-html-celebrate-hero::before,
+.om-html-celebrate-hero::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--motion-space-24)) 0;
+  z-index: -1;
+  pointer-events: none;
+  background: inherit;
+}
+
+.om-html-celebrate-hero::before {
+  filter: blur(var(--motion-space-4));
+  mask-image: linear-gradient(to top, var(--motion-neutral-n0) 48%, transparent 80%);
+}
+
+.om-html-celebrate-hero::after {
+  filter: blur(var(--motion-space-16));
+  mask-image: linear-gradient(to top, var(--motion-neutral-n0) 18%, transparent 56%);
 }
 
 /* The artwork is bright in both themes, so its text uses fixed neutrals. */

@@ -124,7 +124,12 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
     await publish();
     expect(upload.mock.calls[0]?.[0].updateSubmissionId).toBe(original.id);
     const updated = creations.get(original.id);
+    const header = () => document.body.querySelector('.om-html-upload-header')?.textContent;
+    expect(header()).toContain('Published successfully');
+    expect(header()).not.toContain('Replace the bundle or HTML');
     await click('Share another');
+    expect(header()).toContain('Share Your Creation');
+    expect(header()).toContain('Turn any webpage into a shareable link in seconds');
     await publish();
     expect(upload).toHaveBeenCalledTimes(2);
     expect(upload.mock.calls[1]![0]).not.toHaveProperty('updateSubmissionId');
@@ -301,6 +306,10 @@ describe('HtmlCommunityUploadDialog ceremony and launch choreography', () => {
 
       // Step 3 celebration hides the top stepper bar and renders full-viewport celebrate confetti, sheen, and Save QR
       expect(document.body.querySelector('.om-html-upload-steps')).toBeNull();
+      const header = document.body.querySelector('.om-html-upload-header');
+      expect(header?.querySelector('h2')?.textContent).toBe('Published successfully');
+      expect(header?.textContent).toContain('Free cloud hosting');
+      expect(header?.textContent).not.toContain('Turn any webpage into a shareable link in seconds');
       expect(document.body.querySelector('canvas.om-html-confetti-viewport[data-mode="celebrate"]')).not.toBeNull();
       expect(document.body.querySelector('.om-html-cover-sheen')).not.toBeNull();
       expect(document.body.querySelector('.om-html-live-beacon')).not.toBeNull();

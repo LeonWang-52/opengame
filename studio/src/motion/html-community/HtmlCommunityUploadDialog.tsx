@@ -465,7 +465,10 @@ export function HtmlCommunityUploadDialog({
   if (!open) return null;
 
   const nextVersionNum = updatingItem ? (updatingItem.webPublish?.version ?? 1) + 1 : null;
-  const showStepper = !(step === 3 && Boolean(result));
+  const published = step === 3 && result !== null;
+  const dialogTitle = published
+    ? t('Published successfully')
+    : updatingItem ? t('Update Published Version') : t('Share Your Creation');
   const steps: Array<{ id: UploadStep; label: string }> = [
     { id: 1, label: t('Pick work') },
     { id: 2, label: t('Details & Publish') },
@@ -476,28 +479,30 @@ export function HtmlCommunityUploadDialog({
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !submitting) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="om-design-dialog-backdrop" />
-        <Dialog.Popup className="om-html-dialog-popup om-html-upload-popup" data-step={step} aria-label={t('Share Your Creation')}>
+        <Dialog.Popup className="om-html-dialog-popup om-html-upload-popup" data-step={step} aria-label={dialogTitle}>
           <div className="om-html-upload-top">
             <div className="om-html-upload-header">
               <div className="grid min-w-0 gap-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Dialog.Title className="m-0 text-base font-bold text-text-0">
-                    {updatingItem ? t('Update Published Version') : t('Share Your Creation')}
+                    {dialogTitle}
                   </Dialog.Title>
                   <span className="om-html-status-pill" data-tone="success">
                     {updatingItem && nextVersionNum ? t('Keeps live link · v{version}', { version: nextVersionNum }) : t('Free cloud hosting')}
                   </span>
                 </div>
-                <Dialog.Description className="m-0 text-xs text-text-muted">
-                  {updatingItem
-                    ? t('Replace the bundle or HTML below without changing your live share URL.')
-                    : t('Turn any webpage into a shareable link in seconds')}
-                </Dialog.Description>
+                {!published && (
+                  <Dialog.Description className="m-0 text-xs text-text-muted">
+                    {updatingItem
+                      ? t('Replace the bundle or HTML below without changing your live share URL.')
+                      : t('Turn any webpage into a shareable link in seconds')}
+                  </Dialog.Description>
+                )}
               </div>
               <IconButton type="button" variant="ghost" aria-label={t('Close')} disabled={submitting} onClick={onClose} icon={<RemixIcon name="close-line" size={16} />} />
             </div>
 
-            {showStepper && (
+            {!published && (
               <nav className="om-html-upload-steps" aria-label={t('Upload source')}>
                 {steps.map((item, idx) => {
                   const state = step > item.id ? 'done' : step === item.id ? 'active' : 'upcoming';
@@ -525,7 +530,7 @@ export function HtmlCommunityUploadDialog({
           <div className="om-html-upload-body">
             {submitting ? (
               <HtmlPublishingStage title={draft.title} category={draft.category} draftPreview={draftPreview} publishStage={publishStage} />
-            ) : step === 3 && result ? (
+            ) : published ? (
               <HtmlUploadResultPanel
                 item={result.item} updatingItem={updatingItem} nextVersionNum={nextVersionNum}
                 resultPreview={resultPreview} coverTab={coverTab} onSelectCoverTab={setCoverTab} onFireConfetti={fireConfetti}
@@ -552,9 +557,9 @@ export function HtmlCommunityUploadDialog({
             )}
           </div>
 
-          {!submitting && ((step === 3 && Boolean(result)) || step === 2 || (step === 1 && sourceTab === 'paste')) && (
+          {!submitting && (published || step === 2 || (step === 1 && sourceTab === 'paste')) && (
             <div className="om-html-upload-footer">
-              {step === 3 && result ? (
+              {published ? (
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                   <Button type="button" size="sm" variant="ghost" onClick={resetWizard}>
                     <RemixIcon name="upload-2-line" size={14} /><span>{t('Share another')}</span>
