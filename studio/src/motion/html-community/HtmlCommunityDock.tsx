@@ -1,4 +1,4 @@
-import { Button } from 'open-design-ui/button';
+import { Button, buttonClasses } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Button as PromptButton } from 'open-design-ui-prompt/button';
 import { Menu } from 'open-design-ui-prompt/menu';
@@ -19,6 +19,18 @@ import {
   type HtmlCommunityHotTopic,
   type HtmlCommunitySortMode,
 } from '../../../../shared/html-community';
+import {
+  localizedHtmlCommunityPath,
+  localizedHtmlTagPath,
+  type HtmlCommunityLocale,
+} from '../../../../shared/localized-html-community';
+
+function toHtmlLocale(locale: string): HtmlCommunityLocale {
+  if (locale === 'zh' || locale === 'zh-CN') return 'zh-CN';
+  if (locale === 'pt' || locale === 'pt-BR') return 'pt-BR';
+  const supported: ReadonlySet<string> = new Set(['en', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'it', 'tr']);
+  return supported.has(locale) ? (locale as HtmlCommunityLocale) : 'en';
+}
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -100,7 +112,8 @@ export function HtmlCommunityTopicsBar({
   followedTopics: ReadonlySet<string>;
   onToggleTopic: (tag: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const htmlLocale = toHtmlLocale(locale);
   if (!loadingInitial && hotTopics.length === 0) return null;
   return (
     <section className="om-html-main-topics" aria-label={t('Topics to Follow')}>
@@ -113,20 +126,25 @@ export function HtmlCommunityTopicsBar({
               const followed = followedTopics.has(tp.tag);
               const active = activeTopic === tp.tag;
               return (
-                <Button
+                <a
                   key={tp.tag}
-                  type="button"
-                  variant="plain"
-                  className="om-html-topic-pill"
+                  href={localizedHtmlTagPath(htmlLocale, tp.tag)}
+                  className={buttonClasses('plain', '', 'om-html-topic-pill')}
                   data-followed={followed || undefined}
                   data-active={active || undefined}
                   aria-pressed={active}
-                  onClick={() => onToggleTopic(tp.tag)}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={e => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      onToggleTopic(tp.tag);
+                    }
+                  }}
                 >
                   {followed && <RemixIcon name="check-line" size={11} />}
                   <span>#{tp.tag}</span>
                   {active && <RemixIcon name="close-line" size={11} />}
-                </Button>
+                </a>
               );
             })}
       </div>
@@ -338,11 +356,21 @@ export function HtmlCommunityDock({
     fillIcon: string,
   ) {
     const selected = category === id;
+    const htmlLocale = toHtmlLocale(locale);
+    const href = id === 'all'
+      ? localizedHtmlCommunityPath(htmlLocale)
+      : `${localizedHtmlCommunityPath(htmlLocale)}/category/${id}`;
     return (
       <Menu.Item
         key={id}
         value={id}
+        href={href}
         data-category={id}
+        onClick={e => {
+          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+            e.preventDefault();
+          }
+        }}
         className={`om-html-cat-chip group/row flex h-auto shrink-0 justify-start whitespace-nowrap ${
           isHorizontal ? 'w-auto gap-1.5 rounded-full px-2.5 py-2' : 'w-full gap-2.5 rounded-xl px-3 py-2'
         } text-step-13 font-medium leading-normal

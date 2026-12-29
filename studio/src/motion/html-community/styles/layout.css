@@ -41,6 +41,12 @@
   pointer-events: none;
 }
 
+.om-app-stage .om-app-stage-body:has(> .om-app-collapsed-bar:not([data-under-top-nav='true'])) .om-html-scroll {
+  box-sizing: border-box;
+  padding-block-start: var(--stage-inset, 48px);
+  scroll-padding-block-start: var(--stage-inset, 48px);
+}
+
 .om-html-scroll[data-topnav-hidden="true"] .om-html-rail {
   max-height: calc(100cqh - var(--motion-space-32));
 }
@@ -1107,5 +1113,9 @@
 @media (max-width: 720px) {
   .om-html-dock-wrap {
     position: static;
+  }
+
+  .om-html-dock-wrap .om-html-dock-utils {
+    display: none;
   }
 }

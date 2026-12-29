@@ -679,6 +679,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-decoration: none;
   gap: var(--motion-space-4);
   height: var(--motion-control-sm);
   min-height: 0;
