@@ -1,6 +1,5 @@
 {
   "zh-CN": {
-    "OpenDesign Community": "OpenDesign 社区",
     "Drop to upload": "松开即可投放文件",
     "Choose HTML or ZIP files to upload": "选择要上传的 HTML 或 ZIP 文件",
     "Up to {max} files": "最多 {max} 个文件",
@@ -345,7 +344,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "基于「{title}」进行 Remix 二创，保留核心交互与风格，并按以下想法调整："
   },
   "ja": {
-    "OpenDesign Community": "OpenDesign コミュニティ",
     "Drop to upload": "ドロップしてアップロード",
     "Choose HTML or ZIP files to upload": "アップロードする HTML または ZIP ファイルを選択",
     "Up to {max} files": "最大 {max} ファイル",
@@ -690,7 +688,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "「{title}」をリミックスします。基本構造を保ち、次のように変更してください。"
   },
   "ko": {
-    "OpenDesign Community": "OpenDesign 커뮤니티",
     "Drop to upload": "놓으면 업로드됩니다",
     "Choose HTML or ZIP files to upload": "업로드할 HTML 또는 ZIP 파일 선택",
     "Up to {max} files": "최대 {max}개 파일",
@@ -1035,7 +1032,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "“{title}” 리믹스 — 기본 구조를 유지하고 다음과 같이 변경하세요."
   },
   "de": {
-    "OpenDesign Community": "OpenDesign-Community",
     "Drop to upload": "Zum Hochladen loslassen",
     "Choose HTML or ZIP files to upload": "HTML- oder ZIP-Dateien zum Hochladen auswählen",
     "Up to {max} files": "Bis zu {max} Dateien",
@@ -1380,7 +1376,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "„{title}“ remixen – behalte die Grundstruktur bei und passe das Werk wie folgt an."
   },
   "fr": {
-    "OpenDesign Community": "Communauté OpenDesign",
     "Drop to upload": "Déposez pour importer",
     "Choose HTML or ZIP files to upload": "Choisir des fichiers HTML ou ZIP à importer",
     "Up to {max} files": "Jusqu’à {max} fichiers",
@@ -1725,7 +1720,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "Remixe « {title} » en conservant sa structure de base et en appliquant les modifications suivantes."
   },
   "ru": {
-    "OpenDesign Community": "Сообщество OpenDesign",
     "Drop to upload": "Отпустите, чтобы загрузить",
     "Choose HTML or ZIP files to upload": "Выберите файлы HTML или ZIP для загрузки",
     "Up to {max} files": "Файлов не более {max}",
@@ -2070,7 +2064,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "Сделай ремикс «{title}», сохранив основную структуру и внеся следующие изменения."
   },
   "es": {
-    "OpenDesign Community": "Comunidad de OpenDesign",
     "Drop to upload": "Suelta para subir",
     "Choose HTML or ZIP files to upload": "Elegir archivos HTML o ZIP para subir",
     "Up to {max} files": "Hasta {max} archivos",
@@ -2415,7 +2408,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "Crea una remezcla de «{title}» conservando su estructura básica y aplicando los siguientes cambios."
   },
   "pt-BR": {
-    "OpenDesign Community": "Comunidade OpenDesign",
     "Drop to upload": "Solte para enviar",
     "Choose HTML or ZIP files to upload": "Escolher arquivos HTML ou ZIP para enviar",
     "Up to {max} files": "Até {max} arquivos",
@@ -2760,7 +2752,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "Faça um remix de “{title}” mantendo a estrutura básica e aplicando as seguintes alterações."
   },
   "it": {
-    "OpenDesign Community": "Community di OpenDesign",
     "Drop to upload": "Rilascia per caricare",
     "Choose HTML or ZIP files to upload": "Scegli i file HTML o ZIP da caricare",
     "Up to {max} files": "Fino a {max} file",
@@ -3105,7 +3096,6 @@
     "Remix \"{title}\" — keep its core structure and customize it as follows:": "Crea un remix di «{title}» mantenendo la struttura di base e apportando le seguenti modifiche."
   },
   "tr": {
-    "OpenDesign Community": "OpenDesign Topluluğu",
     "Drop to upload": "Yüklemek için bırakın",
     "Choose HTML or ZIP files to upload": "Yüklenecek HTML veya ZIP dosyalarını seçin",
     "Up to {max} files": "En fazla {max} dosya",

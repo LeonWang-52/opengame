@@ -2,6 +2,7 @@ import { workspaceSearchTargets } from './workspaceSearchTargets';
 import { SectionErrorBoundary } from '../components/SectionErrorBoundary';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
+import { RiCodeBoxFill, RiCodeBoxLine } from 'open-design-ui/icons';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useEffectiveStudioContext } from './useEffectiveStudioContext';
 import { createPortal } from 'react-dom';
@@ -1348,8 +1349,10 @@ export function AppSidebar({
                   navigateAndClose(() => onOpenPage('html-community'));
                 }}
               >
-                <SidebarHoverIcon name="group-line" filled={isCommunityActive} />
-                <span className="om-app-sidebar-item-label">{t('OpenDesign Community')}</span>
+                <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                  {isCommunityActive ? <RiCodeBoxFill size={18} /> : <RiCodeBoxLine size={18} />}
+                </span>
+                <span className="om-app-sidebar-item-label">{t('HTML Community')}</span>
               </Button>
             )}
 
