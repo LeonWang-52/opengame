@@ -53,7 +53,7 @@ function payload(value: unknown) {
 }
 
 async function connectLocal(t: TestContext, pilot = false) {
-  const config = { ...makeConfig(), APP_PUBLIC_ORIGIN: 'http://127.0.0.1' };
+  const config = { ...makeConfig(), APP_PUBLIC_ORIGIN: 'http://127.0.0.1', HTML_COMMUNITY_ENABLED: true };
   const store = new InMemoryAuthStore();
   const { user, workspace } = store.seedWorkspace({ displayName: 'Garden author' });
   user.planTier = 'free';
